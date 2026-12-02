@@ -49,6 +49,7 @@ pub const AI_TOOL_DIRS: &[&str] = &[
     ".kiro",
     ".tabnine",
     ".junie",
+    ".trae",
     // Local model runners: not just the downloaded model weights Clotr never reads anyway (no text extension
     // matches them), but a key or a history file beside them. Ollama keeps the SSH-style key pair it signs
     // pushed models with in `.ollama`, and LM Studio keeps its own chat history and local server logs in
@@ -144,6 +145,7 @@ const DEV_DIRS: &[&str] = &[
     ".svelte-kit",
     ".angular",
     ".turbo",
+    ".nx",
     ".parcel-cache",
     ".yarn",
     ".pnpm-store",
@@ -178,6 +180,8 @@ const CACHE_CHILDREN: &[(&str, &[&str])] = &[
     ("yarn", &["cache"]),
     ("nuget", &["v3-cache"]),
     ("vcpkg", &["archives"]),
+    ("scoop", &["cache"]),
+    (".dotnet", &["tools"]),
 ];
 
 const VENV_NAMES: &[&str] = &[".venv", "venv", "env", ".env", "virtualenv", ".virtualenv"];
@@ -344,6 +348,20 @@ pub fn folder(lower: &str, parent: &str, siblings: &Siblings, dir: &Path) -> Ver
     if CACHE_CHILDREN.iter().any(|(home, kids)| *home == parent && kids.contains(&lower)) {
         return Verdict::Dev;
     }
+    if lower == "mod"
+        && parent == "pkg"
+        && (dir
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.file_name())
+            .is_some_and(|n| n.eq_ignore_ascii_case("go"))
+            || dir.join("cache").join("download").is_dir())
+    {
+        return Verdict::Dev;
+    }
+    if dir.join("mkspecs").is_dir() && dir.join("bin").is_dir() {
+        return Verdict::Program;
+    }
     let proven = match lower {
         "target" => {
             siblings.cargo || dir.join("CACHEDIR.TAG").exists() || dir.join(".rustc_info.json").exists()
@@ -394,6 +412,9 @@ const PROGRAM_CHILDREN: &[(&str, &[&str])] = &[
     (".vscode-oss", &["extensions"]),
     (".cursor", &["extensions"]),
     (".windsurf", &["extensions"]),
+    ("scoop", &["apps", "buckets"]),
+    ("minecraft", &["instances", "backups", "install"]),
+    ("amd", &["amd-software-installer", "chipset_software", "chipset_software_backup"]),
 ];
 
 /// Files only an installer, a game store or a game engine leaves in a program's own folder.
@@ -990,5 +1011,29 @@ mod tests {
         assert_eq!(folder("programs", "documents", &none, nowhere), Verdict::Read, "a folder of one's own");
         assert_eq!(folder("extensions", "default", &with(&["preferences"]), nowhere), Verdict::Program);
         assert_eq!(folder("extensions", "work", &none, nowhere), Verdict::Read);
+
+        assert!(app_folder(".trae", false));
+        assert!(!app_folder(".agents", false));
+        assert_eq!(folder(".nx", "workspace", &none, nowhere), Verdict::Dev);
+        assert_eq!(folder("tools", ".dotnet", &none, nowhere), Verdict::Dev);
+        assert_eq!(folder("cache", "scoop", &none, nowhere), Verdict::Dev);
+        assert_eq!(
+            folder("mod", "pkg", &none, Path::new("C:\\Users\\me\\Go\\pkg\\mod")),
+            Verdict::Dev
+        );
+        assert_eq!(
+            folder("mod", "pkg", &none, Path::new("C:\\Users\\me\\notes\\pkg\\mod")),
+            Verdict::Read
+        );
+        for (n, parent) in [
+            ("apps", "scoop"),
+            ("buckets", "scoop"),
+            ("instances", "minecraft"),
+            ("backups", "minecraft"),
+            ("amd-software-installer", "amd"),
+            ("chipset_software", "amd"),
+        ] {
+            assert_eq!(folder(n, parent, &none, nowhere), Verdict::Program, "{parent}\\{n}");
+        }
     }
 }
