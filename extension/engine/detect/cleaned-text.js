@@ -20,7 +20,7 @@
   // the character budget alone would let a huge paste run for as long as the device needs: it's generous enough
   // that a realistic document, even read twice over for the phone-keyboard-dot re-check, finishes on a phone
   // several times slower than an everyday laptop, and only cuts off something at the far edge of both size and
-  // slowness, where no budget could finish fast and stay honest about what it checked.
+  // slowness, where no budget could finish fast and still say truly what it checked.
   const DETECT_BUDGET_CHARS = 1_000_000_000;
   const DETECT_BACKSTOP_MS = 10000;
   const DETECT_WINDOW_CHARS = 40 * 1024;
@@ -47,7 +47,7 @@
   const ZERO_WIDTH_AND_DIRECTION = String.raw`\u200b-\u200f\u202a-\u202e\u2060-\u206f`;
   const KEYCAP_FILLERS_AND_SELECTORS = String.raw`\u20e3\u3164\ufe00-\ufe0f\ufeff\uffa0`;
   const INVISIBLE = new RegExp(
-    // eslint-disable-next-line no-misleading-character-class -- each invisible mark is matched on its own, on purpose
+    // eslint-disable-next-line no-misleading-character-class -- each invisible mark is matched on its own
     `[${SOFT_HYPHEN_AND_SCRIPT_MARKS}${ZERO_WIDTH_AND_DIRECTION}${KEYCAP_FILLERS_AND_SELECTORS}]`,
   );
   const SPACE = /[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/;

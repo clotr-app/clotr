@@ -2,7 +2,7 @@
 // strings shaped like the things that have gone wrong before: mixed scripts, near-miss credentials, and the
 // invisible or malformed Unicode a copied page can carry. None of it may ever make Clotr.detect() throw, return
 // something malformed, or disagree with itself on a second look, and none of it may take long, the freeze class of
-// bug the 12 Oct security scan found (crafted text that made a pattern's regex back track for seconds). The
+// bug (crafted text that made a pattern's regex back track for seconds). The
 // generator is seeded so a failure reproduces exactly: it prints the seed and the iteration that broke, and running
 // this file again fuzzes the identical strings in the identical order.
 //
@@ -215,7 +215,7 @@ function wellFormedProblems(results, text) {
 
 // For comparing two runs on the same text: ids and their matches, order-independent either way, since detect()'s
 // own ordering only reflects severity and overlap, not anything about the input that should change run to run.
-// `truncated` is left out on purpose: it's set from the wall clock, so a slow moment on the machine running the
+// `truncated` is left out, since it's set from the wall clock, so a slow moment on the machine running the
 // test could flip it without that being a real difference in what was found.
 const shape = (results) =>
   [...results]

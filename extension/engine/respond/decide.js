@@ -76,7 +76,7 @@
     // made; nothing is rehashed with the other scheme unless some stored entry actually needs it.
     const savedEntry = (id) => {
       const candidates = entries.filter((saved) => saved.kind === "value" && saved.type === patternId);
-      // The stronger scheme is slow on purpose, so each scheme is worked out once per match, not once per entry:
+      // The stronger scheme is slow to compute, so each scheme is worked out once per match, not once per entry:
       // twenty saved cards would otherwise cost twenty slow hashes for the same text.
       const byScheme = new Map();
       const fingerprintOf = (scheme) => {

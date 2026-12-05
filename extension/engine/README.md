@@ -13,7 +13,7 @@ workers and every app outside the browser run these same files.
 
 Each file is a plain script wrapped in one function. A name another engine file needs goes on
 `globalThis.ClotrInternal`, and the names apps and pages read go on `globalThis.Clotr`. A file can only use names from
-files that load before it, and `tests/engine-files.test.js` checks that.
+files that load before it, and `tests/engine/interface.test.js` checks that.
 
 To change the list, edit `files.js`, then run these two commands.
 

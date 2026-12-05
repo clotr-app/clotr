@@ -293,7 +293,10 @@
     const digits = new Set(words.map((word) => TYPO_WORDS[word]));
     if (digits.size !== 1) return null;
     const es = words.filter((word) => SPANISH.has(word)).length;
-    return { digits: [...digits][0], lang: es === words.length ? "es" : es === 0 ? "en" : undefined };
+    let lang;
+    if (es === words.length) lang = "es";
+    else if (es === 0) lang = "en";
+    return { digits: [...digits][0], lang };
   }
 
   globalThis.ClotrInternal = {

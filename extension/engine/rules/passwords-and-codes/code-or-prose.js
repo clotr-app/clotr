@@ -174,7 +174,6 @@
 
   // ---------- Code around a label ----------
 
-  // ── Code around a label ──
   // Code that names, reads or computes a secret instead of holding one. People's passwords can look like code too
   // ("Correct.Horse.Battery", "superSecret", "Fluffy(cat)9"), so a shape that both write needs code around it, and
   // ordinary writing (a comma, a bracket, "and", an INI file's " = ") isn't that. `near` is what's next to the

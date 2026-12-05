@@ -2,7 +2,7 @@
 # scenarios (a bank's fraud team, the government, tech support, a grandchild in trouble, romance, a prize, a parcel, a
 # toll, a job, a buyer's code, the paste-a-command trick). Every one is made up: phone numbers are 555-01xx, links and
 # emails use example.com or example.invalid, and every person, bank and shop is invented. Some have typos and number
-# words on purpose, the way real ones do.
+# words, the way real ones do.
 # Each message starts with one label line, the warning signs Clotr's "Is this a scam?" page must find in it
 # (scam-signs.js), then the message:
 #   [signs: asks_code, press_rush, pret_bank]

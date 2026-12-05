@@ -68,7 +68,7 @@ Its source is in `apps/desktop`. Building it takes Windows 10 or 11, Node.js and
 
 ## How it works
 
-Clotr spots private details with plain pattern matching that anyone can read in `extension/patterns.js`. The checks run on your device, without asking an AI service to do them. It reads what you type into the chat box and keeps a short record in this browser profile: the kind of thing it found, the site, your choice, and a scrambled code so it can tell when the same thing comes up again, without storing what it was. Clotr has no server or account. If you choose to send a message, the AI service gets it as usual. A test fails the build if a network call is added to the extension. You can see, export or delete that record in Clotr's Settings. The full details are in [PRIVACY.md](PRIVACY.md), and how well it does on my test set is on [clotr.app](https://clotr.app/how-it-works.html#results-title).
+Clotr spots private details with plain pattern matching that anyone can read in `extension/engine/`. The checks run on your device, without asking an AI service to do them. It reads what you type into the chat box and keeps a short record in this browser profile: the kind of thing it found, the site, your choice, and a scrambled code so it can tell when the same thing comes up again, without storing what it was. Clotr has no server or account. If you choose to send a message, the AI service gets it as usual. A test fails the build if a network call is added to the extension. You can see, export or delete that record in Clotr's Settings. The full details are in [PRIVACY.md](PRIVACY.md), and how well it does on my test set is on [clotr.app](https://clotr.app/how-it-works.html#results-title).
 
 ## Permissions
 
@@ -89,19 +89,21 @@ does.
 
 ## Free, and staying that way
 
-Clotr is free for everyone. Its checks run on your device, and it keeps settings and a short history there; it has no account or Clotr server collecting them. Anything people contribute stays free and open under the same license, and I keep none of the rights to relicense it. If I ever charge for something, it's my own time or a separate tool I wrote myself, never Clotr itself or anyone's code but mine. The promises are in [COMMITMENTS.md](COMMITMENTS.md), and how the project is funded is in [FUNDING.md](FUNDING.md).
+Clotr is free for everyone. Its checks run on your device, and it keeps settings and a short history there; it has no account or Clotr server collecting them. Anything people contribute stays free and open under the same license, and I keep none of the rights to relicense it. If I ever charge for something, it's my own time or a separate tool I wrote myself, never Clotr itself or anyone's code but mine. The promises, and how the project is funded, are in [COMMITMENTS.md](docs/project/COMMITMENTS.md).
 
 ## Found a problem?
 
-Open an issue for a false alarm, something it missed, or a bug. Please describe the detail instead of pasting it, something like "a phone number written as five five five…". Security problems go through [SECURITY.md](SECURITY.md).
+Open an issue for a false alarm, something it missed, or a bug. Please describe the detail instead of pasting it, something like "a phone number written as five five five…". Security problems go through [SECURITY.md](.github/SECURITY.md).
 
 ## Want to help?
 
 I'm the only maintainer, so replies can take a couple days but a first pull request, a missing AI site, or a false alarm with a test is always welcome. You keep your copyright and you sign off each commit; [CONTRIBUTING.md](CONTRIBUTING.md) shows how and lists good first things to try.
 
+Using Clotr at work? Adding your team to [ADOPTERS.md](docs/project/ADOPTERS.md) helps more than you'd think.
+
 ## Building it
 
-`npm install`, then `npm test` and `npm run lint`. `npm run test:e2e` drives a real browser with the extension loaded, and `npm run package` builds the release zip. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest, [docs/architecture.md](docs/architecture.md) shows how the parts fit together, and [VERSIONING.md](VERSIONING.md) explains the version numbers.
+`npm install`, then `npm test` and `npm run lint`. `npm run test:e2e` drives a real browser with the extension loaded, and `npm run package` builds the release zip. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest, [docs/architecture.md](docs/architecture.md) shows how the parts fit together, and [docs/project/VERSIONING.md](docs/project/VERSIONING.md) explains the version numbers.
 
 ## License
 

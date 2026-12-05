@@ -5,6 +5,8 @@
 
   const {
     trimTrail,
+    readsAsWords,
+    readsAsCamelCaseWords,
     lastItem,
     OTP_LINK_RE,
     blank,
@@ -18,9 +20,7 @@
     SESSION_COOKIE,
     LATER_SECRET,
     PASSPHRASE,
-    EVERYDAY_WORDS,
-    NOT_A_SECRET,
-    SECRET_PLACE_WORDS,
+    realPassphrase,
     trimValueEnd,
     secretValue,
     QUOTE_CLOSE,
@@ -29,6 +29,7 @@
     labelMatches,
     readClosed,
     wholeValue,
+    settleRefNames,
     LOGIN_PAIR,
     CODE_TOLD,
     matched,
@@ -63,6 +64,8 @@
     isProviderCredentialLabel,
     AUTH_HEADER,
     TOLD_SECRET,
+    TOLD_SECRET_CAMEL,
+    camelHumpAt,
     TOLD_SECRET_ES,
     TOLD_SECRET_MORE,
     TOLD_KEY,
@@ -70,8 +73,10 @@
     TOLD_ANSWER,
     TOLD_ANSWER_ES,
     BARE_SECRET,
+    namedPasswords,
     TOLD_SECRET_DE_FR,
     TOLD_SECRET_INTL,
+    decodeBase64,
     BARE_SECRET_INTL,
     TOLD_SECRET_LOANWORD,
     TOLD_SECRET_MDP,
@@ -98,6 +103,8 @@
     CONFUSABLE_LABEL_CHAR,
     forConfusableLabelMatches,
     twinIsSecretLabel,
+    camelLabelPoints,
+    camelValuePoints,
     namedSettings,
     findServiceTokens,
   } = globalThis.ClotrInternal;
@@ -156,14 +163,46 @@
   // An unquoted SecretString value that names the secret rather than holds it: a file the CLI reads (file://…), a key
   // on the next line (Fn::Sub:, Ref:), a date or a time from a log, or a word with no digit, like a variable in an SDK
   // call (creds_json) or a type, less the brackets that close the call.
+  // A word followed by more words on its line is a passphrase, and letters that don't read as
+  // words (XkPqzRmWvTbn) are random, so both are read as values.
   const secretStringNotValue = (text, m, at, value) => {
     if (!/secretstring/i.test(m[0].slice(0, at - m.index))) return false;
     // Quoted, or a query string's "?SecretString=…", is a value.
     if (QUOTE_CLOSE[text[at - 1]] || /[?&]/.test(text[m.index - 1] || "")) return false;
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || /:$/.test(value)) return true;
     if (/^\d{1,4}([-/.:])\d{1,2}(?:\1\d{1,4})?(?:T[\d:.]+Z?)?$/.test(value)) return true;
-    return plainName(value.replace(/[)\]}]+$/, ""));
+    const name = value.replace(/[)\]}]+$/, "");
+    if (!plainName(name)) return false;
+    if (name === value && /^[^\S\n]+\p{L}/u.test(text.slice(at + value.length, at + value.length + 2))) return false;
+    return !randomLetters(name);
   };
+  // ---------- Escaped JSON labels ----------
+  // Only a name for the secret itself reads a value in escaped JSON:
+  // password, passwd, pwd, secret, SecretString, token or api_key, last in the name.
+  const ESCAPED_HOLDER_WORDS = new Set(["password", "passwd", "pwd", "secret", "secretstring", "token", "apikey"]);
+  const ESCAPED_HOLDER_PAIRS = new Set(["api key", "secret string"]);
+
+  // Escaped JSON quotes every string as \"…\", so a bare value after an escaped label is a
+  // true, false, null or number, not a password: {\"access_token\":null,\"error\":…}.
+  // A name like secret_id or password_last_changed holds something else, not the secret.
+  function escapedLabelSkips(text, m, at) {
+    const labelPart = m[0].slice(0, at - m.index);
+    if (!/\\["']\]?\s*[:=]/.test(labelPart)) return false;
+    if (!QUOTE_CLOSE[text[at - 1]]) return true;
+    return !holdsTheSecret(labelName(m[0]).replace(/\\+$/, ""));
+  }
+
+  function holdsTheSecret(name) {
+    const words = name.split(/[._-]+|(?<=\p{Ll})(?=\p{Lu})/u).map((word) => word.toLowerCase());
+    const last = words[words.length - 1];
+    const lastPair = words.slice(-2).join(" ");
+    return ESCAPED_HOLDER_WORDS.has(last) || ESCAPED_HOLDER_PAIRS.has(lastPair);
+  }
+  // Eight or more letters that read as neither words nor camelCase words:
+  // XkPqzRmWvTbn, not secretStringValue.
+  function randomLetters(word) {
+    return /^[A-Za-z]{8,}$/.test(word) && !readsAsWords(word) && !readsAsCamelCaseWords(word);
+  }
   // Reads settings with a password-like label, as in "password: …" or "token = …", including a scheme's credential.
   function readLabelledSettings({
     text,
@@ -190,38 +229,74 @@
       if (foundCount() === before) readWithClosing(labelMatch);
       // A label after an ARN's name whose escaped value reads nothing leaves the ARN's run to read.
       if (labelMatch.arn && foundCount() === before) labelledSecret(labelMatch.arn);
+      // In a query string, a run that reads as nothing whole is read again up to the next "&":
+      // ?SecretString=…&SecretId=arn:… with AWS's example account.
+      const next = labelMatch[1].indexOf("&");
+      if (foundCount() === before && next > 0 && /[?&]/.test(text[labelMatch.index - 1] || "")) {
+        const cut = labelMatch[1].length - next;
+        labelledSecret(
+          Object.assign([labelMatch[0].slice(0, -cut), labelMatch[1].slice(0, -cut)], { index: labelMatch.index }),
+        );
+      }
     };
     // A password in inline code that is words and a number ("jordan-4417") or camelCase words ("myMonkey"), and
-    // reads as nothing without its closing backticks, is judged with them on, as it was before inline code was
-    // read, and found without them.
+    // reads as nothing without its closing backticks, is judged with the backticks on, and found
+    // without them.
     const readWithClosing = (labelMatch) => {
       const inCode = closeInlineCode(text, labelMatch, valueStart(labelMatch));
-      const under = inCode.closing && inlineUnder(labelName(labelMatch[0]));
+      if (!inCode.closing) {
+        readQuotedInCode(labelMatch);
+        return;
+      }
+      const under = inlineUnder(labelName(labelMatch[0]));
       if (!under || !inlinePasswordShape(inCode[1], under)) return;
       const before = foundCount();
       readSecret(labelMatch);
       dropClosing(before, inCode.closing);
     };
+    // The same password in quotes (`db.password.value='myMonkey'`) has its closing quote before the
+    // backticks. The quotes say where it ends, so under a password's own name the shape is enough.
+    // Under .ref or .arn a quoted name ('mainDb') says where the secret is kept, so it reads as an
+    // unquoted one does there.
+    function readQuotedInCode(labelMatch) {
+      const at = valueStart(labelMatch);
+      const valueEnd = at + labelMatch[1].length;
+      const close = QUOTE_CLOSE[text[at - 1]];
+      if (!close || text[valueEnd] !== close) return;
+      const closing = /^`+[.:!?)]*/.exec(text.slice(valueEnd + 1, valueEnd + 12));
+      if (!closing) return;
+      // The match as it would be with the closing quote and backticks on, to ask if they close inline code.
+      const withClosing = labelMatch[1] + close + closing[0];
+      const label = labelMatch[0].slice(0, -labelMatch[1].length);
+      const quoted = Object.assign([label + withClosing, withClosing], { index: labelMatch.index });
+      if (!closeInlineCode(text, quoted, at).closing) return;
+      const under = inlineUnder(labelName(labelMatch[0]));
+      if (!under || !inlinePasswordShape(labelMatch[1], under)) return;
+      readSecret(labelMatch, under !== "points");
+    }
     // How a setting's name reads the shape (inlinePasswordShape): "password" when its last word, less any role
     // words joined with "_" or "-" (db_password, DB_PASSWORD, password_ref), is a password's, or before a dotted
     // .value (db.password.value); "points" under a password's dotted .ref or .arn; "other" for any other plain name.
-    // Under any other dotted role word (token.value, secret.ref) the shapes are code names ("useState",
-    // "staging2"), so they aren't read this way.
+    // "value" under any other name's own .value (api.token.value), where only a word and a year read, since
+    // most other shapes there are code names ("useState", "staging2"). Under their .ref or .arn nothing is.
     const inlineUnder = (name) => {
       const dotted = DOTTED_ROLE_NAME.exec(name);
       const words = (dotted ? name.slice(0, dotted.index) : name).split(/[._-]+|(?<=\p{Ll})(?=\p{Lu})/u);
       while (!dotted && words.length > 1 && NAME_ROLE_WORDS.has(words[words.length - 1].toLowerCase())) words.pop();
       const password = PASSWORD_WORDS.has(words.pop().toLowerCase());
       if (!dotted) return password ? "password" : "other";
-      if (!password) return null;
-      return nameRole(dotted[0]) === "holds" ? "password" : "points";
+      const holds = nameRole(dotted[0]) === "holds";
+      if (!password) return holds ? "value" : null;
+      return holds ? "password" : "points";
     };
-    const readSecret = (m) => {
+    // `shapeRead`: the inline shape already reads the value here, so the role word's check is skipped.
+    const readSecret = (m, shapeRead = false) => {
       const at = valueStart(m);
       if (inTwilio(at, at + m[1].length)) return;
       if (isProviderCredentialLabel(m[0], labelTwilio, m[1], at)) return;
       const whole = wholeValue(text, at, m[1]);
       if (secretStringNotValue(text, m, at, whole)) return;
+      if (escapedLabelSkips(text, m, at)) return;
       const setting = { name: labelName(m[0]), from: m.index, labelPart: m[0].slice(0, m[0].length - m[1].length) };
       // The name is read once, for both the quiet check and the typed check.
       const reading = readName(setting.name);
@@ -237,7 +312,8 @@
       const role = dotted && nameRole(dotted[0]);
       const dottedWords = dotted ? setting.name.slice(0, dotted.index).split(/[._-]+/) : [];
       const passwordValue = role === "holds" && PASSWORD_WORDS.has(lastItem(dottedWords).toLowerCase());
-      if (dotted && !dottedValueReads(role, whole) && !(passwordValue && passwordValueReads(whole))) return;
+      const ownValueReads = passwordValue && passwordValueReads(whole);
+      if (dotted && !shapeRead && !ownValueReads && !dottedValueReads(role, whole)) return;
       // An unquoted scheme word ("Bearer", "Basic", "Token", "Bot" …) is the scheme, and the credential is the run
       // after it, even past a colon, comma, dash or line break: "token: Bearer …", "token: Bearer: …". That run is
       // what gets reported and covered. "Bearer" alone ("token_type: Bearer") is a scheme name.
@@ -260,6 +336,7 @@
       // Judged on the whole value and what's around it, so "Bearer" alone is a scheme name and "hashedPassword," in
       // code names the secret, while a password that looks like code ("superSecret", "Correct.Horse.Battery") is read.
       if (notSecret(settingRecord(text, { ...setting, value: whole, at, shape: "label" }))) return;
+      if (camelLabelPoints(setting.labelPart, whole)) return;
       if (LOOKUP_TOKEN_LABEL.test(text.slice(Math.max(0, m.index - 40), at))) return;
       // A quoted sentence after the label is a message or a hint ("Enter your password here"), not the password.
       const close = QUOTE_CLOSE[text[at - 1]];
@@ -291,6 +368,13 @@
 
   // ---------- Sentences, commands and named settings ----------
 
+  // Whether the line holding a position starts with a camelCase setting's name (apiKey:, userPasswordKey:,
+  // dbPassword=).
+  const CAMEL_SETTING_START = /^[^\S\r\n]*(?:-[^\S\r\n]+)?[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*[^\S\r\n]*[:=]/;
+  function camelSettingLine(text, at) {
+    const lineStart = text.lastIndexOf("\n", at) + 1;
+    return CAMEL_SETTING_START.test(text.slice(lineStart, lineStart + 80));
+  }
   // ── Secrets told in a sentence ──
   // Reads a secret told in a sentence, as in "my password is …", in each language the rules know.
   function readToldSecrets({ text, labelHasConfusableLabel, add, addWhole, valueStart, told, because }) {
@@ -314,6 +398,11 @@
       // A capital letter starting the next line belongs to that line, not the password. Otherwise "I
       // forgot my password" followed by "Drive safe!" on its own line would read "Drive" as the password.
       if (m[0].includes("\n") && /^\p{Lu}\p{Ll}*[.?!:]*$/u.test(m[1])) continue;
+      // Under a camelCase setting, a name and its colon or "=" after the line break start the config's next
+      // setting (userPasswordKey: password, then replicationPasswordKey:; dbPassword=…/db_password, then
+      // app.port=8080).
+      const nextSetting = m[0].includes("\n") && /^[A-Za-z][\w.-]*(?::|=\S*)$/.test(m[1]);
+      if (nextSetting && camelSettingLine(text, m.index)) continue;
       addWhole(m, true, true);
     }
     for (const m of text.matchAll(LOGIN_PAIR)) add(m[1], true, 4, true);
@@ -323,6 +412,12 @@
       for (const m of text.matchAll(re)) if (strong(wholeValue(text, valueStart(m), m[1]))) addWhole(m, true, true);
     }
     for (const m of text.matchAll(USE_AS_SECRET)) if (strong(m[1])) add(m[1], true, 4, true);
+    for (const value of namedPasswords(text)) add(value, true);
+    // After a camelCase name, "is" reads only the base64 of a password ("our dbPassword is <base64>"). A name is
+    // talked about in code's terms far more often: a type, a route, a range or another name ("is VARCHAR(64)").
+    for (const m of text.matchAll(TOLD_SECRET_CAMEL)) {
+      if (camelHumpAt(text, m.index) && base64OfPassword(trimTrail(m[1], /[.)\]}>]/))) add(m[1], true, 16);
+    }
     // A range is a length rule, as in "密码是8-16位" (8 to 16 characters).
     const isRange = (value) => /^\d+[-–~～]\d+$/.test(trimTrail(value, /[.)\]}>]/));
     for (const re of [TOLD_SECRET_INTL, TOLD_SECRET_LOANWORD, TOLD_SECRET_MDP, TOLD_SECRET_CJK]) {
@@ -337,6 +432,15 @@
         if (/\d/.test(value) && value.length >= 6 && !isRange(value)) addWhole(m, true, true);
       }
     }
+  }
+
+  // Whether a value is base64 whose text reads as a password: printable with no space, mixed case and a digit.
+  // A name built from words and numbers (svc-orders-token, admin-user-2024) is one case.
+  function base64OfPassword(value) {
+    if (value.length < 12 || value.length % 4 !== 0) return false;
+    const decoded = decodeBase64(value);
+    if (!decoded || !/^[\x21-\x7e]{8,64}$/.test(decoded)) return false;
+    return /\d/.test(decoded) && /[a-z]/.test(decoded) && /[A-Z]/.test(decoded);
   }
 
   // ── Commands and markup ──
@@ -385,7 +489,7 @@
   // ---------- Codes after their label ----------
   // A list of only joining words, like "and" or "and the" between two labels, holds no code.
   const JOINING_WORDS = /^(?:(?:and|the|my|our|your)\s*)+$/i;
-  const SPANISH_RECOVERY = /c[oó]digos?\s+de\s+(?:respaldo|recuperaci[oó]n)/i;
+  const SPANISH_RECOVERY = /(?:c[oó]digos?|claves?)\s+de\s+(?:respaldo|recuperaci[oó]n)/i;
   // A list holds a code-like word when it opens with a digit, has a number of 6 or more digits or two numbers
   // in a row, or a word mixes a digit with letters or groups joined by "-", as in "kq7m-x4rt". A first word of
   // 6 or more characters that ends the list or a comma is a code of letters. Words like "not working since
@@ -413,6 +517,10 @@
       .map((m) => ({ codes: trimTrail(m[1], /[\s,;]/), from: m.index + m[0].length - m[1].length }))
       .filter((run) => /\d/.test(run.codes) && run.codes.length >= 8);
   }
+  // A plain word has a vowel and no four other letters in a row, unlike a code of letters such as "bxqyrwta".
+  function plainWord(word) {
+    return /^[A-Za-z]?[a-z]{2,}$/.test(word) && /[aeiouy]/i.test(word) && !/[^aeiou]{4}/i.test(word);
+  }
   // After labels joined by "and" and then a colon or "is", a lone number of up to 4 digits and one word, as in
   // "backup codes and recovery codes: 2024, when I printed them", is a sentence. So is the number before a word
   // the list stops short of, after a space or a comma, as in "2024 unfortunately", "2003, remaining" or "2000
@@ -423,6 +531,10 @@
     if (!earlier.every((other) => JOINING_WORDS.test(other.codes))) return false;
     if (!/(?:\s(?:is|es)|:)\s*$/i.test(list.head)) return false;
     if (/^\d{1,4}[\s,;]+[A-Za-z]+$/.test(list.codes)) {
+      // After a number that isn't a year, a long word that isn't a plain word is a code of letters, as in
+      // "4821, bxqyrwta".
+      const [number, word] = list.codes.split(/[\s,;]+/);
+      if (!/^(?:19|20)\d\d$/.test(number) && word.length >= 6 && !plainWord(word)) return false;
       return !(SPANISH_RECOVERY.test(list.head) && list.codes.length >= 8);
     }
     if (!/^\d{1,4}$/.test(list.codes) || list !== chain[chain.length - 1]) return false;
@@ -437,13 +549,89 @@
     const years = words.filter((word) => /^(?:19|20)\d\d$/.test(word));
     if (words.length < 2 || years.length > 1) return false;
     const letterWords = words.filter((word) => !years.includes(word) && !/^2fa$/i.test(word));
-    const plainWord = (word) =>
-      /^[A-Za-z]?[a-z]{2,}$/.test(word) && /[aeiouy]/i.test(word) && !/[^aeiou]{4}/i.test(word);
     const sameLength = letterWords.length >= 2 && letterWords.every((word) => word.length === letterWords[0].length);
     if (sameLength && letterWords[0].length >= 6) return false;
     return letterWords.every(plainWord);
   }
   const overlaps = (run, list) => run.from < list.from + list.codes.length && list.from < run.from + run.codes.length;
+
+  // ---------- Numbers named as something else ----------
+  // A sentence about the codes page can name an error, a status or a page, as in
+  // "backup codes page shows error code 404". A number of up to 5 digits right after
+  // such a word, or before a unit of time, is that thing. "code" counts only after a
+  // verb that reports an error, as in "then shows code 1020", and only for up to 4
+  // digits, so "first code 4821" and "the site gave code 48213" stay codes.
+  const NAMED_NUMBER = /^\d{1,5}$/;
+  const NAME_WORDS = "error|status|exit|http|page";
+  const NUMBER_NAME = String.raw`(?:${NAME_WORDS})(?:\s+code)?`;
+  const NAME_WORD = new RegExp(`^(?:${NAME_WORDS}|https|code)$`, "i");
+  const NAMED_BEFORE = new RegExp(String.raw`(?<![\p{L}])${NUMBER_NAME}\s*$`, "iu");
+  const REPORTED_CODE = /(?<![\p{L}])(?:shows?|showed|logs?|logged|says?|said)\s+code\s*$/iu;
+  const TIME_UNITS = ["seconds?|secs?", "minutes?|mins?", "hours?", "days?", "weeks?", "months?"];
+  const TIME_AFTER = new RegExp(String.raw`^\s+(?:${TIME_UNITS.join("|")})(?![\p{L}])`, "iu");
+
+  // Right after ":", "is" or "are", where the code itself would go.
+  const VALUE_SPOT = /(?::|[,;]|\s(?:is|are|was|were|es|son|era|eran))\s*$/i;
+  // In that spot, the number's name comes first or after one short word, as in "were see page 829".
+  const SHORT_WORD = /^\p{L}{1,3}$/u;
+
+  // A word of the sentence around the number, or one of the names above, as "HTTP". Upper case
+  // reads as plain only where the whole list is upper case, so "BANANA error 404" stays a code.
+  function sentenceWord(word, shouted) {
+    if (/^https?$/i.test(word)) return true;
+    return plainWord(shouted ? word.toLowerCase() : word);
+  }
+
+  // Plain words that read as a sentence. Two or more long words of one length, as in "kaxomute ribelona",
+  // are a code of letters, as `wordsAndAYear` reads them.
+  function sentenceWords(words, shouted) {
+    if (!words.every((word) => sentenceWord(word, shouted))) return false;
+    const long = words.filter((word) => word.length >= 6);
+    return long.length < 2 || long.some((word) => word.length !== long[0].length);
+  }
+
+  // A number with a name or a time beside it, as in "error 404" or "every 365 minutes".
+  // A time counts after two or more words of the list, so "abcd 4821 minutes" stays a code.
+  function namedNumber(text, list, word) {
+    if (!NAMED_NUMBER.test(word[0])) return false;
+    const at = list.from + word.index;
+    const before = text.slice(Math.max(0, at - 40), at);
+    const after = text.slice(at + word[0].length, at + word[0].length + 20);
+    if (NAMED_BEFORE.test(before)) return true;
+    if (word[0].length <= 4 && REPORTED_CODE.test(before)) return true;
+    const wordsBefore = list.codes
+      .slice(0, word.index)
+      .split(/[\s,;]+/)
+      .filter(Boolean);
+    return wordsBefore.length >= 2 && TIME_AFTER.test(after);
+  }
+
+  // True when the list is plain words and numbers named as something else, as in
+  // "page shows error code 404" or "error 918 days". A list with any other number,
+  // or a code of letters like "bxqyrwta" or "QWRT-ZPXK", isn't.
+  function onlyNamedNumbers(text, list) {
+    const shouted = list.codes === list.codes.toUpperCase();
+    const letterWords = [];
+    let named = 0;
+    for (const word of list.codes.matchAll(/[^\s,;]+/g)) {
+      if (!/\d/.test(word[0])) {
+        letterWords.push(word[0]);
+        continue;
+      }
+      if (!namedNumber(text, list, word)) return false;
+      // Where the code would go, a code of words, as in "tiger maple", can sit before the number.
+      if (!named && VALUE_SPOT.test(list.head) && !leadIn(letterWords)) return false;
+      named++;
+    }
+    return named > 0 && sentenceWords(letterWords, shouted);
+  }
+
+  // The words before the first number, in the value spot: none, or the number's name, or one
+  // short word before it, as in "error 918 days" or "see page 829".
+  function leadIn(words) {
+    const beforeName = words.filter((word) => !NAME_WORD.test(word));
+    return beforeName.length === 0 || (beforeName.length === 1 && SHORT_WORD.test(beforeName[0]));
+  }
 
   // The recovery code lists in `text`. Lists right beside each other, as in "recovery code 4829 and backup code
   // 5512", are read as one: they count when together they hold a digit and 8 or more characters, or when a run
@@ -459,8 +647,10 @@
     const ends = new Set(lists.map((list) => list.end));
     for (const m of text.matchAll(RECOVERY_MARKED)) {
       if (starts.has(m.index)) continue;
-      if (!ends.has(m.index) && !AFTER_LABEL.test(text.slice(Math.max(0, m.index - 80), m.index))) continue;
       const list = toList(m);
+      // On its own, as in "backup codes, 4821 5590", the list has to hold a code.
+      const opens = ends.has(m.index) || AFTER_LABEL.test(text.slice(Math.max(0, m.index - 80), m.index));
+      if (!opens && !codeLike(list.codes, text.slice(list.from + list.codes.length, list.end + 40))) continue;
       // Only joining words, as in "mfa codes, and backup codes", hold no code and join nothing.
       if (JOINING_WORDS.test(list.codes)) continue;
       lists.push(list);
@@ -477,17 +667,25 @@
       const chain = lists.slice(first, last + 1);
       first = last + 1;
       const together = chain.map((list) => list.codes).join(" ");
-      if (!(/\d/.test(together) && together.length >= 8) && !chain.some(inRun)) continue;
+      // A lone code of 6 or more digits, as in "backup codes: 482913", is long enough on its own.
+      const longEnough = (/\d/.test(together) && together.length >= 8) || /\d{6}/.test(together);
+      if (!longEnough && !chain.some(inRun)) continue;
+      let codeBefore = false;
       for (const list of chain) {
         if (JOINING_WORDS.test(list.codes)) continue;
+        if (onlyNamedNumbers(text, list)) continue;
         // Only the last list of a chain can end a sentence; an earlier one is followed by the next label.
+        // After a list that held a code, a lone number is a code too, as in "backup code A or recovery code B
+        // is what I have".
         const at = list.from + list.codes.length;
-        const after = list === chain[chain.length - 1] ? text.slice(at, at + 40) : "";
+        const endsChain = list === chain[chain.length - 1] && !codeBefore;
+        const after = endsChain ? text.slice(at, at + 40) : "";
         if (!codeLike(list.codes, after) && !inRun(list)) continue;
         if (wordsAndAYear(list.codes)) continue;
         if (list !== chain[0] && joinedSentence(chain, list, after)) continue;
         found.push(list.codes);
         because(list.codes, "recovery_codes");
+        codeBefore = true;
       }
     }
   }
@@ -505,6 +703,9 @@
     for (const m of text.matchAll(SESSION_COOKIE)) {
       const value = m[2];
       // Random-looking, not "sessionid=0000000000000000".
+      // A camelCase cookie's name set to a path or a name's base64 is a config line
+      // (authToken=~/.ssh/id_rsa).
+      if (/^[a-z][a-z0-9]*[A-Z]/.test(m[1]) && camelValuePoints(value)) continue;
       if (/\d/.test(value) && /[A-Za-z]/.test(value)) add(value, true);
     }
     readRecoveryLists({ text, found, because });
@@ -525,7 +726,6 @@
 
   // ---------- The secret reader ----------
 
-  // ── The secret reader ──
   // Each value once, in the order found, leaving out what other rules own, with its reason copied into `why`.
   function finishSecrets({ found, theirs, reasons, why }) {
     // Several ways of saying it can find the same value.
@@ -565,21 +765,10 @@
       found.push(value);
       return value;
     };
-    // keptElsewhere: under a name that says where the password is kept (db_password_ref). Only separate
-    // words are a passphrase there, and none may name a secret or a place for one ("orders vault entry").
+    // keptElsewhere: under a name that says where the password is kept (db_password_ref).
     const passphraseAt = (pos, keptElsewhere = false) => {
       const phrase = PASSPHRASE.exec(text.slice(pos, pos + 90));
-      if (!phrase) return false;
-      if (keptElsewhere && phrase[1].includes("-")) return false;
-      const words = phrase[1].toLowerCase().split(/[\s-]+/);
-      if (words.some((word) => EVERYDAY_WORDS.has(word))) return false;
-      if (keptElsewhere && words.some((word) => SECRET_PLACE_WORDS.has(word))) return false;
-      // One describing word can still be part of a real passphrase, like "correct horse battery staple".
-      // Two describing words mean it's a sentence describing the password instead.
-      if (words.filter((word) => NOT_A_SECRET.has(word)).length > 1) return false;
-      // A mask of X's in groups, like "xxxx-xxxx-xxxx-xxxx", stands in for a key in a doc. One X word among real
-      // ones ("tango xxx lima delta") is part of the passphrase.
-      if (words.every((word) => /^x+$/.test(word))) return false;
+      if (!phrase || !realPassphrase(phrase[1], keptElsewhere)) return false;
       found.push(phrase[1]);
       return true;
     };
@@ -627,7 +816,7 @@
     readCommandsAndMarkup({ text, add });
     readNamedSettings({ text, add, passphraseAt });
     readCodes({ text, found, add, because });
-    return finishSecrets({ found, theirs, reasons, why });
+    return finishSecrets({ found: settleRefNames(text, found), theirs, reasons, why });
   }
 
   globalThis.ClotrInternal = { ...globalThis.ClotrInternal, findSecrets };

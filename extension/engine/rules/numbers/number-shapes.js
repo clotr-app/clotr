@@ -28,7 +28,7 @@
   }
 
   // A run over 16 groups keeps its digits once they're read. "0.1234567" pasted over and over is one run of
-  // thousands of groups, and rebuilding its digits for every rule grew faster than the paste did.
+  // thousands of groups, and rebuilding its digits for every rule would grow faster than the paste.
   const longRunDigits = new WeakMap();
   function digitsOf(groups) {
     const long = groups.length > 16;
@@ -87,7 +87,7 @@
     return spanish && /^[6-9]\d{8}$/.test(digits);
   }
 
-  // A spelled-out SSN is looser than a card, so it also needs a clear typo like "to" for "two" (simple).
+  // A spelled-out SSN is looser than a card, so it also needs a clear typo like "to" for "two".
   function wholeSsnOrCard(digits, simple) {
     const cardShaped = digits.length >= 13 && digits.length <= 19 && /^[3-6]/.test(digits);
     if (cardShaped && validLuhn(digits)) return true;

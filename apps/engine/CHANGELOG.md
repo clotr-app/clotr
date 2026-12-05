@@ -1,5 +1,47 @@
 # Clotr engine
 
+## 1.6.5 (2026-12-05)
+
+Known issue: a link with `token=` in it, like a newsletter's unsubscribe link or a shop search with an empty
+`token=`, warns as a password. 1.6.4 does this too.
+
+Known issue: a name under a camelCase setting on a config line can warn as a password. An algorithm's or a format's
+name does, like `passwordEncoder: Argon2` or `dbPassword: Base64`, as `password_encoder: Argon2` does on 1.6.4. So
+does a capital product name, like `authToken=SENTRY-Staging-Token`, where 1.6.4 is quiet.
+
+Known issue: a few values 1.6.4 finds are quiet now. A short password under `apiKey:` written like a home folder, a
+path or a reference reads as a pointer, like `~/sunshine`, `/river/rocket` or `secret:Tiger`, and so does one in
+dotted chunks after a drive letter, like `authToken: C:\abcd.efgh.ijkl`. A licence key in groups of capitals then
+digits with different lengths, like `licenseKey: SYZ0033-OX8-TNF23`, isn't found either.
+
+- A password named in a plain sentence is found, like `Is Harbor159 a good password for my bank?` or "I forgot my
+  password, it was Maple268". A product or game name asked about the same way, like `Is Windows11 a good password?`,
+  stays quiet.
+- More passwords and keys under a camelCase setting are found, inside a sentence, in inline code, on a `.env` line
+  and in an XML element, like Set `dbPassword: Maple268` in the config or `<DbPassword>Maple268</DbPassword>`. A value
+  there that only points at a secret stays quiet, like `apiKey: user_id`, `authToken: /run/secrets/db_password` or
+  `"apiSecret": "auth.accessToken"`, where 1.6.4 flagged it. A password that's two words around a number, like
+  `dbPassword=Copper7Falcon`, can still be quiet.
+- A password under a dashed ref name is found, like `db-password-ref: Hollow!Crane44`. A vault path under a ref name,
+  like `password_ref: prod/db/main`, stays quiet, where 1.6.4 flagged it.
+- More UK and Australian phone numbers are found after words like "ring me on", "call me on" or "my number is".
+  Those include one run together, like `0355506627`, a UK 0800 number, and one said aloud, like an Australian
+  landline or a number with "nought" for a zero.
+- A password in a link is covered whole when the link's scheme name is long or the password is five or six words.
+  1.6.4 left part of it showing. The token in a verify or sign-in link is found too, under `?code=` or at the end of
+  the path, like `/auth/reset/<token>`.
+- In inline code, a password under a dotted name is found, like `` `db.password.value='myMonkey'` `` or
+  `` `api.token.value: summer2024` ``. A variable's name there, like `PG_PASS_1`, stays quiet.
+- Backup codes are found in more places, like one 6-digit code after its label or codes one a row in a table. A
+  sentence about the backup codes page that names an error, like "the backup codes page shows error code 404", stays
+  quiet, where 1.6.4 warned.
+- A password set through AWS Secrets Manager is found in more ways it's written, like `<SecretString>` in XML, Go's
+  `aws.String(…)`, Java's `.secretString(…)`, the CLI's `--secret-string` and `get-secret-value`'s escaped JSON.
+- A login code in backticks or a `<code>` tag before its name is found, and in quotes in Spanish, like
+  `` `482913` is my verification code ``. So is a second code in its own HTML tag right after the first.
+
+Every change in detail is in `apps/engine/docs/1.6.5-details.md` in the repo.
+
 ## 1.6.4 (2026-11-27)
 
 Known issue: a plain number right after a login code and "and", ", and" or "or", like

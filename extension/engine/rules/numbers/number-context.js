@@ -14,6 +14,9 @@
     ssnLabelBefore,
     ACCOUNT_NAME_BEFORE,
     checkedAccountAt,
+    sameCharRun,
+    countsUp,
+    countsDown,
   } = globalThis.ClotrInternal;
 
   // ---------- Local phone numbers ----------
@@ -23,14 +26,40 @@
   // "07700 900123" or "020 7946 0958", grouped like a phone or right after a phone word.
   // A bare "order 07123456789" isn't one.
   const LOCAL_PHONE = /^(?:07\d{9}|04\d{8}|0[12]\d{8,9})$/;
+  // UK 0800 numbers and Australian 03, 07 and 08 landlines share their digits with customer and account
+  // numbers, so they count only right after a word that names a phone, however they're grouped.
+  const LOCAL_PHONE_AFTER_WORD = /^(?:0800\d{6,7}|0[378]\d{8})$/;
   const LOCAL_SHAPES = new Set(["5,6", "5,3,3", "4,3,3", "4,3,4", "3,4,4", "4,6", "2,4,4", "4,4,3"]);
   const LOCAL_CONTEXT = /\b(?:call|ring|text|phone|mobile|cell|whatsapp|tel|number)\b[^\d\n]{0,20}$/i;
+  // "You can reach me on …" names a phone too.
+  const REACH_ME = String.raw`reach\s+(?:me|us)`;
+  const REACH_CONTEXT = new RegExp(String.raw`\b${REACH_ME}\b[^\d\n]{0,20}$`, "i");
+  // Here a bare "number" isn't enough: "customer number 0370 …" is an ID.
+  const NAMES_PHONE = String.raw`call|ring|text|phone|mobile|cell|whatsapp|tel|my\s+number|${REACH_ME}`;
+  const NAMES_PHONE_BEFORE = new RegExp(String.raw`\b(?:${NAMES_PHONE})\b[^\d\n]{0,20}$`, "i");
+
+  // "0800 000 000", "0123456789" or "0898765432" is a stand-in, not someone's number.
+  function standInDigits(digits) {
+    const afterZero = digits.slice(1);
+    return sameCharRun(afterZero, 6) || countsUp(afterZero, 7) || countsDown(afterZero, 7);
+  }
 
   function localPhone(text, run) {
-    if (!LOCAL_PHONE.test(digitsOf(run.groups))) return false;
-    if (LOCAL_SHAPES.has(numberGroupSizes(run.groups)) && !commaSplit(text, run.groups)) return true;
+    const digits = digitsOf(run.groups);
+    // Every one of these starts with its 0, so most runs stop here without a regex.
+    if (digits[0] !== "0") return false;
     const start = run.units[0].start;
-    return LOCAL_CONTEXT.test(text.slice(Math.max(0, start - 30), start));
+    const before = text.slice(Math.max(0, start - 30), start);
+
+    if (LOCAL_PHONE_AFTER_WORD.test(digits)) {
+      // A nearer order or invoice label wins ("my number is below. Invoice …").
+      if (!NAMES_PHONE_BEFORE.test(before) || OTHER_NUMBER_BEFORE.test(before)) return false;
+      return !standInDigits(digits);
+    }
+    if (!LOCAL_PHONE.test(digits)) return false;
+    if (LOCAL_SHAPES.has(numberGroupSizes(run.groups)) && !commaSplit(text, run.groups)) return true;
+    if (LOCAL_CONTEXT.test(before)) return true;
+    return REACH_CONTEXT.test(before) && !standInDigits(digits);
   }
 
   // Each country's lengths and groupings. A phone word also lets one be typed without separators.

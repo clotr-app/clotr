@@ -76,6 +76,19 @@
     String.raw`\b(?:${OWNER})?${DEVICE}${PASSWORD_WORDS}${FOR_WHAT}\s+(?:is|was)${AFTER_IS}${TOLD_VALUE}`,
     "gi",
   );
+  // The same after a camelCase name whose last hump is the password's word: "our dbPassword is …". The hump starts
+  // after a lowercase letter or a digit, which camelHumpAt checks, since the "i" flag can't.
+  const TOLD_SECRET_CAMEL = new RegExp(
+    String.raw`(?<=[a-z\d])${PASSWORD_WORDS}${FOR_WHAT}\s+(?:is|was)${AFTER_IS}${TOLD_VALUE}`,
+    "gi",
+  );
+  // Whether a match starts at a camelCase hump: a capital after a lowercase letter or a digit, in a word that starts
+  // with a letter (dbPassword, mysqlRootPassword).
+  function camelHumpAt(text, at) {
+    if (!/\p{Lu}/u.test(text[at] || "")) return false;
+    const wordStart = /[A-Za-z][A-Za-z0-9]*$/.exec(text.slice(Math.max(0, at - 60), at));
+    return Boolean(wordStart) && /[a-z\d]$/.test(wordStart[0]);
+  }
   // Spanish: "mi contraseña es Gato2024!", "la contraseña del wifi es sol-y-luna".
   // "del wifi", "de la casa", "para el banco".
   const SPANISH_OF = String.raw`(?:del?|de\s+(?:la|mi|tu|su)|para(?:\s+(?:el|la|mi|tu|su))?)`;
@@ -163,6 +176,199 @@
     String.raw`(?<![\p{L}\d])(?:${PW_WORD}|pw|pwd|contrase(?:ñ|n)a)\s+["'“‘]?([^\s"'”’,;]{4,64})`,
     "giu",
   );
+  // ── A password named before the word password ──
+  // A person asking about their own password names it first: "is Harbor159 a good password for my
+  // bank?", "can you check if Maple268 is a strong password?", "I picked Orchid689! as my password".
+  // The words around it are the ones a person rates a password with, so "Harbor159 is the kind of
+  // password the guide shows" and "an example password" stay sentences. The phrase ends where the
+  // sentence or a "for my bank" does, so "a good password manager" or "a password hash" names a thing.
+  const RATING_WORD_LIST = "strong|good|safe|secure|decent|solid|ok|okay|fine|great|bad|weak|reasonable";
+  const RATING_WORD = String.raw`(?:${RATING_WORD_LIST})`;
+  const RATING_WORDS = String.raw`(?:(?:${RATING_WORD}|enough|new)\s+){0,2}`;
+  // Where the value starts: after "is", "if" or another word that leads into a question,
+  // or at a line's start.
+  const LEAD_WORD = String.raw`(?<![\p{L}\d])(?:is|if|would|whether|rate|think|of|picked|chose)\s+`;
+  // A list mark, a quote mark or an opening tag on the same line.
+  // Bounded, so a long run of blank lines is read once.
+  const LINE_START = String.raw`(?<=^|\n)(?:[-*>\t \r]|<\w{1,10}>){0,8}`;
+  const NAMED_LEAD = String.raw`(?:${LEAD_WORD}|${LINE_START})`;
+  // The value without the quotes, bold marks or tags around it, so Cover it leaves the person's markup alone.
+  const OPEN_MARK = String.raw`(?:["'“‘\x60]|\*{1,2}|~~|<\w{1,10}>)`;
+  const CLOSE_MARK = String.raw`(?:["'”’\x60]|\*{1,2}|~~|<\/\w{1,10}>)`;
+  const VALUE_CHARS = String.raw`[^\s"'”’\x60,;?<>*~]`;
+  const NAMED_VALUE = String.raw`${OPEN_MARK}?(${VALUE_CHARS}{4,64})${CLOSE_MARK}?`;
+  // "is a", "be a", "- is this a", "strong enough as a", or "for my" right after the value.
+  // "Is Windows11 secure for my password?" asks about a place to keep it.
+  const NAMED_IS = String.raw`(?:-\s+)?(?:(?:is|be)\s+)?(?:this\s+)?${RATING_WORDS}(?:as\s+)?`;
+  const NAMED_LINK = String.raw`\s+(?:for\s+(?=my\s)|${NAMED_IS})`;
+  const NAMED_OWNER = String.raw`(?:a|an|my|his|her|their|our|your)\s+${RATING_WORDS}`;
+  const END_MARK = String.raw`$|[\n.,;:!?)\]*"'”’\x60<]`;
+  const END_WORD = String.raw`(?:for|from|on|at|in|with|and|or|but)\b`;
+  const NAMED_END = String.raw`(?![\p{L}])(?=[^\S\n]*(?:${END_MARK}|${END_WORD}))`;
+  const NAMED_BEFORE_PASSWORD = new RegExp(
+    String.raw`${NAMED_LEAD}${NAMED_VALUE}${NAMED_LINK}${NAMED_OWNER}${PW_WORD}${NAMED_END}`,
+    "giu",
+  );
+  // "I forgot my password. it was orchid205", "I can't remember my password, the old one was Juniper721!".
+  const CANT = String.raw`(?:can['’]?t|cannot|couldn['’]?t|don['’]?t|do\s+not)`;
+  const FORGOT = String.raw`(?:forg[eo]t(?:ten|ting|s)?|${CANT}\s+(?:remember|recall))`;
+  // The value ends the sentence, or a hedge follows it ("I think", "last time").
+  // "it was Win10 era" or "it was COVID19 related" names a time or a reason.
+  const FORGOT_TAIL = String.raw`(?:i\s+think|i\s+guess|i\s+believe|maybe|last\s+time|before)\b`;
+  // The whole word up to a space or a quote, so "v2.14.1" can't end early at "v2.14".
+  const WAS_VALUE = String.raw`${OPEN_MARK}?(${VALUE_CHARS}{4,64})(?!${VALUE_CHARS})${CLOSE_MARK}?`;
+  // "the forgot password page", "my password reset link": a thing named after the password.
+  const PASSWORD_PAGE = String.raw`\s+(?:page|reset|link|e-?mail|screen|form|button)`;
+  // The words between the password word and "it was" are the second group, read by forgotGapNamesThing.
+  const FORGOT_THEN_VALUE = new RegExp(
+    String.raw`(?<![\p{L}])${FORGOT}\s[^\n]{0,40}?${PW_WORD}(?![\p{L}]|${PASSWORD_PAGE})([^\n]{0,40}?)` +
+      String.raw`(?<![\p{L}])(?:it|that|mine|the\s+old\s+one)\s+was\s+${WAS_VALUE}` +
+      String.raw`(?=[^\S\n]*(?:${END_MARK}|${FORGOT_TAIL}))`,
+    "giu",
+  );
+  // ── What "it" means after the password word ──
+  // "it" in "it was" is the password when nothing else is named in between: "I forgot my password. it was …",
+  // "Forgot my password again lol, it was …". A story that names a claim, a laptop or a seat in between
+  // ("I forgot my password so I filed a claim, it was Claim88213") may mean that thing. Then only a value no
+  // claim, model or seat number has is read: a mark like & or $ inside, or a generator's mix.
+  // The gap's words that name nothing: fillers, thanks and hedges.
+  const GAP_WORDS = new Set(
+    ["is", "again", "lol", "haha", "ugh", "oops", "sorry", "thanks", "thank", "you", "so", "and", "but", "now"]
+      .concat(["though", "ok", "okay", "oh", "well", "anyway", "too", "also", "i", "think", "guess", "um", "uh"])
+      .concat(["honestly", "actually", "just", "m", "pretty", "sure", "if", "remember", "right", "yesterday"]),
+  );
+  // Whose password it is comes first and names nothing else: "the password to my Netflix", "for my bank".
+  const PASSWORD_OWNER = /^\s*(?:to|for)\s+(?:(?:my|the|our|your)\s+)?[\p{L}\d.'-]+(?:\s+[\p{L}\d.'-]+)?/u;
+
+  function forgotGapNamesThing(gap) {
+    const rest = gap.replace(PASSWORD_OWNER, "");
+    const words = rest.toLowerCase().match(/\p{L}+/gu) || [];
+    return words.some((word) => !GAP_WORDS.has(word));
+  }
+
+  // A value that no claim, model or seat number has. Slashes, colons, plus signs and @ join a code, a link
+  // or an address (TKT/40921, case:7731, Order+5512), so only a mark like & or $ counts, inside the value.
+  // A code in capitals holds one too (GET&50OFF). A run of three small letters is a word (iPhone14ProMax),
+  // which a generator's mix doesn't hold.
+  function plainlyPassword(raw) {
+    const value = raw.replace(/[.:!]+$/, "");
+    if (NAME_AND_NUMBER.test(value)) return false;
+    if (/[/:+@]/.test(value)) return false;
+    if (!/\p{Ll}/u.test(value)) return false;
+    if (/[^\p{L}\p{N}_#.-]/u.test(value.slice(0, -1))) return true;
+    if (/\p{Ll}{3}/u.test(value)) return false;
+    return looksRandom(value, 5);
+  }
+
+  // ── Whether a named value is the person's password ──
+  // A value named this way is read only when a person made it up: letters with two digits or more.
+  // A word and a year (Summer2024), the password word itself (Password123) and one digit (hunter2)
+  // are the usual examples of a weak password.
+  function namedPasswordReads(raw, phrase) {
+    const value = raw.replace(/[.:!]+$/, "");
+    if (!/\p{L}/u.test(value)) return false;
+    if ((value.match(/\d/g) || []).length < 2) return false;
+    if (/^\p{L}+[-_.]?(?:19\d\d|20[0-4]\d)$/u.test(value)) return false;
+    if (/p[a@4]ss|pwd/i.test(value)) return false;
+    // A version (v2.14.1, TLS1.3) or a time (8:30pm).
+    if (/\d[.:]\d/.test(value)) return false;
+    if (ratedBadOrWeak(phrase, raw)) return false;
+    const named = NAME_AND_NUMBER.exec(value);
+    if (named) return madeUpWord(named[1], phrase);
+    // A mark like & or @ is a person's choice.
+    if (/[^\p{L}\p{N}_-]/u.test(value)) return true;
+    // A number first is a count with its unit (15minutes, 90-days) or a code (22H2, 0x80070005).
+    if (/^\d/.test(value)) return false;
+    return looksRandom(value);
+  }
+
+  // "qwerty123 is a bad password." or "Why is abc123 a weak password?" uses the value as an example of what
+  // to avoid. A person asking about their own password asks whether it's good, strong or safe.
+  function ratedBadOrWeak(phrase, raw) {
+    const after = phrase.slice(phrase.indexOf(raw) + raw.length);
+    return /\b(?:bad|weak)\b/i.test(after);
+  }
+
+  // A word, then a number, then maybe a model word (Sparrow#936, Ticket#4521, AES-256, iPhone15Pro).
+  // A hyphen, an underscore or # joins the two.
+  const MODEL_WORDS = "pro|max|ultra|plus|mini|air|lite|intel|amd|xl|xt|ti|[a-z]";
+  const NAME_AND_NUMBER = new RegExp(String.raw`^(\p{L}+)[-_#]?\d+(?:${MODEL_WORDS})?$`, "iu");
+
+  // The letters before the number. Capitals only (AES, INC, RTX) are a code or a scheme, unless the whole
+  // sentence is in capitals. A name from the lists is a thing the person asks about.
+  function madeUpWord(letters, phrase) {
+    if (letters.length < 3) return false;
+    if (isNamedThing(letters)) return false;
+    if (/\p{Ll}/u.test(letters)) return true;
+    return !/\p{Ll}/u.test(phrase);
+  }
+
+  // Letters and digits mixed with no word in them, as a password generator makes (Q7vx93kL). A model
+  // name has fewer capitals or changes between letters and digits fewer times (Java8u392, S24Ultra).
+  function looksRandom(value, fewestChanges = 4) {
+    if (value.length < 8 || /[-_]/.test(value)) return false;
+    const capitals = value.match(/\p{Lu}/gu) || [];
+    const smalls = value.match(/\p{Ll}/gu) || [];
+    if (capitals.length < 2 || smalls.length < 2) return false;
+    const changes = value.match(/\p{Lu}(?=[\p{Ll}\d])|\p{Ll}(?=[\p{Lu}\d])|\d(?=\p{L})/gu) || [];
+    return changes.length >= fewestChanges;
+  }
+
+  // ── Names with a number that a person asks about ──
+  // Each reads like a word and a number, as a made-up password does, so only the name tells them apart.
+  // Systems, devices, brands and consoles ("Is Windows11 a good password?", "it was iPhone15").
+  const DEVICE_NAMES = [
+    "windows|win|macos|mac|ios|ipados|android|ubuntu|debian|fedora|centos|alpine|mint|iphone|ipad|pixel",
+    "galaxy|note|macbook|thinkpad|surface|xbox|nintendo|switch|playstation|atari|amiga|commodore|ryzen|radeon",
+    "geforce|gen|tplink|netgear|airpods|kindle|alexa|microsoft|lenovo|dell|asus|acer|nikon|canon|sony|samsung",
+    "oneplus|moto|nokia|boeing|airbus|porsche|mustang|levis|heinz|snapdragon|exynos|kirin|helio|toyota|colt",
+    "winchester|watchos|ventura|sonoma|oreo|kubuntu|arm|amd|intel",
+  ].join("|");
+  // Software and languages, with their version.
+  const SOFTWARE_NAMES = [
+    "office|outlook|excel|word|teams|chrome|firefox|safari|edge|opera|python|java|node|angular|react|vue",
+    "django|rails|php|perl|postgres|mysql|mongo|redis|oracle|ruby|swift|kotlin|dotnet|net|css|html|fortran",
+    "kubernetes|docker|gemini|gpt|claude|llama|csharp|cpp|elixir|erlang|haskell|laravel|next|terraform|brave",
+    "golang|go|bun|kafka|spark|deno|rust|scala|lua",
+  ].join("|");
+  // Schemes, formats and their short names, in any case (Base64, Curve25519, Sha256, AES256).
+  const SCHEME_NAMES = [
+    "base|curve|twofish|blowfish|adler|keccak|xxhash|siphash|chacha|argon|bcrypt|scrypt|murmur|hevc",
+    "aes|sha|rsa|md|crc|des|hs|rs|es|ps|ecdsa|ed|utf|iso|tls|ssl|ipv|wpa|usb|ddr|pcie|sata|hdmi|lte|nist",
+    "salsa|poly|form",
+  ].join("|");
+  // Codes a support story names (INC0012345, KB5034441, Error404, Jira1234).
+  const CODE_NAMES = [
+    "inc|req|sr|cs|ritm|chg|kb|cve|http|https|err|error|bug|issue|jira|ora|patch|sprint|invoice|ref|code",
+    "release|fy|pin|rtx|gtx|rx|xps|ic|incident|request|problem|zendesk|ticketno|change|task",
+  ].join("|");
+  // Games, and films, books, bands and places known by their number (Fallout76, Route66, Catch22).
+  const TITLE_NAMES = [
+    "fallout|witcher|diablo|tekken|halo|fifa|madden|minecraft|roblox|fortnite|sims|zelda|mario|pokemon|portal",
+    "overwatch|starfield|cyberpunk|hitman|battlefield|darksouls|halflife|persona|doom|gta|cod|apollo|area",
+    "route|catch|fahrenheit|studio|blink|covid|glock|model|ocean|highway|interstate|pier|club|apex|lol|wow",
+    "matchbox|leftdead",
+  ].join("|");
+  // Where a person is, when, or what they were given (Room204, Ticket42, Week12, Chapter12).
+  const PLACE_NAMES = [
+    "room|ticket|gate|flight|desk|floor|unit|suite|ward|apartment|locker|bus|train|order|case|build|version",
+    "update|chapter|page|lesson|level|day|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday",
+    "vitamin|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|batch|bay|exit|grade|mile|platform|precinct",
+    "station|team|track|year|amendment|opus|rule",
+  ].join("|");
+  const NAMED_THING = new RegExp(
+    `^(?:${DEVICE_NAMES}|${SOFTWARE_NAMES}|${SCHEME_NAMES}|${CODE_NAMES}|${TITLE_NAMES}|${PLACE_NAMES})$`,
+    "i",
+  );
+  // A model word or letter after the name: MacBookPro, GalaxyS, ThinkPadT, iPhonePro.
+  const MODEL_WORD = /(?:pro|max|ultra|plus|mini|air|lite)$/i;
+  const MODEL_LETTER = /\p{Lu}$/u;
+  function isNamedThing(letters) {
+    if (NAMED_THING.test(letters)) return true;
+    if (NAMED_THING.test(letters.replace(MODEL_WORD, ""))) return true;
+    return NAMED_THING.test(letters.replace(MODEL_LETTER, ""));
+  }
+
   // ── Other languages and other ways of telling ──
   // More ways a password gets told, each where the words leave no doubt what the value is: German and French
   // ("Mein Passwort ist …", "mon mot de passe est …"), a login then "and it's …", "use … as the password",
@@ -258,10 +464,15 @@
   const MONGO_TOOLS = String.raw`mongo(?:sh|dump|restore|import|export)?\b`;
   const LOGIN_PASSWORD_FLAG = String.raw`(?:${TOOL_LOGIN}|${MONGO_TOOLS})[^\n]{0,200}?\s(?:-p|-a|--password|--pass)`;
   const REDIS_PASSWORD_FLAG = String.raw`redis-cli\b[^\n]{0,200}?\s(?:-a|--password|--pass)`;
+  // The AWS CLI setting a Secrets Manager secret, then its --secret-string.
+  const SECRET_COMMANDS = "put-secret-value|create-secret|update-secret";
+  const SECRET_COMMAND = String.raw`aws\s+secretsmanager\s+(?:${SECRET_COMMANDS})\b`;
+  const SECRET_STRING_FLAG = String.raw`${SECRET_COMMAND}${REST_OF_COMMAND}\s--secret-string`;
   const COMMAND_PASSWORD = [
     /\bsshpass\s+-p\s*(["']?)([^\s"']+)\1(?=\s|$)/g,
     new RegExp(
-      String.raw`\b(?:${LOGIN_PASSWORD_FLAG}|${REDIS_PASSWORD_FLAG})(?:=|[^\S\n]+)(["']?)([^\s"'-][^\s"']*)\1(?=\s|$)`,
+      String.raw`\b(?:${LOGIN_PASSWORD_FLAG}|${REDIS_PASSWORD_FLAG}|${SECRET_STRING_FLAG})` +
+        String.raw`(?:=|[^\S\n]+)(["']?)([^\s"'-][^\s"']*)\1(?=\s|$)`,
       "g",
     ),
     /(?<![\w-])-(?:src|dest)?(?:store|key)pass\s+(["']?)([^\s"']+)\1(?=\s|$)/g,
@@ -273,8 +484,10 @@
     String.raw`\baws\s+configure\s+set\s+(?:[\w-]+\.)?${AWS_SECRET_NAME}\s+(["']?)([^\s"']+)\1`,
     "gi",
   );
-  // A path handed to -p ("az login … -p ./cert.pem") is a certificate file, not a password.
-  const looksLikePath = ({ value }) => /^(?:\.{1,2}[\\/]|~[\\/]|\/)|\.(?:pem|crt|cer|pfx|p12|key|json)$/i.test(value);
+  // A path handed to -p ("az login … -p ./cert.pem") is a certificate file, not a password,
+  // and so is the file the AWS CLI reads with file:// or fileb://.
+  const looksLikePath = ({ value }) =>
+    /^(?:\.{1,2}[\\/]|~[\\/]|\/|fileb?:\/\/)|\.(?:pem|crt|cer|pfx|p12|key|json)$/i.test(value);
   // A command's password as a setting record. Its name is the flag before the value ("-p", "--password",
   // "-storepass"), and net use's "/user:" without the user after it.
   function commandRecord(text, m) {
@@ -303,11 +516,74 @@
   const YAML_BLOCK =
     /(?:^|\n)([^\S\n]*)([\w.-]{1,60})[^\S\n]*:[^\S\n]*[|>][+-]?\d?[^\S\n]*\r?\n([^\S\n]+)([^\s#][^\n]{3,255})/g;
 
+  // ── Passwords named in a sentence ──
+
+  // Every spelling the password word takes holds one of these, so a text without them skips both patterns.
+  const PASSWORD_STEMS = ["ssw", "psw", "asw", "sowrd", "passcode"];
+  // The word right before the password word in "is Harbor159 a good password?".
+  const BEFORE_PASSWORD = new Set(
+    ["a", "an", "my", "his", "her", "their", "our", "your", "enough", "new"].concat(RATING_WORD_LIST.split("|")),
+  );
+
+  function stemPlaces(lower) {
+    const places = [];
+    for (const stem of PASSWORD_STEMS) {
+      for (let at = lower.indexOf(stem); at !== -1; at = lower.indexOf(stem, at + 1)) places.push(at);
+    }
+    return places;
+  }
+
+  function isLetter(char) {
+    return char >= "a" && char <= "z";
+  }
+
+  // The ASCII word before the one holding a stem, found by walking back over letters, then over the rest.
+  function wordBefore(lower, at) {
+    let end = at;
+    while (end > 0 && isLetter(lower[end - 1])) end -= 1;
+    while (end > 0 && !isLetter(lower[end - 1])) end -= 1;
+    let start = end;
+    while (start > 0 && isLetter(lower[start - 1])) start -= 1;
+    return lower.slice(start, end);
+  }
+
+  function readsAsNamed(lower, places) {
+    return places.some((at) => BEFORE_PASSWORD.has(wordBefore(lower, at)));
+  }
+
+  function readsAsForgot(lower) {
+    return lower.includes("forg") || lower.includes("remember") || lower.includes("recall");
+  }
+
+  // The passwords a person names in a sentence: "is Harbor159 a good password?", "I forgot my password.
+  // it was orchid205". A colon or full stop after the value ends the sentence, not the password.
+  function namedPasswords(text) {
+    const lower = text.toLowerCase();
+    const places = stemPlaces(lower);
+    if (places.length === 0) return [];
+    const values = [];
+    if (readsAsNamed(lower, places)) {
+      for (const named of text.matchAll(NAMED_BEFORE_PASSWORD)) {
+        if (namedPasswordReads(named[1], named[0])) values.push(named[1]);
+      }
+    }
+    if (readsAsForgot(lower)) {
+      for (const told of text.matchAll(FORGOT_THEN_VALUE)) {
+        if (!namedPasswordReads(told[2], told[0])) continue;
+        if (forgotGapNamesThing(told[1]) && !plainlyPassword(told[2])) continue;
+        values.push(told[2]);
+      }
+    }
+    return values.map((value) => value.replace(/[.:]+$/, ""));
+  }
+
   globalThis.ClotrInternal = {
     ...globalThis.ClotrInternal,
     isProviderCredentialLabel,
     AUTH_HEADER,
     TOLD_SECRET,
+    TOLD_SECRET_CAMEL,
+    camelHumpAt,
     TOLD_SECRET_ES,
     PW_WORD,
     TOLD_SECRET_MORE,
@@ -319,6 +595,10 @@
     TOLD_ANSWER,
     TOLD_ANSWER_ES,
     BARE_SECRET,
+    NAMED_BEFORE_PASSWORD,
+    FORGOT_THEN_VALUE,
+    namedPasswordReads,
+    namedPasswords,
     TOLD_SECRET_DE_FR,
     TOLD_SECRET_INTL,
     BARE_SECRET_INTL,

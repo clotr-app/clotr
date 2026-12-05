@@ -1,4 +1,4 @@
-# Paste-a-command tricks (ClickFix), for the command check's tests (Scam Shield 3.3). Every address is under
+# Paste-a-command tricks (ClickFix), for the command check's tests. Every address is under
 # example.invalid, which can never resolve, and no command here does anything: each one names a download that can't
 # happen. Kept deliberately small: one or two of each publicly documented shape (Microsoft's ClickFix analysis, the
 # Huntress and "ClaudeFix" reports), never the disguise tricks real ones add. The check must find every one.

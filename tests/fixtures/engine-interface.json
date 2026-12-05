@@ -1,5 +1,5 @@
 {
-  "about": "The engine's interface as last agreed: what tests/engine-interface.test.js expects to find, and what apps/engine/docs/interface.md describes. A change here is the decision to change the interface, so change all three together.",
+  "about": "The engine's interface as last agreed: what tests/engine/interface.test.js expects to find, and what apps/engine/docs/interface.md describes. A change here is the decision to change the interface, so change all three together.",
   "package": {
     "exports": [
       "detect",

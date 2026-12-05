@@ -305,7 +305,9 @@
       const core = units.slice(first, last + 1);
       const words = core.filter(strong);
       if (core.some((u) => u.kind === "lookAlike")) continue; // too unsure to guess a shape around
-      const lang = words.every((u) => u.lang === "es") ? "es" : words.every((u) => u.lang === "en") ? "en" : null;
+      let lang = null;
+      if (words.every((u) => u.lang === "es")) lang = "es";
+      else if (words.every((u) => u.lang === "en")) lang = "en";
       const fits = (u) => !u.lang || u.lang === lang;
       const inside = core.filter(soft);
       if (!inside.every(fits)) continue;

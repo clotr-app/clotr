@@ -93,7 +93,9 @@
         continue;
       }
       const kind = BANDAGE_KIND.get(plainWord(m[1]));
-      const n = m[2] ? Number(m[2]) : BANDAGE_ALONE.has(kind) ? 1 : 0;
+      let n = 0;
+      if (m[2]) n = Number(m[2]);
+      else if (BANDAGE_ALONE.has(kind)) n = 1;
       if (kind && n) out.push({ label: m[0], index: m.index, kind, n, id: `${kind} ${n}` });
     }
     return covers.size ? out.sort((a, b) => a.index - b.index) : out;

@@ -4,7 +4,7 @@
 // (apps/engine/host-shim.js) and the app's way in (apps/engine/host.js, ClotrHost); no page, no browser call.
 // A header names the engine's version and each part's SHA-256. Each app's build writes it; it is never edited by hand
 // or committed (dist/ is ignored). A bundle written here that falls behind the files fails npm test
-// (tests/engine-host.test.js), naming this command.
+// (tests/engine/host.test.js), naming this command.
 // Usage: node tools/engine-bundle.js               → apps/engine/dist/clotr-engine.js, and Clotr for Windows'
 //                                                    pages folder brought up to date when there is one
 //        node tools/engine-bundle.js --out <file>  e.g. into an app's build folder (that file only)
@@ -68,11 +68,11 @@ function resultsParts() {
     .map((f) => `apps/locales/${f}`);
   return [
     ...words,
-    "apps/desktop/ui/findings.js",
-    "apps/desktop/ui/plan.js",
-    "apps/desktop/ui/file-kinds.js",
-    "apps/desktop/ui/guided.js",
-    "apps/desktop/ui/results-note.js",
+    "apps/desktop/ui/results/shared-with-android/finding-groups.js",
+    "apps/desktop/ui/results/shared-with-android/what-to-do-plan.js",
+    "apps/desktop/ui/results/shared-with-android/file-kinds.js",
+    "apps/desktop/ui/results/shared-with-android/guided-cards.js",
+    "apps/desktop/ui/results/shared-with-android/helper-note-text.js",
   ];
 }
 

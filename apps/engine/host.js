@@ -75,9 +75,9 @@
     if (recentChecks.size > RECENT_CHECKS) recentChecks.delete(recentChecks.keys().next().value);
   }
 
-  // History's strong fingerprint is 1,000 rounds of SHA-256, slow on purpose: made on every check, it cost a phone's
-  // 1,000-character check about 100 ms. Only History needs it, so check() keeps the detail itself (in memory, like
-  // recentChecks, by its kind and fast fingerprint) for the first eight findings of each check, and eventsFor()
+  // History's strong fingerprint is 1,000 rounds of SHA-256, slow so a guess costs a lot. Made on every check, it cost
+  // a phone's 1,000-character check about 100 ms. Only History needs it, so check() keeps the detail itself (in memory,
+  // like recentChecks, by its kind and fast fingerprint) for the first eight findings of each check, and eventsFor()
   // makes the strong one when the person answers, once per detail. The last few dozen details, never stored.
   const FOR_HISTORY = 64;
   let forHistory = new Map();

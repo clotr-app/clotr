@@ -1,10 +1,10 @@
 # Engine interface
 
-Engine version: 1.6.1
+Engine version: 1.6.4
 
 This page lists every name Clotr's engine gives other code, in four parts. The package and ClotrHost are for anyone
 building on the engine. The third part is the names Clotr's own apps read from `globalThis.Clotr`, and the fourth is
-everything else there, which is internal. `tests/engine-interface.test.js` fails when a name, or a field in what one
+everything else there, which is internal. `tests/engine/interface.test.js` fails when a name, or a field in what one
 returns, is added, dropped or renamed without `tests/fixtures/engine-interface.json` changing with it.
 
 Each row below was checked by running it from a copy of the package in a temp folder. The last column says what
@@ -73,8 +73,8 @@ modes.
 ## Names Clotr's apps read from `globalThis.Clotr`
 
 These are on `globalThis.Clotr` once the bundle loads, and Clotr's apps read them directly. The package doesn't
-export them. `tests/engine-interface.test.js` fails when an app starts reading a name that isn't in this table, or
-stops reading one that is. That check needs a private tool that counts the reads, so the public repo skips it.
+export them. `tests/engine/interface.test.js` fails when an app starts reading a name that isn't in this table, or
+stops reading one that is. The tool that counts the reads isn't in this repository, so the check is skipped here.
 
 | Name | Read by | What it's for | Takes | Returns | Input that isn't text |
 | --- | --- | --- | --- | --- | --- |
@@ -119,11 +119,11 @@ website's copies of the extension's files, so they're counted as private files i
 | --- | --- | --- |
 | `useLocale` | `apps/engine/host-shim.js` | `apps/engine/host.js` |
 | `ASK_REASONS` | `extension/engine/rules/passwords-and-codes/scam-requests.js` | `extension/engine/detect/detect.js`, `extension/engine/respond/decide.js`, `tests/decide.test.js` and 2 private files |
-| `askLabels` | `extension/engine/rules/passwords-and-codes/scam-requests.js` | `extension/scam-signs.js`, `tests/scam-signs.test.js` and 1 private file |
+| `askLabels` | `extension/engine/rules/passwords-and-codes/scam-requests.js` | `extension/clotr-pages/scam-check/scam-signs.js`, `tests/scam-signs.test.js` and 1 private file |
 | `numberRuns` | `extension/engine/rules/numbers/number-runs.js` | `extension/engine/respond/fingerprints.js` and 1 private file |
 | `isPlaceholder` | `extension/engine/rules/value-checks.js` | `extension/engine/detect/detect.js`, `extension/engine/detect/pieced-keys.js` and 2 private files |
-| `setVault` | `extension/engine/vault/saved-words.js` | `apps/engine/host.js`, `extension/check.js`, `extension/content.js`, `extension/lookback-core.js`, `tests/bandage.test.js`, `tests/engine-hosts.test.js`, `tests/engine-r2-vault-quiet.test.js`, `tests/engine-r2-vault.test.js`, `tests/patterns.test.js`, `tests/vault-page.test.js` and 1 private file |
-| `vaultKinds` | `extension/engine/vault/saved-words.js` | `extension/content.js`, `extension/engine/detect/detect.js`, `extension/engine/respond/bandage-labels.js`, `tests/patterns.test.js` and 1 private file |
+| `setVault` | `extension/engine/vault/saved-words.js` | `apps/engine/host.js`, `extension/clotr-pages/look-back/chat-export-reader.js`, `extension/clotr-pages/scam-check/scam-check.js`, `extension/on-websites/content.js`, `tests/bandage.test.js`, `tests/engine/hosts.test.js`, `tests/engine/vault.test.js`, `tests/patterns.test.js`, `tests/vault-page.test.js` and 1 private file |
+| `vaultKinds` | `extension/engine/vault/saved-words.js` | `extension/engine/detect/detect.js`, `extension/engine/respond/bandage-labels.js`, `extension/on-websites/content.js`, `tests/patterns.test.js` and 1 private file |
 | `isVaultFormat` | `extension/engine/vault/saved-words.js` | `extension/engine/respond/cover-values.js` and 1 private file |
 | `isClosedLetter` | `extension/engine/vault/saved-phrases.js` | `extension/engine/respond/fingerprints.js` and 1 private file |
 | `closedLength` | `extension/engine/vault/saved-phrases.js` | `extension/engine/respond/fingerprints.js` and 1 private file |
@@ -132,46 +132,46 @@ website's copies of the extension's files, so they're counted as private files i
 | `setScanDeadline` | `extension/engine/vault/saved-words.js` | `extension/engine/detect/detect.js` and 1 private file |
 | `setVaultSource` | `extension/engine/vault/saved-words.js` | `extension/engine/detect/detect.js` and 1 private file |
 | `utf8At` | `extension/engine/vault/vault-unescape.js` | `extension/engine/respond/cover-values.js` and 1 private file |
-| `addressCore` | `extension/engine/rules/personal/street-addresses.js` | `extension/engine/respond/fingerprints.js`, `extension/vault.js`, `tests/patterns.test.js` and 1 private file |
-| `cleanableParamsOf` | `extension/engine/rules/personal/link-tracking-codes.js` | `extension/warning-ui.js` |
+| `addressCore` | `extension/engine/rules/personal/street-addresses.js` | `extension/clotr-pages/vault/vault.js`, `extension/engine/respond/fingerprints.js`, `tests/patterns.test.js` and 1 private file |
+| `cleanableParamsOf` | `extension/engine/rules/personal/link-tracking-codes.js` | `extension/on-websites/warning-ui.js` |
 | `cleanShareLink` | `extension/engine/rules/personal/link-tracking-codes.js` | `tests/patterns.test.js` |
 | `findShareLinks` | `extension/engine/rules/personal/link-tracking-codes.js` | `tests/patterns.test.js` |
-| `sha256Bytes` | `extension/engine/rules/key-formats/crypto-wallets.js` | `tests/engine-held-speed.test.js`, `tests/patterns.test.js` |
+| `sha256Bytes` | `extension/engine/rules/key-formats/crypto-wallets.js` | `tests/engine/speed.test.js`, `tests/patterns.test.js` |
 | `SEVERITY_RANK` | `extension/engine/detect/cleaned-text.js` | No other file |
 | `DETECT_BUDGET_CHARS` | `extension/engine/detect/cleaned-text.js` | No other file |
-| `DETECT_BACKSTOP_MS` | `extension/engine/detect/cleaned-text.js` | `apps/engine/test/engine-package.test.cjs`, `tests/engine-hosts.test.js`, `tests/engine-interface.test.js`, `tests/guard-scale-cutoff.test.js`, `tests/mcp.test.js`, `tests/patterns.test.js` and 1 private file |
+| `DETECT_BACKSTOP_MS` | `extension/engine/detect/cleaned-text.js` | `apps/engine/test/engine-package.test.cjs`, `tests/engine/hosts.test.js`, `tests/engine/interface.test.js`, `tests/guard-scale-cutoff.test.js`, `tests/mcp.test.js`, `tests/patterns.test.js` and 1 private file |
 | `DETECT_PRIVATE_KEY_FALLBACK_CHARS` | `extension/engine/detect/cleaned-text.js` | `tests/patterns.test.js` |
-| `generalize` | `extension/engine/respond/generalize.js` | `extension/content.js`, `tests/engine-r2-vault.test.js`, `tests/fuzz-properties.test.js`, `tests/patterns.test.js`, `tests/redact.test.js` |
-| `wordStarts` | `extension/engine/respond/cover-values.js` | `extension/content.js`, `extension/editor.js` |
-| `isSavedWord` | `extension/engine/respond/cover-values.js` | `extension/content.js` |
+| `generalize` | `extension/engine/respond/generalize.js` | `extension/on-websites/content.js`, `tests/engine/vault.test.js`, `tests/fuzz-properties.test.js`, `tests/patterns.test.js`, `tests/redact.test.js` |
+| `wordStarts` | `extension/engine/respond/cover-values.js` | `extension/on-websites/chat-box.js`, `extension/on-websites/content.js` |
+| `isSavedWord` | `extension/engine/respond/cover-values.js` | `extension/on-websites/content.js` |
 | `BANDAGE_WORDS` | `extension/engine/respond/bandage-labels.js` | `tests/bandage.test.js` and 1 private file |
 | `BANDAGE_BORN_IN` | `extension/engine/respond/bandage-labels.js` | `tests/bandage.test.js` |
-| `readBandageLabels` | `extension/engine/respond/bandage-labels.js` | `extension/content.js`, `tests/bandage.test.js`, `tests/e2e/checks/15-performance.js` |
-| `bandageKindOf` | `extension/engine/respond/bandage-labels.js` | `extension/content.js`, `tests/bandage.test.js` |
-| `RESPONSES` | `extension/engine/respond/responses.js` | `extension/popup.js` |
-| `defaultResponse` | `extension/engine/respond/responses.js` | `extension/background.js`, `extension/popup.js`, `tests/patterns.test.js` |
-| `responseFor` | `extension/engine/respond/responses.js` | `extension/background.js`, `extension/content.js`, `extension/engine/respond/decide.js`, `extension/popup.js`, `extension/sites.js`, `tests/patterns.test.js` and 1 private file |
-| `stricter` | `extension/engine/respond/responses.js` | `extension/background.js`, `extension/content.js`, `extension/sites.js`, `extension/warning-ui.js`, `tests/patterns.test.js`, `tests/sites.test.js` |
-| `normalize` | `extension/engine/respond/fingerprints.js` | `tests/engine-held-speed.test.js`, `tests/fingerprint-strength.test.js`, `tests/patterns.test.js` |
-| `cleanText` | `extension/engine/detect/cleaned-text.js` | `tests/engine-r2-vault.test.js` |
-| `findPdfStreams` | `extension/engine/detect/attachment-text.js` | `extension/attachments.js`, `tests/patterns.test.js` |
-| `pdfPageText` | `extension/engine/detect/attachment-text.js` | `extension/attachments.js`, `tests/attachments.test.js`, `tests/patterns.test.js` |
-| `xmlToText` | `extension/engine/detect/attachment-text.js` | `extension/attachments.js`, `tests/attachments.test.js`, `tests/patterns.test.js` |
-| `sha256` | `extension/engine/respond/fingerprints.js` | `extension/sites.js`, `tests/engine-r2-vault.test.js`, `tests/fingerprint-strength.test.js`, `tests/patterns.test.js`, `tests/sites.test.js` |
-| `fingerprintStrong` | `extension/engine/respond/fingerprints.js` | `apps/engine/host.js`, `extension/content.js`, `extension/vault.js`, `tests/decide.test.js`, `tests/e2e/checks/08-vault.js`, `tests/e2e/checks/15-performance.js`, `tests/e2e/checks/18-bandage.js`, `tests/fingerprint-strength.test.js`, `tests/vault-speed.test.js` and 1 private file |
-| `fingerprintFor` | `extension/engine/respond/fingerprints.js` | `extension/check.js`, `extension/engine/respond/decide.js`, `tests/fingerprint-strength.test.js`, `tests/vault-speed.test.js` and 1 private file |
-| `wordEntry` | `extension/engine/respond/fingerprints.js` | `extension/background.js`, `extension/vault.js`, `tests/engine-r2-vault-quiet.test.js`, `tests/engine-r2-vault.test.js` |
+| `readBandageLabels` | `extension/engine/respond/bandage-labels.js` | `extension/on-websites/content.js`, `tests/bandage.test.js`, `tests/e2e/checks/15-performance.js` |
+| `bandageKindOf` | `extension/engine/respond/bandage-labels.js` | `extension/on-websites/content.js`, `tests/bandage.test.js` |
+| `RESPONSES` | `extension/engine/respond/responses.js` | `extension/popup/popup-state.js` |
+| `defaultResponse` | `extension/engine/respond/responses.js` | `extension/background.js`, `extension/popup/popup-state.js`, `tests/patterns.test.js` |
+| `responseFor` | `extension/engine/respond/responses.js` | `extension/background.js`, `extension/engine/respond/decide.js`, `extension/on-websites/content.js`, `extension/popup/popup-state.js`, `extension/sites-and-policy/team-policy.js`, `tests/patterns.test.js` and 1 private file |
+| `stricter` | `extension/engine/respond/responses.js` | `extension/background.js`, `extension/on-websites/content.js`, `extension/on-websites/warning-ui.js`, `extension/sites-and-policy/team-policy.js`, `tests/patterns.test.js`, `tests/sites.test.js` |
+| `normalize` | `extension/engine/respond/fingerprints.js` | `tests/engine/speed.test.js`, `tests/fingerprint-strength.test.js`, `tests/patterns.test.js` |
+| `cleanText` | `extension/engine/detect/cleaned-text.js` | `tests/engine/vault.test.js` |
+| `findPdfStreams` | `extension/engine/detect/attachment-text.js` | `extension/on-websites/attached-files.js`, `tests/patterns.test.js` |
+| `pdfPageText` | `extension/engine/detect/attachment-text.js` | `extension/on-websites/attached-files.js`, `tests/attached-files.test.js`, `tests/patterns.test.js` |
+| `xmlToText` | `extension/engine/detect/attachment-text.js` | `extension/on-websites/attached-files.js`, `tests/attached-files.test.js`, `tests/patterns.test.js` |
+| `sha256` | `extension/engine/respond/fingerprints.js` | `extension/sites-and-policy/team-policy.js`, `tests/engine/vault.test.js`, `tests/fingerprint-strength.test.js`, `tests/patterns.test.js`, `tests/sites.test.js` |
+| `fingerprintStrong` | `extension/engine/respond/fingerprints.js` | `apps/engine/host.js`, `extension/clotr-pages/vault/vault.js`, `extension/on-websites/content.js`, `tests/decide.test.js`, `tests/e2e/checks/08-vault.js`, `tests/e2e/checks/15-performance.js`, `tests/e2e/checks/18-bandage.js`, `tests/fingerprint-strength.test.js`, `tests/vault-speed.test.js` and 1 private file |
+| `fingerprintFor` | `extension/engine/respond/fingerprints.js` | `extension/clotr-pages/scam-check/scam-check.js`, `extension/engine/respond/decide.js`, `tests/fingerprint-strength.test.js`, `tests/vault-speed.test.js` and 1 private file |
+| `wordEntry` | `extension/engine/respond/fingerprints.js` | `extension/background.js`, `extension/clotr-pages/vault/vault.js`, `tests/engine/vault.test.js` |
 | `overlapChecks` | `extension/engine/detect/detect.js` | `tests/patterns.test.js` and 1 private file |
-| `describeValues` | `extension/engine/respond/decide.js` | `extension/warning-ui.js`, `tests/decide.test.js` |
-| `vaultMode` | `extension/engine/respond/decide.js` | `extension/content.js`, `tests/decide.test.js`, `tests/e2e/checks/15-performance.js`, `tests/vault-speed.test.js` |
-| `respFor` | `extension/engine/respond/decide.js` | `apps/engine/host.js`, `extension/content.js`, `tests/decide.test.js`, `tests/vault-speed.test.js` |
+| `describeValues` | `extension/engine/respond/decide.js` | `extension/on-websites/warning-ui.js`, `tests/decide.test.js` |
+| `vaultMode` | `extension/engine/respond/decide.js` | `extension/on-websites/content.js`, `tests/decide.test.js`, `tests/e2e/checks/15-performance.js`, `tests/vault-speed.test.js` |
+| `respFor` | `extension/engine/respond/decide.js` | `apps/engine/host.js`, `extension/on-websites/content.js`, `tests/decide.test.js`, `tests/vault-speed.test.js` |
 | `WHO_ASKS` | `extension/engine/respond/decide.js` | `tests/decide.test.js` |
 | `whoAsksFor` | `extension/engine/respond/decide.js` | `tests/decide.test.js` |
-| `whoAsks` | `extension/engine/respond/decide.js` | `extension/page-notice.js`, `extension/warning-ui.js`, `tests/decide.test.js`, `tests/e2e/checks/22-who-asks.js` and 1 private file |
-| `asShown` | `extension/engine/respond/decide.js` | `extension/page-notice.js`, `extension/warning-ui.js`, `tests/decide.test.js` and 1 private file |
+| `whoAsks` | `extension/engine/respond/decide.js` | `extension/on-websites/warning-ui.js`, `extension/page-parts/practice-warning.js`, `tests/decide.test.js`, `tests/e2e/checks/22-who-asks.js` and 1 private file |
+| `asShown` | `extension/engine/respond/decide.js` | `extension/on-websites/warning-ui.js`, `extension/page-parts/practice-warning.js`, `tests/decide.test.js` and 1 private file |
 | `VAULT_MODES` | `extension/engine/respond/decide.js` | `extension/background.js`, `tests/decide.test.js` |
 | `vaultKey` | `extension/engine/respond/decide.js` | `extension/background.js`, `tests/decide.test.js` |
 | `dedupeVault` | `extension/engine/respond/decide.js` | `apps/engine/host.js`, `extension/background.js`, `tests/decide.test.js`, `tests/fingerprint-strength.test.js` |
-| `cleanVaultEntry` | `extension/engine/respond/decide.js` | `apps/engine/host.js`, `extension/background.js`, `extension/vault.js`, `tests/decide.test.js`, `tests/engine-r2-vault.test.js`, `tests/fingerprint-strength.test.js`, `tests/vault-page.test.js` |
+| `cleanVaultEntry` | `extension/engine/respond/decide.js` | `apps/engine/host.js`, `extension/background.js`, `extension/clotr-pages/vault/vault.js`, `tests/decide.test.js`, `tests/engine/vault.test.js`, `tests/fingerprint-strength.test.js`, `tests/vault-page.test.js` |
 | `cleanEvent` | `extension/engine/respond/decide.js` | `apps/engine/host.js`, `extension/background.js`, `tests/decide.test.js`, `tests/fingerprint-strength.test.js` |
 | `commandShapes` | `extension/commands.js` | `tests/commands.test.js` |

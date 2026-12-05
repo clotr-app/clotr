@@ -1,5 +1,5 @@
-# Honest commands an AI gives every day, for the command check's tests (Scam Shield 3.3): the check must stay quiet on
-# every one. Real installers that fetch and run a script are here on purpose (their own sites tell people to paste
+# Honest commands an AI gives every day, for the command check's tests. The check must stay quiet on
+# every one. Real installers that fetch and run a script belong here too (their own sites tell people to paste
 # them, with no "verify you're human" story), and so are Run-box instructions for harmless programs and hidden-window
 # scripts that run a local file. Each entry: [honest], "copied:", "around:".
 ---

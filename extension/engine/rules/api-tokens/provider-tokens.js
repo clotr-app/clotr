@@ -321,7 +321,6 @@
 
   // ---------- Links that are the secret ----------
 
-  // ── Links that are the secret ──
   // A link whose own path or query is the secret: anyone holding it can post to the channel or start the flow.
   // A query's "&" may be written "&amp;" (HTML) or "&" (Go's JSON).
   // A docs example counts its IDs up ("123456/abcdef") or down ("9876543").
@@ -533,5 +532,12 @@
     return spans;
   }
 
-  globalThis.ClotrInternal = { ...globalThis.ClotrInternal, findPrefixedTokens, findTwilioCredentials, twilioLookup };
+  globalThis.ClotrInternal = {
+    ...globalThis.ClotrInternal,
+    findPrefixedTokens,
+    findTwilioCredentials,
+    twilioLookup,
+    readsAsWords,
+    readsAsCamelCaseWords,
+  };
 })();

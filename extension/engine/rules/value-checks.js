@@ -136,6 +136,7 @@
 
   // A stand-in from docs or examples, not a real secret.
   function isPlaceholder(value, typed = false) {
+    if (/^<[^<>]+>$/.test(value) && CREDENTIAL_WORD.test(value.slice(1, -1))) return true;
     if (saysFake(value, typed) || docsExample(value, typed)) return true;
     const body = keyBody(value);
     if (body === null) return true;
@@ -249,6 +250,9 @@
     linkPasswordBlank,
     linkPasswordStandIn,
     isKeyPlaceholder,
+    sameCharRun,
+    countsUp,
+    countsDown,
     entropy,
     looksRandom,
     looksRandomHex,

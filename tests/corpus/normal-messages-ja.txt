@@ -1,7 +1,7 @@
 # Everyday messages in Japanese that people send to AI tools. None contains personal data or a secret, so every
-# detection here is a false alarm. Messages are separated by lines of "---". Heavy on numbers on purpose: dates and
+# detection here is a false alarm. Messages are separated by lines of "---". It leans heavily on numbers, with dates and
 # hours, prices in yen, populations, recipes, baseball scores, trains, orders and bookings.
-# The ratchet in tests/engine-prose-numbers.test.js fails on any warning here.
+# The ratchet in tests/engine/numbers.test.js fails on any warning here.
 ---
 来週の会議は2025年11月14日(金)15:00から、会議室305で行います。案内メールを書いてください。
 ---

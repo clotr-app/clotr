@@ -3,7 +3,7 @@
 Each rules file groups its rules by topic, and a section heading opens each group, a comment like
 `// ---------- IBANs ----------`. A short file may have none. These are the section headings, in the order their
 files load, so you can find where a rule lives before you open the code.
-`tests/engine-how-it-works.test.js` checks this list against the files.
+`tests/engine/interface.test.js` checks this list against the files.
 
 1. `Fewer false alarms for credentials` holds `isPlaceholder()` in `extension/engine/rules/value-checks.js` and the
    checks for whether a key looks machine-made.
@@ -67,7 +67,7 @@ files load, so you can find where a rule lives before you open the code.
 40. `Two-step sign-in keys (otp_secret)` reads the secret an authenticator app makes sign-in codes from.
 41. `Clean link: a URL's own tracking code` finds the share codes a copied link carries and cleans the link.
 42. `Developer secrets: connection strings, JWTs, internal addresses` reads connection strings, JWTs, private
-    network addresses, internal hostnames and AWS access keys.
+    network addresses, internal hostnames, AWS access keys and the token in a reset or sign-in link.
 43. `Where a saved phrase ends` opens `extension/engine/vault/saved-phrases.js` and reads a saved phrase's closing
     marks and a Latin word written against Chinese or Japanese.
 44. `Phrases split by marks and cells` finds a saved phrase written across Markdown, CSV, HTML table cells or a line
@@ -88,52 +88,65 @@ files load, so you can find where a rule lives before you open the code.
 53. `Every hit in a text` puts every saved word and format found in a text together once, with long repeats cut short
     first.
 54. `A downloaded two-step backup-code file` reads a file of backup codes by its title line.
-55. `What a told secret is` opens `extension/engine/rules/passwords-and-codes/secret-values.js` and holds session
+55. `The shape of one listed code` tells a backup code one a line from an id, a size or a date stamp.
+56. `Values that only look like a code` tells a backup code from a date, a range, a round size or a hash name.
+57. `Codes listed one per line under their label` reads backup codes written one a line under their label,
+    as a bullet list, a numbered list, a table column or in backticks.
+58. `What a told secret is` opens `extension/engine/rules/passwords-and-codes/secret-values.js` and holds session
     cookies, the words that describe a password, and the check that a value is a secret.
-56. `Where a value ends` ends a value at a sentence's end, the close of inline code or an element, or an ARN's
+59. `Where a value ends` ends a value at a sentence's end, the close of inline code or an element, or an ARN's
     resource type.
-57. `Reading a value whole` reads a label's value whole, in quotes or without, minus the closing marks around it.
-58. `Logins and codes told in a message` opens `extension/engine/rules/passwords-and-codes/codes-in-messages.js` and
+60. `Reading a value whole` reads a label's value whole, in quotes or without, minus the closing marks around it.
+61. `Logins and codes told in a message` opens `extension/engine/rules/passwords-and-codes/codes-in-messages.js` and
     reads a login shared as a pair and a code that opens a home, a card or a phone.
-59. `Sign-in codes` reads a sign-in code sent by text or email, in English and Spanish, and a second code told beside
+62. `Sign-in codes` reads a sign-in code sent by text or email, in English and Spanish, and a second code told beside
     it.
-60. `Card security and remote-access codes` reads a card's security code said the way people say it, and a
+63. `Card security and remote-access codes` reads a card's security code said the way people say it, and a
     remote-access or door code.
-61. `Gift card codes` reads a code after a gift card word.
-62. `Tokens a provider marks` opens `extension/engine/rules/api-tokens/provider-tokens.js` and holds each provider
+64. `Gift card codes` reads a code after a gift card word.
+65. `Tokens a provider marks` opens `extension/engine/rules/api-tokens/provider-tokens.js` and holds each provider
     token's prefix or marker, and the tokens that count only near their provider's name.
-63. `Links that are the secret` holds webhook and flow links whose path or query is itself the secret.
-64. `Finding the tokens` reads the tokens and links above, Azure's shared access signatures and Twilio's SID and
+66. `Links that are the secret` holds webhook and flow links whose path or query is itself the secret.
+67. `Finding the tokens` reads the tokens and links above, Azure's shared access signatures and Twilio's SID and
     token pairs.
-65. `Reading a setting's name` opens `extension/engine/rules/passwords-and-codes/setting-names.js` and reads what a
+68. `Reading a setting's name` opens `extension/engine/rules/passwords-and-codes/setting-names.js` and reads what a
     setting's name says, like a lookup key, a secret's name or a name about the secret.
-66. `Read or quiet by name and value` holds the table that says, for each kind of value under each role of name,
+69. `Read or quiet by name and value` holds the table that says, for each kind of value under each role of name,
     whether the value is read.
-67. `The words that label a password or a secret` holds the label words the password rules share. `findSecrets()`
+70. `Ref names: finding one and its value` reads a setting named for where a password is kept, like `password_ref` or
+    `dbPasswordRef`, in every spelling, with its value.
+71. `Ref names: reading the value` says whether that value is a password, a reference to where it's kept, or unsure.
+72. `Ref names: what the secret reader does with them` adds the passwords and takes the references out of what the
+    secret reader found.
+73. `The words that label a password or a secret` holds the label words the password rules share. `findSecrets()`
     in `extension/engine/rules/passwords-and-codes/secret-reader.js` reads a secret from the label in front of it.
-68. `Names that look like code` opens `extension/engine/rules/passwords-and-codes/code-or-prose.js` and tells a
+74. `Names that look like code` opens `extension/engine/rules/passwords-and-codes/code-or-prose.js` and tells a
     constant, a variable or a call apart from a password a person typed.
-69. `Code around a label` reads the code shapes around a label and its value, which a note doesn't write.
-70. `Judging a setting's value` reads one setting's name and value once, and says whether the value is a secret or a
+75. `Code around a label` reads the code shapes around a label and its value, which a note doesn't write.
+76. `Judging a setting's value` reads one setting's name and value once, and says whether the value is a secret or a
     name, a path or a placeholder.
-71. `Labels and headers` opens `extension/engine/rules/passwords-and-codes/secrets-in-messages.js` and holds the
+77. `Labels and headers` opens `extension/engine/rules/passwords-and-codes/secrets-in-messages.js` and holds the
     labels that start with a provider's name and the Authorization header.
-72. `Secrets told in a sentence` holds the ways a password, a key or a recovery answer is told to a person, in each
+78. `Secrets told in a sentence` holds the ways a password, a key or a recovery answer is told to a person, in each
     language the rules know.
-73. `Commands and code` holds a password given to a command and a secret set by its name in code or config.
-74. `Settings under a name` opens `extension/engine/rules/passwords-and-codes/setting-values.js` and reads a value
+79. `Commands and code` holds a password given to a command and a secret set by its name in code or config.
+80. `Settings under a name` opens `extension/engine/rules/passwords-and-codes/setting-values.js` and reads a value
     one level under a YAML name with nothing after its colon.
-75. `Reading every setting` reads every setting in a text by its name, in YAML, JSON and XML, once per text.
-76. `What other rules already own` opens `extension/engine/rules/passwords-and-codes/secret-reader.js` and holds the
+81. `Reading every setting` reads every setting in a text by its name, in YAML, JSON and XML, once per text.
+82. `What other rules already own` opens `extension/engine/rules/passwords-and-codes/secret-reader.js` and holds the
     values other rules report, which the secret reader leaves out.
-77. `Settings and headers` reads a password or token after a password-like label, as in `password: …`, and in an
+83. `Settings and headers` reads a password or token after a password-like label, as in `password: …`, and in an
     Authorization header.
-78. `Sentences, commands and named settings` reads a secret told in a sentence, given to a command or written in
+84. `Escaped JSON labels` reads a value after an escaped label, as in `{\"password\":\"…\"}`, only when it's quoted and
+    the name holds the secret itself.
+85. `Sentences, commands and named settings` reads a secret told in a sentence, given to a command or written in
     markup, and a setting named as a secret.
-79. `Codes after their label` reads a door or remote-access code, a session cookie and recovery code lists, and skips
+86. `Codes after their label` reads a door or remote-access code, a session cookie and recovery code lists, and skips
     a tag list or a dated sentence.
-80. `The secret reader` puts each reader's finds together, once each, in the order found.
-81. `One rule per kind` opens `extension/engine/rules/rule-table.js`, the table of every kind's rule: credentials,
+87. `Numbers named as something else` skips a recovery code list that only names an error, a status, a page or a
+    time, as in "backup codes page shows error code 404".
+88. `The secret reader` puts each reader's finds together, once each, in the order found.
+89. `One rule per kind` opens `extension/engine/rules/rule-table.js`, the table of every kind's rule: credentials,
     then personal data, then links.
-82. `Names and what the table shares` gives each rule its name in the browser's language and puts the table and the
+90. `Names and what the table shares` gives each rule its name in the browser's language and puts the table and the
     engine's other shared names on `Clotr`.

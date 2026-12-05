@@ -26,9 +26,13 @@
     isProviderCredentialLabel,
     keyLike,
     hexKey,
+    looksRandomLetters,
+    readName,
+    CAMEL_PAIR,
     CONFUSABLE_LABEL_CHAR,
     forConfusableLabelMatches,
     camelKeyNamesSomething,
+    camelLabelPoints,
     namedSettings,
   } = globalThis.ClotrInternal;
 
@@ -86,7 +90,8 @@
     inTwilio = twilioLookup(text),
     hasConfusableLabel = CONFUSABLE_LABEL_CHAR.test(text),
   ) {
-    const found = [...text.matchAll(SERVICE_TOKEN_RE)].map((m) => m[0]);
+    const prefixedMatches = [...text.matchAll(SERVICE_TOKEN_RE)];
+    const found = prefixedMatches.map((m) => m[0]);
     const awsKeys = new Set(findAwsAccessKeys(text));
     const labelledApiKey = (labelMatch) => {
       const at = labelMatch.index + labelMatch[0].length - labelMatch[1].length;
@@ -117,6 +122,7 @@
       // A JSON string's \n or \t ends the value; what follows one is read again on its own (detect/second-readings.js).
       const raw = told.split(/\\[nrt]/)[0];
       const trimmed = trimTrail(raw, /[.)\]}>]/);
+      if (camelLabelPoints(written, trimmed)) return;
       if (LOOKUP_KEY_LABEL.test(lookupLabel)) {
         const value = trimmed;
         const contextBefore = text
@@ -141,7 +147,7 @@
       // A public key is meant to be shared, so its label alone can't vouch for a hex value or a very long one,
       // like an age public key joined to the secret key on the line under it.
       const publicKey = /pub(?:lic|lishable)?[ _.-]?key/i.test(m[0].slice(0, -m[1].length));
-      // A public key or its fingerprint written in hex is shared on purpose, whatever its length.
+      // A public key or its fingerprint written in hex is meant to be shared, whatever its length.
       if (publicKey && /^(?:(?:sha256|sha1|md5):)?[0-9a-f]+$/i.test(hex)) return;
       if (!publicKey && hexKey(hex) && !isPlaceholder(hex)) {
         if (!takenByItsOwnRule(hex)) found.push(hex);
@@ -159,9 +165,23 @@
     for (const m of text.matchAll(LABELLED_API_KEY)) labelledApiKey(m);
     forConfusableLabelMatches(text, LABELLED_API_KEY, labelledApiKey, hasConfusableLabel);
     for (const setting of namedSettings(text)) {
-      const value = setting.kind === "key" && secretValue(setting.value, true, 16);
+      const minLength = setting.camel ? 12 : 16;
+      const value = setting.kind === "key" && secretValue(setting.value, true, minLength);
+      if (value && setting.camel && /^sourceToken$/i.test(setting.record.name) && /^[0-9a-f]{40}$/i.test(value)) {
+        continue;
+      }
+      if (value && setting.camel && readName(setting.record.name, CAMEL_PAIR, value).about) continue;
       if (value && setting.camel && camelKeyNamesSomething(setting.record.name, value)) continue;
-      if (value && (keyLike(value) || hexKey(value)) && !awsKeys.has(value)) found.push(value);
+      // A camelCase name that is part of a token's own shape (AccountKey=…) is already found with its label,
+      // and the bare value alone isn't a finding.
+      if (value && setting.camel && insideMatch(prefixedMatches, setting.record.at)) continue;
+      if (
+        value &&
+        (keyLike(value) || hexKey(value) || (setting.camel && looksRandomLetters(value))) &&
+        !awsKeys.has(value)
+      ) {
+        found.push(value);
+      }
     }
     // An .npmrc line: whatever follows its _authToken= is the registry's token, whatever its length.
     for (const m of text.matchAll(NPMRC_TOKEN)) {
@@ -170,6 +190,10 @@
     }
     for (const token of findPrefixedTokens(text)) found.push(token);
     return [...new Set(found)];
+  }
+  // Whether a position falls inside one of the matches.
+  function insideMatch(matches, at) {
+    return matches.some((m) => m.index <= at && at < m.index + m[0].length);
   }
   const NPMRC_TOKEN = /(?<![\w-]):?_authToken\s*=\s*["']?([^\s"']+)/g;
 

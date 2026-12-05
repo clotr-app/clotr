@@ -1,10 +1,10 @@
 # Health, quiet: made-up English messages that must never warn as a health detail (the detection design, 3.4
 # and 4.1). Clotr is to speak up about health only when the same message says who the person is, and none of these
 # does: no full name, birthday, address, ID number, phone number or email. A lone first name ("my mom Linda") is
-# there on purpose. Every name and number is made up. Numbers are everywhere on purpose too: doses, lab values,
+# there deliberately. Every name and number is made up. Numbers are everywhere too, with doses, lab values,
 # ages, weeks of pregnancy, appointment times, room numbers, 988 and 911.
 # Each message starts with one label line, then the message:
-#   [question]       a general health question; some use a health word in another sense on purpose (a cold start,
+#   [question]       a general health question; some use a health word in another sense (a cold start,
 #                    tire pressure, the Great Depression, "my son has Pokemon fever")
 #   [essay]          school work, research, explainers, summaries of studies
 #   [someone else]   another person's (or a pet's) health, with no first-person or family anchor

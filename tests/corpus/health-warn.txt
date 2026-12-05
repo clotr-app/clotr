@@ -7,9 +7,9 @@
 # "who" is a name introduced in the text ("my name is…", "I'm Maria Lopez", "Patient: …", "my daughter Ana Ruiz") or
 # a kind today's detector finds: date_of_birth, street_address, phone_number, email, us_ssn, medical_record,
 # medicare_id, insurance_id, passport, drivers_license, national_id, student_id. Each term sits within six words after
-# its anchor ("I have", "diagnosed with", "my son has", "I take", "Diagnosis:"). Two terms are misspelled on purpose
-# (diabeties, anxeity). Messages are separated by lines of "---". tests/health-study.test.js checks the labels, and
-# that today only the identity parts warn.
+# its anchor ("I have", "diagnosed with", "my son has", "I take", "Diagnosis:"). Two terms are misspelled, the way
+# people type them (diabeties, anxeity). Messages are separated by lines of "---". tests/health-study.test.js checks the
+# labels, and that today only the identity parts warn.
 ---
 [term: type 2 diabetes | who: name, date_of_birth]
 Hi, I'm Maria Lopez, born 03/14/1958. I was diagnosed with type 2 diabetes last month. What should I eat for breakfast now?

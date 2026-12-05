@@ -43,7 +43,7 @@
       String.raw`\b([A-Za-z0-9][A-Za-z0-9._%+-]{0,63}\s+(?:at|arroba)\s+(?:${BIG_PROVIDERS}))\b${NO_DOT_AFTER}`,
     "gi",
   );
-  // .invalid can't resolve by design. GitHub's and GitLab's no-reply addresses take no mail: a commit shows
+  // .invalid is reserved and never resolves. GitHub's and GitLab's no-reply addresses take no mail: a commit shows
   // them in place of a private address.
   const NO_MAIL_ADDRESS = /\.invalid$|@users\.noreply\.(?:github|gitlab)\.com$/i;
 

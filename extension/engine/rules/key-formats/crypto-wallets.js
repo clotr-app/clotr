@@ -262,7 +262,7 @@
   // passes the checksum about 1 time in 16 by chance, so a window shorter than the whole run also needs no word
   // repeated in it, which a real seed (2048 possible words) almost never has.
   // The whole run, when it's exactly one of these lengths, is checked on the checksum alone. That's how the
-  // standard BIP-39 test vectors, several of which repeat a word on purpose, still flag.
+  // standard BIP-39 test vectors, several of which repeat a word, still flag.
 
   const SEED_LENGTHS = [24, 21, 18, 15, 12];
   // A cap on the windows checked in one run, so a huge paste of everyday words still scans in linear time. Real
