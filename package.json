@@ -4,7 +4,7 @@
   "license": "AGPL-3.0-or-later",
   "description": "Dev tooling for the Clotr extension (the extension itself is in extension/ and has no dependencies).",
   "scripts": {
-    "test": "node --test --test-reporter=dot --test-concurrency=1 \"tests/*.test.js\"",
+    "test": "node --test --test-reporter=dot --test-concurrency=1 \"tests/*.test.js\" \"tests/engine/*.test.js\"",
     "test:e2e": "node tests/e2e/run.js",
     "test:e2e:packaged": "node tools/package.js --no-zip --folder dist/e2e-packaged && node tests/e2e/run.js --ext dist/e2e-packaged",
     "test:firefox": "node tests/e2e/firefox.js",
@@ -20,19 +20,20 @@
     "site-check:hosts": "node tools/site-check.js --hosts",
     "check": "npm test && npm run lint && npm run test:e2e && npm run test:e2e:all-on && npm run test:firefox -- --if-installed",
     "engine-bundle": "node tools/engine-bundle.js",
+    "engine-files": "node tools/engine-files.js",
     "vscode:try": "node -e \"console.log('code --extensionDevelopmentPath=apps/vscode')\"",
     "jetbrains:test": "node -e \"const o={cwd:'apps/jetbrains',stdio:'inherit'};const c=require('child_process');const r=process.platform==='win32'?c.spawnSync('gradlew.bat test',{...o,shell:true}):c.spawnSync('sh',['./gradlew','test'],o);process.exit(r.status??1)\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "axe-core": "^4.14.0",
-    "eslint": "^10.13.0",
-    "fast-check": "4.10.2",
-    "globals": "^17.13.0",
-    "prettier": "3.9.10",
-    "puppeteer-core": "^25.12.0"
+    "axe-core": "^4.14.1",
+    "eslint": "^10.15.0",
+    "fast-check": "4.11.0",
+    "globals": "^17.14.0",
+    "prettier": "3.10.1",
+    "puppeteer-core": "^25.18.1"
   },
   "overrides": {
-    "minimatch": "11.0.3"
+    "minimatch": "11.0.10"
   }
 }

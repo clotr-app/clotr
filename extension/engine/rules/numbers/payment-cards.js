@@ -160,8 +160,7 @@
       ].join("|"),
     },
     hi: {
-      whole:
-        String.raw`(?<![\p{L}])(?:ऑर्डर|ट्रैकिंग|इनवॉइस|बिल)` + String.raw`${REF_WORD_END}${REF_SEP}(?:नंबर|संख्या)`,
+      whole: String.raw`(?<![\p{L}])(?:ऑर्डर|ट्रैकिंग|इनवॉइस|बिल)` + String.raw`${REF_WORD_END}${REF_SEP}(?:नंबर|संख्या)`,
       code: wholeWord(String.raw`सीवीवी|(?:सुरक्षा|सिक्योरिटी)[^\S\n]+कोड`),
       expiry: [
         wholeWord(String.raw`एक्सपायरी|समाप्ति[^\S\n]+(?:तिथि|तारीख)`),

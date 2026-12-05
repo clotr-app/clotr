@@ -60,6 +60,21 @@
   const SECRET_PLACE_WORDS = new Set(
     "password passwd passphrase secret secrets token key credential credentials vault database service".split(" "),
   );
+  // Whether a passphrase's words read as the password and not as a sentence about it. Under a name that says where
+  // the password is kept (db_password_ref), only separate words count, and none may name a secret or a place for one
+  // ("orders vault entry").
+  function realPassphrase(phrase, keptElsewhere = false) {
+    if (keptElsewhere && phrase.includes("-")) return false;
+    const words = phrase.toLowerCase().split(/[\s-]+/);
+    if (words.some((word) => EVERYDAY_WORDS.has(word))) return false;
+    if (keptElsewhere && words.some((word) => SECRET_PLACE_WORDS.has(word))) return false;
+    // One describing word can still be part of a real passphrase, like "correct horse battery staple".
+    // Two describing words mean it's a sentence describing the password instead.
+    if (words.filter((word) => NOT_A_SECRET.has(word)).length > 1) return false;
+    // A mask of X's in groups, like "xxxx-xxxx-xxxx-xxxx", stands in for a key in a doc. One X word among real
+    // ones ("tango xxx lima delta") is part of the passphrase.
+    return !words.every((word) => /^x+$/.test(word));
+  }
 
   // ── Is the value a secret? ──
   // Cleans up a value told after a secret's label, stripping trailing punctuation, and returns null for
@@ -117,6 +132,13 @@
   const looksLikePassword = (word) =>
     /\d/.test(word) || /[^\p{L}\p{N}]/u.test(word) || (/\p{Ll}/u.test(word) && /\p{Lu}/u.test(word));
   // typed is true for a value typed after a password label. A key found any other way keeps the key placeholder rules.
+  // What follows a tag after the label: words and their marks, or a stand-in like ${VAR}.
+  function tagWordsOnly(text) {
+    const words = text.replace(/<\/?[a-z][a-z0-9]{0,9}>/gi, "").replace(/^[([]+|[)\].,;:!?]+$/g, "");
+    if (words.length < 4 || /^[{$%[]/.test(words)) return true;
+    return /^\p{L}+(?:-\p{L}+)*$/u.test(words);
+  }
+
   function secretValue(raw, needsComplexity, minLength = 4, typed = false) {
     if (ELIDED_KEY.test(raw)) return null;
     const value = trimValueEnd(raw);
@@ -124,7 +146,22 @@
     if (value.length > 128 && !longToken(value)) return null;
     if (NOT_A_SECRET.has(value.toLowerCase())) return null;
     // Masked, a template, or a placeholder.
-    if (/^[*•x.#-]+$/i.test(value) || /^[<{$[%(]/.test(value)) return null;
+    if (/^[*•x.#-]+$/i.test(value) || /^[{$[%(]/.test(value)) return null;
+    // A value wholly in angle brackets is a stand-in (<key>, <your-password>), as "{" and "${" are.
+    // Only an unclosed "<" can start a real password (<Maple7!river).
+    if (/^<[^<>]+>$/.test(value)) return null;
+    // An HTML tag right after the label, then a short or plain word, a stand-in or a note, is markup and a
+    // sentence going on, as in "the wifi password <br>is on the router" or "password <b>(required)</b>".
+    if (value.startsWith("<")) {
+      const afterTag = value.replace(/^<\/?[a-z][a-z0-9]{0,9}\s*\/?>/i, "");
+      if (afterTag !== value && tagWordsOnly(afterTag)) return null;
+    }
+    if (value.startsWith("<")) {
+      const inside = value.slice(1);
+      if (isPlaceholder(inside) || (typed && isPlaceholder(inside, true)) || (!typed && isKeyPlaceholder(inside))) {
+        return null;
+      }
+    }
     if (typed ? isPlaceholder(value, true) : isKeyPlaceholder(value)) return null;
     if (READ_FROM_ELSEWHERE.test(value)) return null;
     // Code that continues on the next token or calls with nothing in the brackets: request.form['…'], getpass(),
@@ -138,7 +175,7 @@
       return null;
     }
     // End-of-sentence punctuation isn't part of a password, so "a good password manager?" reads as a question.
-    const core = value.replace(/[?!:]+$/, "");
+    const core = (value.startsWith("<") ? value.slice(1) : value).replace(/[?!:]+$/, "");
     // Needs to look like a real password. A leading "¿" or "¡" means it's actually a Spanish question.
     if (needsComplexity && (/^[¿¡]/.test(core) || !looksLikePassword(core))) return null;
     // A recognizable key after the label is reported by its own pattern.
@@ -148,7 +185,6 @@
 
   // ---------- Where a value ends ----------
 
-  // ── Where a value ends ──
   // The value patterns stop at punctuation that usually ends a sentence or a setting, but a password can hold the
   // same marks, like "Tr0ub4dor&3x!Qz" or "Blue,Sky42x", and Cover it once left their tails behind. This reads a
   // value on to the end of its word when more of it follows the mark. A comma or semicolon that starts the next
@@ -193,14 +229,28 @@
   // makes it a phrase. Under a password's name the same shape is the password ("ourSecret").
   const inlineSecretName = (value) =>
     /\p{Ll}Secrets?$/u.test(value) && !/^(?:my|top|big|super|ultra|very|deep|dark|little)Secret$/.test(value);
-  // The shape's reading under a setting's name: "password" under a password's own name, "points" under its .ref or
-  // .arn, "other" under the rest. Under .ref or .arn the shapes read as they do under the password's own name, but a
-  // camelCase name that starts like code ("useMemo", "configMap") says where the secret is.
+  // The shape's reading under a setting's name: "password" under a password's own name, "points" under
+  // its .ref or .arn, "value" under another name's own .value, "other" under the rest. Under .ref or .arn
+  // the shapes read as under the password's own name, but a camelCase name that starts like code
+  // ("useMemo", "configMap") says where the secret is.
   const INLINE_CODE_START =
     /^(?:use|get|set|is|has|fetch|read|load|make|create|init|handle|on|to|from|with|config)\p{Lu}/u;
+  // Digits then a word reads as a password only under a password's name. A short word after a number
+  // ("2fa", "64bit", "100ms") or a count of something ("12chars", "30days") is a setting or a code name.
+  const DIGITS_FIRST = /^\d+[-_.]?\p{L}+$/u;
+  const NUMBER_THEN_CODE =
+    /^\d+[-_.]?(?:\p{L}{1,3}|(?:char|character|digit|byte|day|hour|min|minute|week|month|year)s?)$/iu;
+  // Under a token's or secret's own .value ("value"), only a word and a year written together: summer2024.
+  // With a mark between them ("release-2026") it names a release.
+  const WORD_AND_YEAR = /^\p{L}{3,}(?:19|20)\d\d$/u;
+  // Capitals joined by "_" and ending in digits name an environment variable: PG_PASS_1, SECRET_V2.
+  const ENV_NAME_WITH_NUMBER = /^\p{Lu}[\p{Lu}\d]*(?:_[\p{Lu}\d]+)*_\p{Lu}*\d+$/u;
   function inlinePasswordShape(value, under = "other") {
     if (!/^[\p{L}\p{N}._-]+$/u.test(value)) return false;
+    if (under === "value") return WORD_AND_YEAR.test(value);
+    if (ENV_NAME_WITH_NUMBER.test(value)) return false;
     if (/\p{L}[-_.]?\d+$/u.test(value)) return !INLINE_CODE_NUMBER.test(value);
+    if (DIGITS_FIRST.test(value)) return under !== "other" && !NUMBER_THEN_CODE.test(value);
     if (!/^\p{Ll}+(?:\p{Lu}\p{Ll}+)+$/u.test(value)) return false;
     if (/\p{Ll}Secrets?$/u.test(value) && under !== "other") return true;
     if (inlineSecretName(value) || (under === "points" && INLINE_CODE_START.test(value))) return false;
@@ -215,12 +265,17 @@
 
   // A label written inside an XML or HTML element ("<note>password: …</note>") has the element's closing tag right
   // after its value. When the label sits inside an element of that name, the value ends at that tag. A closing tag
-  // with no element of its name open before the label stays in the value.
+  // with no element of its name open before the value stays in the value. The label can be the element itself
+  // (<SecretString>…</SecretString>).
   const CLOSING_TAG = /<\/([A-Za-z_][\w.:-]*)>/;
   function closeElement(text, m) {
     const tag = CLOSING_TAG.exec(m[1]);
-    if (!tag || tag.index === 0 || !insideElement(text, m.index, tag[1])) return m;
-    return cutValueEnd(m, m[1].length - tag.index);
+    const valueAt = m.index + m[0].length - m[1].length;
+    if (!tag || tag.index === 0 || !insideElement(text, valueAt, tag[1])) return m;
+    const closed = cutValueEnd(m, m[1].length - tag.index);
+    // A value right after the element's own ">" never takes the closing tag on.
+    closed.ownElement = text[valueAt - 1] === ">";
+    return closed;
   }
 
   // Whether an element of this name is still open at `at`, counting its opening and closing tags in the last
@@ -304,7 +359,7 @@
     }
     const before = count();
     read(m);
-    if (count() === before) read(inCode);
+    if (count() === before && !m.ownElement) read(inCode);
   }
 
   // Counts the runs of exactly `width` backticks on the value's line, up to INLINE_CODE_LOOKBACK characters back.
@@ -373,6 +428,7 @@
     EVERYDAY_WORDS,
     NOT_A_SECRET,
     SECRET_PLACE_WORDS,
+    realPassphrase,
     trimValueEnd,
     secretValue,
     QUOTE_CLOSE,

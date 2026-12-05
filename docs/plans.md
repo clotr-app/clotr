@@ -1,8 +1,8 @@
 # What's next for Clotr
 
 This is what I plan to work on through October 2027, and what Clotr won't turn into. The order can change, and things
-can slip, since one student builds all of it. A release comes at most every two weeks, as
-[VERSIONING.md](../VERSIONING.md) describes, and each one's notes go in [CHANGELOG.md](../CHANGELOG.md).
+can slip, since one student builds all of it. A release comes when its fixes are done and
+reviewed, as [VERSIONING.md](project/VERSIONING.md) describes, and each one's notes go in [CHANGELOG.md](../CHANGELOG.md).
 
 ## What I'm working on
 
@@ -24,7 +24,7 @@ I want to make that easier to do for a small office without an IT department.
 ## What Clotr won't do
 
 - Send what you type anywhere. There's no server and no account, and a test fails the build if network code appears.
-- Run an AI model to decide what's private. The checks stay readable patterns in `extension/patterns.js`.
+- Run an AI model to decide what's private. The checks stay readable patterns in `extension/engine/`.
 - Run on every website by default. Outside the built-in AI sites, it only runs where you add a site yourself or turn
   on "Everywhere I type", which starts off.
 - Carry ads, or sell or share data about the people using it.

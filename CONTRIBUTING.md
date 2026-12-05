@@ -46,6 +46,10 @@ npm run package     # the release zip (reproducible) and its SHA-256
 - [docs/architecture.md](docs/architecture.md) shows how the parts fit together, what's stored, and which checks guard it.
 - Content scripts are plain classic scripts that share code through `globalThis.Clotr`, so no `import` or `export` there.
 - Every bug fix comes with a test that failed before the fix. No exceptions, that's how old bugs stay gone.
+- Please don't edit a `CHANGELOG.md` in your pull request. Put your changelog line in a new file of its own,
+  `changes/<product>/<branch-name>.md`, where the product is the part you changed, like `extension`, `engine`,
+  `guard` or `vscode`. Write it the way that changelog does, usually one `- ` line with no heading. That way two
+  pull requests never fight over the same lines, and your line moves into the changelog when that product is released.
 
 ## Code style
 
@@ -65,7 +69,7 @@ Clotr is for everyone, so accessibility isn't optional. Clotr's pages and the on
 
 ## How your contribution is licensed
 
-Everything you contribute is licensed under AGPL-3.0-or-later, the same as Clotr. **You keep your copyright.** There's no agreement to sign and nothing is signed over. Instead, you certify the Developer Certificate of Origin (below) by signing off each commit. I don't take the right to relicense your work, and what I promise in return is in [COMMITMENTS.md](COMMITMENTS.md).
+Everything you contribute is licensed under AGPL-3.0-or-later, the same as Clotr. **You keep your copyright.** There's no agreement to sign and nothing is signed over. Instead, you certify the Developer Certificate of Origin (below) by signing off each commit. I don't take the right to relicense your work, and what I promise in return is in [COMMITMENTS.md](docs/project/COMMITMENTS.md).
 
 ### How to sign off
 
@@ -123,7 +127,7 @@ By making a contribution to this project, I certify that:
 
 ## What's not accepted here
 
-Everything in this repository is free and stays free. Any paid tools I offer live somewhere else, I write them alone, and they don't take outside contributions. See [COMMITMENTS.md](COMMITMENTS.md).
+Everything in this repository is free and stays free. Any paid tools I offer live somewhere else, I write them alone, and they don't take outside contributions. See [COMMITMENTS.md](docs/project/COMMITMENTS.md).
 
 ## Using AI tools
 
@@ -135,7 +139,7 @@ Use made-up values only. Never a real person's data or a real key. Split fake ke
 
 ## If you signed the earlier agreement
 
-If you contributed under the earlier Contributor License Agreement, those contributions stay covered by it, but I won't use the relicensing right it gave me (see [COMMITMENTS.md](COMMITMENTS.md)). From here on, new contributions use the sign-off above. You don't need to sign anything new.
+If you contributed under the earlier Contributor License Agreement, those contributions stay covered by it, but I won't use the relicensing right it gave me (see [COMMITMENTS.md](docs/project/COMMITMENTS.md)). From here on, new contributions use the sign-off above. You don't need to sign anything new.
 
 ## Reporting problems
 
@@ -143,9 +147,9 @@ Use the issue forms (*False alarm*, *Missed something*, *Bug*). Describe the sha
 
 ## How the project is run
 
-[GOVERNANCE.md](GOVERNANCE.md) explains who decides what, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) how we all treat each other, and [docs/plans.md](docs/plans.md) what's planned for the next year. [docs/assurance-case.md](docs/assurance-case.md) explains why Clotr's security promises actually hold up.
+[docs/project/GOVERNANCE.md](docs/project/GOVERNANCE.md) explains who decides what, [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md) how we all treat each other, and [docs/plans.md](docs/plans.md) what's planned for the next year. [docs/assurance-case.md](docs/assurance-case.md) explains why Clotr's security promises actually hold up.
 
 
 ## Security problems
 
-Please don't open a public issue for these. Use [SECURITY.md](SECURITY.md).
+Please don't open a public issue for these. Use [SECURITY.md](.github/SECURITY.md).

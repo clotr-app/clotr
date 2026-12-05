@@ -1,7 +1,7 @@
 # Everyday messages in Hindi that people send to AI tools. None contains personal data or a secret, so every
-# detection here is a false alarm. Messages are separated by lines of "---". Heavy on numbers on purpose: dates and
+# detection here is a false alarm. Messages are separated by lines of "---". It leans heavily on numbers, with dates and
 # hours, prices in rupees with lakh grouping, populations, recipes, cricket scores, trains, orders and bookings.
-# The ratchet in tests/engine-prose-numbers.test.js fails on any warning here.
+# The ratchet in tests/engine/numbers.test.js fails on any warning here.
 ---
 अगली मीटिंग 14/11/2025 को दोपहर 3:00 बजे कमरा 305 में है। टीम के लिए एक छोटा सा संदेश लिख दो।
 ---

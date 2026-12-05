@@ -1,7 +1,7 @@
 # How the engine works
 
 This page follows one message through Clotr's engine, for anyone who wants to fix or add a rule and hasn't opened the
-code yet. `tests/engine-how-it-works.test.js` checks the files and functions it names, the order of the steps in
+code yet. `tests/engine/interface.test.js` checks the files and functions it names, the order of the steps in
 `detectWindow()` in `extension/engine/detect/detect.js`, the window, overlap and clock numbers, the sections and the example rule.
 
 ## What goes in and what comes out
@@ -42,7 +42,7 @@ The engine is the classic scripts under `extension/engine/`, in the order `files
       `secret`, `isPlaceholder()` in `extension/engine/rules/value-checks.js` doesn't call it a placeholder.
    7. A weaker match is dropped when every place it occurs sits inside a more severe match. A separate copy of it
       keeps its own result.
-   8. Each value is mapped back to the text as it was written, so Cover it replaces exactly what the person typed.
+   8. Each value is mapped back to the text as it was written, so Hide it replaces exactly what the person typed.
 
 ## What one rule is made of
 
@@ -86,7 +86,7 @@ tests, search the test files for its id, then run only those files.
 
 ```sh
 grep -rl --include="*.test.js" digitalocean_token tests
-node --test tests/patterns.test.js tests/engine-leaks.test.js tests/engine-recall.test.js
+node --test tests/patterns.test.js tests/engine/leaks.test.js tests/engine/api-tokens.test.js
 ```
 
 Add `--test-name-pattern="<words from a test's name>"` to run single tests. Each rule also has one row in
@@ -97,11 +97,11 @@ Add `--test-name-pattern="<words from a test's name>"` to run single tests. Each
 1. Write the test first, with made-up values, and run it to see it fail. A miss goes in `tests/patterns.test.js`, and a
    false alarm can go in `tests/false-alarms.test.js`.
 2. Change the rule, keeping any new regex's repeats bounded.
-3. Run the normal-message files, `node --test tests/false-alarms.test.js tests/engine-quiet.test.js`, so everyday
+3. Run the normal-message files, `node --test tests/false-alarms.test.js tests/engine/quiet.test.js`, so everyday
    text and developer text stay quiet.
 4. Run the speed check, `node --test --test-name-pattern=ReDoS tests/patterns.test.js`, which feeds every rule in
    the table repeated hostile text and fails one whose time grows too fast. `tests/fuzz.test.js` adds more shapes.
-5. Run `node --test tests/fuzz-properties.test.js`, which checks that Cover it leaves no 12-character run of any
+5. Run `node --test tests/fuzz-properties.test.js`, which checks that Hide it leaves no 12-character run of any
    planted secret.
 6. Rebuild the bundle the package loads with `node tools/engine-bundle.js`, then run `npm test`.
 

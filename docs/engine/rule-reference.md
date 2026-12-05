@@ -1,22 +1,22 @@
 # Engine rule reference
 
-Engine version: 1.6.4
+Engine version: 1.6.5
 
 This table describes every built-in rule in `extension/engine/rules/rule-table.js`. Vault and team rules are made from details the
 person or organization chose to save, so their matches depend on those settings. Examples are invented shapes, not
 working credentials or anyone's personal details. A format match does not prove that a credential is active.
 
-For text longer than 40 KiB, `detect()` checks 40 KiB windows with an 8 KiB overlap. Each match is mapped back to
-the original text. PEM private-key blocks up to 64 KiB get a bounded key-only pass if a window splits them; a
-larger block is marked incomplete. The returned array has `.truncated === true` if the shared time, work or key
-limit stops coverage; a caller should read that flag before filtering the results.
+For text longer than 40,960 characters, `detect()` checks windows of 40,960 characters that overlap by 8,192. Each
+match is mapped back to the original text. PEM private-key blocks up to 65,536 characters get a bounded key-only pass
+if a window splits them; a larger block is marked incomplete. The returned array has `.truncated === true` if the
+shared time, work or key limit stops coverage; a caller should read that flag before filtering the results.
 
-Wrapped credentials are also read across token line breaks inside indented YAML literal blocks. Cover it masks the
+Wrapped credentials are also read across token line breaks inside indented YAML literal blocks. Hide it masks the
 original span from the first token character through the last, including the breaks and indentation between pieces.
 
 | Kind | What it detects | Example | Known limits | Severity | Why |
 | --- | --- | --- | --- | --- | --- |
-| `private_key` | Private key blocks and private JSON key objects. | `-----BEGIN PRIVATE KEY----- … -----END PRIVATE KEY-----` | Needs a recognized PEM, OpenSSH, JWK, WireGuard, age or wrapped form; PEM blocks over 64 KiB are marked incomplete. | high | A private key can grant direct access to systems or funds. |
+| `private_key` | Private key blocks and private JSON key objects. | `-----BEGIN PRIVATE KEY----- … -----END PRIVATE KEY-----` | Needs a recognized PEM, OpenSSH, JWK, WireGuard, age or wrapped form; PEM blocks over 65,536 characters are marked incomplete. | high | A private key can grant direct access to systems or funds. |
 | `aws_access_key` | AWS access key IDs in supported prefixes. | `AKIA` followed by 16 synthetic characters | The ID shape alone cannot show whether its paired secret is present or the key still works. | high | A usable key can control cloud resources. |
 | `github_token` | Classic, fine-grained and supported GitHub app tokens. | `ghp_` followed by 36 synthetic letters and digits | Recognizes token shapes, not whether GitHub has revoked them. | high | A token can act as its account or app. |
 | `stripe_secret_key` | Stripe live API secret and webhook signing keys. | `sk_live_` plus 24 synthetic characters | Other Stripe products or future formats may use different prefixes. | high | A live key can operate payment services. |

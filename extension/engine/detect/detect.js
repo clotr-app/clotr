@@ -63,20 +63,37 @@
   // A kind that needs its label nearby, like a seed phrase, is the exception (seamRescue).
   const SEAM_ZONE = 1024;
   const SEAM_VALUE_MAX = DETECT_WINDOW_OVERLAP - 2 * SEAM_ZONE;
+  // A match up to this long is looked up among a seam's pieces of its size; a longer one by search.
+  const SLIDE_LENGTH_MAX = 256;
+  // One zone's pieces of one size cost about 75 to 280 searches on digit text, and more on tokens.
+  // So a size is read as pieces only with this many matches in the window, like long code lists.
+  // A log of tokens of many lengths stays with one search a match.
+  const PIECES_MIN_MATCHES = 128;
   // `held` touches the window's end and is kept only if the next window can't finish; `dropped` touches its start,
   // which the window before read whole. A value longer than the overlap stays, and so does a private key.
   function seamParts(results, windowText, trimStart, trimEnd) {
     if (!trimStart && !trimEnd) return { kept: results, held: [], dropped: [] };
     const length = windowText.length;
+    const sizes = matchesBySize(results);
+    const nearEnd = zonePieces(
+      windowText,
+      sizes,
+      (size) => Math.max(0, length - SEAM_ZONE - size + 1),
+      () => length,
+    );
+    const nearStart = zonePieces(
+      windowText,
+      sizes,
+      () => 0,
+      () => SEAM_ZONE,
+    );
     // Within SEAM_ZONE of the window's end, and only in the overlap the next window reads too.
     const atEnd = (match) =>
-      trimEnd &&
-      windowText.indexOf(match, Math.max(0, length - SEAM_ZONE - match.length + 1)) >= 0 &&
-      windowText.indexOf(match) >= length - DETECT_WINDOW_OVERLAP + SEAM_ZONE;
+      trimEnd && nearEnd(match) && windowText.indexOf(match) >= length - DETECT_WINDOW_OVERLAP + SEAM_ZONE;
     // The same at the window's start, which the window before read.
     const atStart = (match) =>
       trimStart &&
-      windowText.lastIndexOf(match, SEAM_ZONE - 1) >= 0 &&
+      nearStart(match) &&
       windowText.lastIndexOf(match) + match.length <= DETECT_WINDOW_OVERLAP - SEAM_ZONE;
     const kept = [];
     const held = [];
@@ -111,6 +128,45 @@
     return { kept, held, dropped };
   }
 
+  // How many matches of each size the window found, private keys aside.
+  function matchesBySize(results) {
+    const sizes = new Map();
+    for (const result of results) {
+      if (result.id === "private_key") continue;
+      for (const match of result.matches) {
+        if (!match) continue;
+        sizes.set(match.length, (sizes.get(match.length) || 0) + 1);
+      }
+    }
+    return sizes;
+  }
+
+  // Whether a copy of a match starts between zoneStart(size) and zoneEnd(size) in `text`.
+  // A window can hold thousands of matches, so a short size with many of them is looked up
+  // in the zone's pieces of that size, read once. Any other match is one search.
+  function zonePieces(text, sizes, zoneStart, zoneEnd) {
+    const piecesBySize = new Map();
+    return function startsInZone(match) {
+      const size = match.length;
+      const from = zoneStart(size);
+      const to = Math.min(zoneEnd(size), text.length - size + 1);
+      if (size > SLIDE_LENGTH_MAX || sizes.get(size) < PIECES_MIN_MATCHES) return searchZone(match, from, to);
+      if (!piecesBySize.has(size)) {
+        const pieces = new Set();
+        for (let at = from; at < to; at++) pieces.add(text.slice(at, at + size));
+        piecesBySize.set(size, pieces);
+      }
+      return piecesBySize.get(size).has(match);
+    };
+
+    // One search, from the side of the zone that keeps it short.
+    function searchZone(match, from, to) {
+      if (from === 0) return text.lastIndexOf(match, to - 1) >= 0;
+      const at = text.indexOf(match, from);
+      return at >= 0 && at < to;
+    }
+  }
+
   // A kind that needs its label nearby (`labelAnywhere`: a seed phrase, a backup-code file) can be missed at a seam:
   // each window leaves the value to the other, but only one sees the label. So what `own` found near its seam with
   // `other`, and `other` didn't report, is read again by `other` for those kinds, told the label is there. `other`
@@ -124,20 +180,14 @@
       const at = win.text.indexOf(match, Math.max(0, lo - win.from - match.length + 1));
       return at >= 0 && win.from + at < hi ? [win.from + at, win.from + at + match.length] : null;
     };
-    const overlaps = (match, win, spans) => {
-      const at = win.text.indexOf(match, Math.max(0, spans[0][0] - win.from - match.length + 1));
-      if (at < 0) return false;
-      const from = win.from + at;
-      const to = from + match.length;
-      return spans.some(([start, end]) => from < end && to > start);
-    };
     const missed = new Map(); // kind → where its values sit in the paste
     for (const result of pieces) {
       if (!labelled.has(result.id)) continue;
       const theirs = other.results.find((otherResult) => otherResult.id === result.id);
-      for (const match of result.matches) {
-        const span = placeOf(match, own);
-        if (!span || (theirs && theirs.matches.some((their) => overlaps(their, other, [span])))) continue;
+      const spans = result.matches.map((match) => placeOf(match, own)).filter(Boolean);
+      const seen = theirs ? seenIn(other, theirs.matches, spans) : null;
+      for (const span of spans) {
+        if (seen && seen.overlaps(span[0], span[1])) continue;
         if (!missed.has(result.id)) missed.set(result.id, []);
         missed.get(result.id).push(span);
       }
@@ -150,13 +200,108 @@
       const spans = missed.get(result.id);
       if (!spans) continue;
       spans.sort((a, b) => a[0] - b[0]);
-      const matches = result.matches.filter((match) => match && overlaps(match, other, spans));
+      const missedSpans = spanIndex(spans);
+      const last = spans.reduce((high, span) => Math.max(high, span[1]), -Infinity);
+      const places = placesNear(other, result.matches, spans[0][0], last);
+      // A match counts by its first copy from the first span on.
+      function crosses(match) {
+        const starts = places.get(match);
+        return Boolean(starts) && missedSpans.overlaps(starts[0], starts[0] + match.length);
+      }
+      const matches = result.matches.filter((match) => match && crosses(match));
       if (!matches.length) continue;
       const out = { ...result, matches };
-      if (result.reasonOf) out.reasonOf = new Map([...result.reasonOf].filter(([match]) => matches.includes(match)));
+      if (result.reasonOf) {
+        const kept = new Set(matches);
+        out.reasonOf = new Map([...result.reasonOf].filter(([match]) => kept.has(match)));
+      }
       found.push(out);
     }
     return found;
+  }
+
+  // ---------- Seam lookups by place ----------
+  // A window can hold thousands of matches (each code of many short lists).
+  // So the seam looks them up by place instead of checking every pair.
+  // Short matches are found by sliding over the seam once per length.
+
+  // Spans sorted by start, with the furthest end so far.
+  // One binary search then says whether any span crosses [from, to).
+  function spanIndex(spans) {
+    const sorted = [...spans].sort((a, b) => a[0] - b[0]);
+    const starts = sorted.map((span) => span[0]);
+    const furthestEnd = [];
+    let furthest = -Infinity;
+    for (const span of sorted) {
+      furthest = Math.max(furthest, span[1]);
+      furthestEnd.push(furthest);
+    }
+    function overlaps(from, to) {
+      // Count the spans that start before `to`.
+      let low = 0;
+      let high = starts.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if (starts[middle] < to) low = middle + 1;
+        else high = middle;
+      }
+      return low > 0 && furthestEnd[low - 1] > from;
+    }
+    return { overlaps };
+  }
+
+  // Where each match sits in `win`, as paste offsets in order.
+  // Only copies that start after `first - length` and before `last` can cross a span there.
+  function placesNear(win, matches, first, last) {
+    const byLength = new Map();
+    for (const match of new Set(matches)) {
+      if (!match) continue;
+      if (!byLength.has(match.length)) byLength.set(match.length, new Set());
+      byLength.get(match.length).add(match);
+    }
+    const places = new Map();
+    function note(match, at) {
+      if (!places.has(match)) places.set(match, []);
+      places.get(match).push(win.from + at);
+    }
+    for (const [length, group] of byLength) {
+      const from = Math.max(0, first - win.from - length + 1);
+      const to = Math.min(last - win.from, win.text.length - length + 1);
+      if (length <= SLIDE_LENGTH_MAX) {
+        for (let at = from; at < to; at++) {
+          const piece = win.text.slice(at, at + length);
+          if (group.has(piece)) note(piece, at);
+        }
+        continue;
+      }
+      for (const match of group) {
+        let at = win.text.indexOf(match, from);
+        while (at >= 0 && at < to) {
+          note(match, at);
+          at = win.text.indexOf(match, at + 1);
+        }
+      }
+    }
+    return places;
+  }
+
+  // Whether any copy of `matches` in `win` crosses one of `spans`.
+  function seenIn(win, matches, spans) {
+    if (!spans.length) return spanIndex([]);
+    const first = spans.reduce((low, span) => Math.min(low, span[0]), Infinity);
+    const last = spans.reduce((high, span) => Math.max(high, span[1]), -Infinity);
+    const copies = [];
+    for (const [match, starts] of placesNear(win, matches, first, last)) {
+      for (const start of starts) copies.push([start, start + match.length]);
+    }
+    // An empty match sits just after a span's start, when the window goes on that far.
+    if (matches.some((match) => !match)) {
+      for (const span of spans) {
+        const at = win.from + Math.min(span[0] - win.from + 1, win.text.length);
+        copies.push([at, at]);
+      }
+    }
+    return spanIndex(copies);
   }
 
   // ---------- detect() and its last answer ----------

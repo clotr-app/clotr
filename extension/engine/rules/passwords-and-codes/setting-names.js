@@ -3,7 +3,8 @@
 (() => {
   "use strict";
 
-  const { looksRandom, looksRandomHex, ruleTable } = globalThis.ClotrInternal;
+  const { looksRandom, looksRandomHex, ruleTable, PASSPHRASE, realPassphrase, SECRET_PLACE_WORDS, secretValue } =
+    globalThis.ClotrInternal;
 
   // ---------- Reading a setting's name ----------
 
@@ -279,7 +280,9 @@
         return STORAGE_KEY_NAME.test(readAs);
       },
       get says() {
-        return this.storageKey ? "storage-key" : this.about ? "about" : named ? "secret" : "none";
+        if (this.storageKey) return "storage-key";
+        if (this.about) return "about";
+        return named ? "secret" : "none";
       },
     };
   }
@@ -300,8 +303,12 @@
   // ── Read or quiet, by the value and the name ──
   // A setting's name in the role VALUE_TABLE reads it in: about the secret (password_hint), a password's or PIN's
   // name, another secret's name (api_key, token), or no secret's name.
-  const valueRole = (reading) =>
-    reading.about ? "about" : reading.kind === "password" ? "password" : reading.kind ? "key" : "none";
+  function valueRole(reading) {
+    if (reading.about) return "about";
+    if (reading.kind === "password") return "password";
+    if (reading.kind) return "key";
+    return "none";
+  }
   const READ = "read";
   const QUIET = "quiet";
   const VALUE_ROLES = ["about", "password", "key", "none"];
@@ -342,6 +349,169 @@
       return Boolean(m) && (!pattern.validate || pattern.validate(m[0]));
     });
 
+  // ---------- Ref names: finding one and its value ----------
+  // Settings named for where a password is kept, like password_ref, db-password-ref, dbPasswordRef or
+  // db.password.ref. Every spelling reads its value the same way: a real password is found, and a saved
+  // reference name (a vault path, an ARN, a secret's name) stays quiet. They sit in this file, which the
+  // extension already loads, so the engine can go out before the extension's next release.
+
+  // Most text has no ref name at all, so these cheap checks skip the patterns below.
+  const MIGHT_NAME_PASSWORD = /pass|pwd|pw|pin|clave|contrase/i;
+  const MIGHT_NAME_ROLE = /(?:ref|reference|arn)\b/i;
+  // A setting's name: a letter, then letters, digits and the marks names are joined with.
+  const SETTING_NAME = String.raw`[A-Za-z][A-Za-z0-9_.-]{0,79}`;
+  const NAME_START = String.raw`(?<![A-Za-z0-9_.-])`;
+  // name: value, name = value, name := value, the name in quotes as in JSON.
+  const NAME_THEN_SET = String.raw`${NAME_START}(["']?)(${SETTING_NAME})\1[^\S\r\n]*(?::=|[:=])[^\S\r\n]*`;
+  const QUOTED_VALUE = String.raw`"([^"\r\n]{1,128})"|'([^'\r\n]{1,128})'`;
+  // An unquoted value ends at a space, a quote, inline code's backtick, or what ends a setting or a tag.
+  const BARE_VALUE = String.raw`([^\s"'\x60,;<>]{1,128})`;
+  const REF_SETTING = new RegExp(String.raw`${NAME_THEN_SET}(?:${QUOTED_VALUE}|${BARE_VALUE})`, "g");
+  const REF_ELEMENT = new RegExp(String.raw`<(${SETTING_NAME})>([^<>\r\n]{1,128})</\1>`, "g");
+
+  // Whether a name ends in a password's word and then role words that say where it's kept: password_ref,
+  // DB-PASSWORD-REF, dbPasswordRef, db.password.ref, PasswordReference, db_password_arn.
+  function passwordRefName(name) {
+    const words = name.split(NAME_SPLIT).filter(Boolean);
+    let passwordAt = words.length - 1;
+    while (passwordAt >= 0 && !PASSWORD_WORDS.has(words[passwordAt].toLowerCase())) passwordAt--;
+    if (passwordAt < 0 || passwordAt === words.length - 1) return false;
+    return nameRole(words.slice(passwordAt + 1).join("_")) === "points";
+  }
+
+  // Every value set under a password's ref name, with where it starts and what was written there.
+  function refSettings(text) {
+    if (!MIGHT_NAME_PASSWORD.test(text) || !MIGHT_NAME_ROLE.test(text)) return [];
+    const settings = [];
+    for (const m of text.matchAll(REF_SETTING)) {
+      if (!passwordRefName(m[2])) continue;
+      const value = m[3] ?? m[4] ?? m[5];
+      const quoted = m[5] === undefined;
+      const at = m.index + m[0].length - value.length - (quoted ? 1 : 0);
+      settings.push({ value, at, quoted });
+    }
+    for (const m of text.matchAll(REF_ELEMENT)) {
+      if (!passwordRefName(m[1])) continue;
+      const at = m.index + m[1].length + 2;
+      settings.push({ value: m[2], at, quoted: true });
+    }
+    return settings;
+  }
+
+  // ---------- Ref names: reading the value ----------
+
+  // A password's own marks. A name, a path, a link or a template joins its parts with the others
+  // (- _ . / : + =).
+  const PASSWORD_MARK = /[!#%^&*?~$@]/;
+  // A ref name's value is the password when it has the shape of one: a digit and a password's mark, and
+  // three of small letters, capitals, digits and other marks (roleNameValueReads, "$" counted as a mark).
+  // "${" or "$(" makes it a template, an encoded "/" (secret%2Fdb-2) a path, and a bare "*" first an alias.
+  // A value the engine reads as a placeholder or a template anywhere (secretValue) stays quiet here too.
+  function passwordShapeUnderRef(value, quoted) {
+    if (!secretValue(value, false, 8, false)) return false;
+    if (/\$[{(]/.test(value)) return false;
+    const decoded = value.replace(/%2F/gi, "/");
+    const marked = quoted ? decoded : decoded.replace(/^\*/, "");
+    if (!/\d/.test(marked) || !PASSWORD_MARK.test(marked)) return false;
+    return roleNameValueReads(marked.replace(/\$/g, "!"), "points");
+  }
+
+  // ── A reference, not a password ──
+  // A path of plain words, with or without a scheme (prod/db/main, kv://staging/checkout-sql), or an ARN.
+  const WORD_PATH = /^(?:[a-z][a-z0-9+.-]*:\/\/)?[a-z]+(?:[-_][a-z]+)*(?:\/[a-z]+(?:[-_][a-z]+)*)+\/?$/i;
+  // Words that say where a secret is kept, and "db", the short way to write database in a secret's name.
+  const isPlaceWord = (word) => SECRET_PLACE_WORDS.has(word) || word === "db";
+  // Whether a value names where the password is kept: a path of words, an ARN, or words joined or spaced
+  // with one that names a store for secrets (payments-db, orders vault entry).
+  function namesWhereKept(value) {
+    if (WORD_PATH.test(value) || /^arn:/i.test(value)) return true;
+    if (!/^[a-z]+(?:[-_\s]+[a-z]+)+$/i.test(value)) return false;
+    return value
+      .toLowerCase()
+      .split(/[-_\s]+/)
+      .some(isPlaceWord);
+  }
+
+  // How a ref name's setting reads: "password" with the value to report, "reference" with the span to keep
+  // quiet, or "unsure", where the other passes' reading stands.
+  // Separate words read as a passphrase when none of them names a secret or a place for one (realPassphrase
+  // with keptElsewhere). Words joined with "-" or "_" are as often a database's name, so never one.
+  function readRefSetting(text, setting) {
+    // An unquoted value's words end with its line.
+    const phraseText = setting.quoted ? setting.value : text.slice(setting.at, setting.at + 90).split(/\r?\n/)[0];
+    const words = PASSPHRASE.exec(phraseText);
+    if (words && /\s/.test(words[1])) {
+      const phraseAt = setting.at + phraseText.indexOf(words[1]);
+      const span = [phraseAt, phraseAt + words[1].length];
+      if (realPassphrase(words[1], true)) return { reads: "password", value: words[1] };
+      return { reads: namesWhereKept(words[1]) ? "reference" : "unsure", span };
+    }
+    const value = setting.quoted ? setting.value.trim() : setting.value.replace(/[.,:]+$/, "");
+    if (passwordShapeUnderRef(value, setting.quoted)) return { reads: "password", value };
+    const span = [setting.at, setting.at + setting.value.length];
+    return { reads: namesWhereKept(value) ? "reference" : "unsure", span };
+  }
+
+  // ---------- Ref names: what the secret reader does with them ----------
+
+  // Applies the ref names' reading to what the other passes found: a password under a ref name is added,
+  // and a value that sits only under ref names that name where it's kept is taken out.
+  function settleRefNames(text, found) {
+    const settings = refSettings(text);
+    if (!settings.length) return found;
+    const referenceSpans = [];
+    const passwords = [];
+    for (const setting of settings) {
+      const reading = readRefSetting(text, setting);
+      if (reading.reads === "password") passwords.push(reading.value);
+      if (reading.reads === "reference") referenceSpans.push(reading.span);
+    }
+    const unique = [...new Set(found)];
+    const kept = referenceSpans.length ? outsideReferences(text, unique, referenceSpans) : unique;
+    const keptSet = new Set(kept);
+    for (const password of passwords) {
+      if (!keptSet.has(password)) kept.push(password);
+      keptSet.add(password);
+    }
+    return kept;
+  }
+
+  // The values that are written somewhere outside the reference spans.
+  function outsideReferences(text, values, spans) {
+    const outsideBefore = coveredBy(text.length, spans);
+    return values.filter((value) => !onlyInside(text, value, outsideBefore));
+  }
+
+  // How many places up to each point of the text sit outside every span, so a stretch of text can be checked at
+  // once however many spans there are.
+  function coveredBy(length, spans) {
+    const depth = new Int32Array(length + 1);
+    for (const [start, stop] of spans) {
+      depth[start]++;
+      depth[stop]--;
+    }
+    const outsideBefore = new Int32Array(length + 1);
+    let open = 0;
+    for (let at = 0; at < length; at++) {
+      open += depth[at];
+      outsideBefore[at + 1] = outsideBefore[at] + (open > 0 ? 0 : 1);
+    }
+    return outsideBefore;
+  }
+
+  // Whether every place a value is written sits inside the spans coveredBy() counted.
+  function onlyInside(text, value, outsideBefore) {
+    if (!value) return false;
+    let from = text.indexOf(value);
+    if (from < 0) return false;
+    while (from >= 0) {
+      const end = from + value.length;
+      if (outsideBefore[end] - outsideBefore[from] > 0) return false;
+      from = text.indexOf(value, from + 1);
+    }
+    return true;
+  }
+
   globalThis.ClotrInternal = {
     ...globalThis.ClotrInternal,
     LOOKUP_TOKEN_LABEL,
@@ -357,6 +527,7 @@
     nameRole,
     roleNameValueReads,
     SECRET_WORD_AT_END,
+    SECRET_WORD_ANYWHERE,
     camelSecretName,
     SECRET_WORD_WHOLE,
     STORAGE_KEY_WORDS,
@@ -372,5 +543,7 @@
     valueAnswer,
     QUIET_ROLES,
     takenByItsOwnRule,
+    passwordRefName,
+    settleRefNames,
   };
 })();

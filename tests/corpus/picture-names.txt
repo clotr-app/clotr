@@ -3,7 +3,7 @@
 # so a warning would be a false alarm. Made-up names in the shapes cameras, phones, scanners and people use, in
 # English and Spanish: camera and screenshot names, everyday pictures, and names about IDs that aren't one (a
 # template, a logo, a license plate, a software license). Held to the floor (no worse than 1 in 50 either way)
-# by tests/pictures.test.js, and to the ratchet by the scorecard. Leave out names that could honestly go either way.
+# by tests/pictures.test.js, and to the ratchet by the scorecard. Leave out names that could really go either way.
 
 # IDs and documents
 + passport.jpg

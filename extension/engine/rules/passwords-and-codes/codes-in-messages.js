@@ -7,7 +7,6 @@
 
   // ---------- Logins and codes told in a message ----------
 
-  // ── Logins and codes told in a message ──
   // "login: jdoe@gmail.com / Fluffy!23": a login shared as a pair.
   // The login word, the name, then "/" or "|" and the password. A "/" in the password means a path instead.
   const LOGIN_WORD = String.raw`\b(?:login|log-?in|sign[- ]?in|credentials|creds)\b`;
@@ -118,11 +117,20 @@
   const DOOR_WORDS = String.raw`gate|door|alarm|garage|lock\s*box|locker|safe|building|house|keypad`;
   const NOT_AT_A_DOOR = String.raw`(?![^\n.!?]{0,40}?(?<![\p{L}])(?:${DOOR_WORDS})(?![\p{L}]))`;
   // A closing quote right after a code that opened with the same kind of quote, as in "'482913' is my code".
+  // Inline code counts as a quote too: "`482913` is my code", "<code>482913</code> is my code".
   // The opening quote gets the same checks as a code with no quotes, so "port '8080' is my code" stays quiet.
   // The lookbehind runs only once a closing quote is found.
   const QUOTED = (open, close) =>
     String.raw`${close}(?<=(?<!\d[-./\s])${NOT_A_NUMBER_OF}${open}(?:\d{4,8}|\d{3}[\s-]\d{3})${close})`;
-  const CLOSING_QUOTE = String.raw`(?:${QUOTED("'", "'")}|${QUOTED('"', '"')}|${QUOTED("‘", "’")}|${QUOTED("“", "”")})`;
+  const QUOTE_PAIRS = [
+    ["'", "'"],
+    ['"', '"'],
+    ["‘", "’"],
+    ["“", "”"],
+    ["`", "`"],
+    ["<code>", "</code>"],
+  ];
+  const CLOSING_QUOTE = String.raw`(?:${QUOTE_PAIRS.map(([open, close]) => QUOTED(open, close)).join("|")})`;
   // The name that follows a code told before it: "is my verification code", "- that's the code they sent me".
   const THATS = String.raw`\s*(?:[,:–—-]\s*)?(?:is|was|that['’]?s|that\s+is|that\s+was|it['’]?s)\s+`;
   const CODE_NAME_AFTER = [
@@ -183,16 +191,34 @@
   // is 1250" or "551234 is my zip" stays quiet. A number named as something else, like "order 551234", "room 4829"
   // or one after a currency sign, stays quiet.
   const OTHER_CODE_BODY = String.raw`(?<![\p{L}\d]|\d[-./\s])${SIGN_IN_DIGITS}`;
+  // Inline code, a closing tag or a new HTML element ends a code too: "`551234`", "551234</note>".
+  const BACKTICK = "`";
+  const CLOSE_MARK = String.raw`(?:["'”’${BACKTICK}]|<\/code>)?`;
+  const TAG = String.raw`<\/?\p{L}[^<>\n]{0,40}>`;
   const CODE_END_WORDS = "and|or|but|so|then|when|now|instead|too|also|by|via";
-  const OTHER_CODE_END = String.raw`(?=["'”’]?\s*(?:$|[\n.,;:!?)]|(?:${CODE_END_WORDS})(?![\p{L}])))`;
+  const ENDS_LIKE_A_CODE = String.raw`(?:$|[\n.,;:!?)]|<\/?\p{L}|(?:${CODE_END_WORDS})(?![\p{L}]))`;
+  const OTHER_CODE_END = String.raw`(?=${CLOSE_MARK}\s*${ENDS_LIKE_A_CODE})`;
   const CODE_LEAD_IN = [
     String.raw`code|(?:code|one|that|this)\s+(?:is|was)|now,?\s+it(?:['’]?s|\s+is)`,
     "or|and|then|maybe|now|send|sent|enter|type|try|use",
   ].join("|");
-  const OTHER_CODE = new RegExp(
-    String.raw`(?<=(?<![\p{L}])(?:${CODE_LEAD_IN})\s*[:=,]?\s*["'“‘]?)` + OTHER_CODE_BODY + OTHER_CODE_END,
-    "giu",
-  );
+  // Tags may sit between the lead-in and the code, as in "code:</p><p>551234".
+  const OPEN_MARK = String.raw`(?:${TAG}\s*){0,4}(?:["'“‘${BACKTICK}]|<code>)?`;
+  const AFTER_A_LEAD_IN = String.raw`(?<=(?<![\p{L}])(?:${CODE_LEAD_IN})\s*[:=,]?\s*${OPEN_MARK})`;
+  const OTHER_CODE = new RegExp(AFTER_A_LEAD_IN + OTHER_CODE_BODY + OTHER_CODE_END, "giu");
+  // A number in its own HTML cell or tag, as in "<td>Zip code</td><td>551234</td>", takes its label
+  // from the text between it and the login code. It counts only when that label names a login code,
+  // or when only tags and marks sit there, as in "<p>482913 is my verification code:</p><p>551234</p>".
+  // Tags are read as spaces.
+  const IN_ITS_OWN_TAG = new RegExp(String.raw`(?:${TAG}|<code>)\s*["'“‘${BACKTICK}]?$`, "iu");
+  const ALL_TAGS = new RegExp(TAG, "gu");
+  const LOGIN_LABEL = new RegExp(String.raw`(?<![\p{L}])(?:${LOGIN_NAMES})(?![\p{L}])`, "iu");
+  function loginLabel(label) {
+    const words = label.replace(ALL_TAGS, " ");
+    if (!/\p{L}/u.test(words)) return true;
+    return LOGIN_LABEL.test(words);
+  }
+
   // Words that name a number as something else, read in the three words before it.
   const NAMED_NUMBER = new RegExp(
     String.raw`(?<![\p{L}])(?:${[
@@ -220,6 +246,31 @@
   // The same shape: as many digits, grouped the same way.
   const codeShape = (code) => code.replace(/\d/g, "0").replace(/\s/g, " ");
 
+  // A run of spaces or tabs at the 80-character edge doesn't hide the words after it,
+  // as in "551234", 70 spaces, then "are the order numbers".
+  // The run is read as one space, so a long run costs no more.
+  const SPACE_RUN = /[^\S\n]*/y;
+  function wordsPastEdge(text, right) {
+    if (right >= text.length || !/[^\S\n]/.test(text[right - 1])) return "";
+    SPACE_RUN.lastIndex = right;
+    SPACE_RUN.exec(text);
+    const from = SPACE_RUN.lastIndex;
+    const more = text.slice(from, from + 80);
+    const stop = more.search(/[\n.!?]/);
+    return " " + (stop < 0 ? more : more.slice(0, stop));
+  }
+
+  // A number right after a tag, or closed by one, sits in its own cell, as in "<td>pickup code 316465</td>".
+  // The words between it and the login code are its label.
+  const ENDS_AT_A_TAG = new RegExp(String.raw`^${CLOSE_MARK}\s*<\/?\p{L}`, "u");
+  function ownTagLabelFits(text, at, labelStart, other) {
+    const end = at + other.length;
+    const opensCell = IN_ITS_OWN_TAG.test(text.slice(Math.max(labelStart, at - 50), at));
+    const closesCell = ENDS_AT_A_TAG.test(text.slice(end, end + 12));
+    if (!opensCell && !closesCell) return true;
+    return loginLabel(text.slice(labelStart, at));
+  }
+
   // Other codes in the sentence around a login code found at [start, end), at most 80 characters away.
   function otherCodes(text, start, end, code) {
     const from = Math.max(0, start - 80);
@@ -229,6 +280,7 @@
     const after = text.slice(end, end + 80).search(/[\n.!?]/);
     const right = after < 0 ? Math.min(text.length, end + 80) : end + after;
     const sentence = text.slice(left, right);
+    const pastEdge = after < 0 ? wordsPastEdge(text, right) : "";
     const codes = [];
     for (const match of sentence.matchAll(OTHER_CODE)) {
       const other = match[1];
@@ -236,10 +288,13 @@
       if (other === code || codeShape(other) !== codeShape(code)) continue;
       if (NAMED_NUMBER.test(text.slice(Math.max(left, at - 40), at))) continue;
       const rest = text.slice(at + other.length, right);
-      if (NAMED_AFTER_LIST.test(rest)) continue;
+      // Words past a long space run can name a plain number, but they don't change how "and" joins codes.
+      const restPastEdge = pastEdge ? rest.trimEnd() + pastEdge : rest;
+      if (NAMED_AFTER_LIST.test(restPastEdge)) continue;
       // Before the login code, the words after it run up to the code's own name, as in "send 318274, my".
       const words = at < start ? text.slice(at + other.length, start) : rest;
       if (JOINED.test(text.slice(Math.max(left, at - 12), at)) && !ONLY_NUMBERS_AFTER.test(words)) continue;
+      if (!ownTagLabelFits(text, at, at < start ? left : end, other)) continue;
       codes.push(other);
     }
     return codes;
@@ -293,7 +348,7 @@
       String.raw`(?![\p{L}])${ES_VALUE}` +
       // The code before its name: "482913 es mi código", "482913 es el código que me mandaron", "me mandaron 482913
       // como código de verificación"
-      String.raw`|(?<!\d[-./\s])${SIGN_IN_VALUE}\s*(?:,\s*)?(?:es|era)\s+` +
+      String.raw`|(?<!\d[-./\s])${SIGN_IN_VALUE}(?:${CLOSING_QUOTE})?\s*(?:,\s*)?(?:es|era)\s+` +
       // "mi código", but not "mi código postal"
       String.raw`(?:mi\s+c[oó]digo(?:\s+${ES_SIGN_IN})?(?![\p{L}])(?!\s+(?:postal|de|del|para|fuente|en)(?![\p{L}]))` +
       String.raw`|el\s+c[oó]digo\s+(?:${ES_SIGN_IN}|que\s+(?:me|nos)\s+${ES_SENT})(?![\p{L}]))` +

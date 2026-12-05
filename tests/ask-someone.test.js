@@ -1,6 +1,6 @@
 // Tests extension/ask-someone.js, the note "Ask someone first" builds. The note-building functions never take
-// the message, the copied command, or a detected value as an argument -- only a list of sign ids and a language
-// -- so the strongest guarantee is structural: the same signs always build the same words, whatever message they
+// the message, the copied command, or a detected value as an argument. They take only a list of sign ids and a
+// language, so the same signs always build the same words, whatever message they
 // came from. The corpus checks below confirm that in practice, against the real scam-sign and command corpora.
 "use strict";
 
@@ -79,7 +79,7 @@ test("the scam corpora: every message's note names only its own signs, and leaks
         const note = askSomeoneNoteForScamSigns(signIds, lang);
         assert.equal(note === "", signIds.length === 0, `${file} ${entry.label}: ${note}`);
         // The note built from just this message's own signs is identical to the note built from the same
-        // signs in isolation -- nothing from the message itself reached it.
+        // signs alone, so nothing from the message itself reached it.
         assert.equal(note, askSomeoneNoteForScamSigns([...signIds], lang));
         for (const value of valuesIn(entry.text)) {
           if (value.length < 4) continue;

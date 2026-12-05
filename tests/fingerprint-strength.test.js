@@ -1,6 +1,6 @@
-// Covers the fix for F6: a stolen profile has the salt and every stored fingerprint, and a single fast SHA-256
-// let it hash every candidate for a short value (a PIN, an SSN) and find a match. See docs/security/fingerprints.md
-// for the design (why only some fingerprints got slower) and the comparison this test makes against the old hash.
+// Some fingerprints are slow because a stolen profile has the salt and every stored fingerprint, and a single fast
+// SHA-256 let it hash every candidate for a short value (a PIN, an SSN) and find a match. This test compares the slow
+// fingerprints with a single fast hash.
 // Run from the repo root:  node --test tests/
 "use strict";
 

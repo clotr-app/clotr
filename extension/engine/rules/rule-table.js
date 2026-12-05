@@ -61,9 +61,18 @@
     ASK_REASONS,
     askLabels,
     findSecrets,
+    findLinkTokens,
     findServiceTokens,
     findTwilioCredentials,
   } = globalThis.ClotrInternal;
+
+  // A password, or the token in a reset or sign-in link, which opens the account the same way.
+  // A token inside a value already found, like a whole link after the word password, is covered with it.
+  function findPasswords(text, why) {
+    const found = findSecrets(text, why);
+    const tokens = findLinkTokens(text).filter((token) => !found.some((value) => value.includes(token)));
+    return tokens.length ? found.concat(tokens) : found;
+  }
 
   // ---------- One rule per kind ----------
   const PATTERNS = [
@@ -426,7 +435,7 @@
       find: findBackupCodes,
       labelAnywhere: RECOVERY_WORD,
     },
-    { id: "password", group: "credentials", name: "Password or Secret", severity: "high", find: findSecrets },
+    { id: "password", group: "credentials", name: "Password or Secret", severity: "high", find: findPasswords },
 
     // ── Personal data ──
     // Phone, SSN and email use find() instead of a single regex, so they also catch

@@ -25,11 +25,16 @@
     return RESPONSES.includes(response) ? response : defaultResponse(patternId);
   }
 
-  // A team's policy sets a floor, not a ceiling: between two responses, the stricter one wins, so a required
+  // A team's policy sets the lowest response allowed. Between two responses the stricter one wins, so a required
   // "warn" can never downgrade someone's own "block". An unrecognized response counts as "warn", the safe
   // middle ground, rather than being rejected.
   function stricter(a, b) {
-    const rank = (response) => (response === "block" ? 0 : response === "log" ? 2 : 1);
+    // Block ranks strictest, then warn, then log.
+    function rank(response) {
+      if (response === "block") return 0;
+      if (response === "log") return 2;
+      return 1;
+    }
     const known = (response) => (RESPONSES.includes(response) ? response : "warn");
     return rank(a) <= rank(b) ? known(a) : known(b);
   }

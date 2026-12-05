@@ -78,7 +78,7 @@
   }
 
   // ── Passwords in messages and markup ──
-  // "login is alex99, and it's …" or "username alex99 the password is …".
+  // "login is sam99, and it's …" or "username sam99 the password is …".
   const LOGIN_NAMED = String.raw`\b(?:log-?in|user(?:\s*name)?)\s+(?:is\s+)?["']?[^\s"']{2,64}["']?`;
   const THEN_PASSWORD = String.raw`(?:\s*,\s*|\s+)(?:and\s+)?(?:it['’]s|it\s+is|the\s+password\s+is|password\s+is)`;
   const LOGIN_THEN_SECRET = new RegExp(String.raw`${LOGIN_NAMED}${THEN_PASSWORD}\s+["'“‘]?([^\s"'”’,;!?]+)`, "gi");
@@ -116,7 +116,7 @@
         .split("|")
         .map((cell) => cell.trim());
     // Made only of spaces, "|", ":" and "-", with three dashes in a row. Written as one pattern, the dashes could be
-    // split three ways, and a long line of them that ended in anything else took time growing with its length cubed.
+    // split three ways, and a long line of them ending in anything else would take time growing with its length cubed.
     const ruleLine = (line) => /^[\s|:-]*$/.test(line) && line.includes("---");
 
     const lines = text.split("\n");

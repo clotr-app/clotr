@@ -1,5 +1,5 @@
-// Research regression case: valid provider-shaped values disappear when wrapped inside an indented YAML block.
-// Run with `node --test tests/research/engine-provider-context.fail.js`; intentionally failing until the fix cycle.
+// A known miss: valid provider-shaped values disappear when wrapped inside an indented YAML block.
+// Run with `node --test tests/research/engine-provider-context.fail.js`. It fails until the miss is fixed.
 "use strict";
 
 const test = require("node:test");
@@ -8,7 +8,7 @@ const { cases, find } = require("../../tools/engine-provider-context.js");
 
 const samples = cases();
 
-test("RESEARCH CHECK: long synthetic provider values are found before YAML indentation", () => {
+test("long synthetic provider values are found before YAML indentation", () => {
   for (const sample of samples) {
     assert.ok(find(sample.raw).includes(sample.expected), `${sample.id}: raw provider value was missed`);
     assert.ok(find(sample.wrapped).includes(sample.expected), `${sample.id}: terminal-wrapped value was missed`);
@@ -16,7 +16,7 @@ test("RESEARCH CHECK: long synthetic provider values are found before YAML inden
   }
 });
 
-test("RESEARCH FAILING: wrapped provider values keep their own kind in an indented YAML block", () => {
+test("wrapped provider values keep their own kind in an indented YAML block", () => {
   const misses = samples.flatMap((sample) => {
     const lf = find(sample.yamlLf);
     const crlf = find(sample.yamlCrlf);

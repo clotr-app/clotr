@@ -291,7 +291,9 @@
 
     for (const part of token.matchAll(PART)) {
       const joiner = token[part.index - 1];
-      let joint = joiner === "-" ? "name" : joiner === "'" || joiner === "’" ? "quote" : "free";
+      let joint = "free";
+      if (joiner === "-") joint = "name";
+      else if (joiner === "'" || joiner === "’") joint = "quote";
       let from = 0;
 
       for (const edge of part[0].matchAll(PIECE_EDGE)) {

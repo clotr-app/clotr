@@ -66,7 +66,7 @@ function ships(file, patterns) {
 }
 
 // The pattern shapes .vscodeignore uses: "**", "name", "folder/" and "folder/**". Any other shape fails loudly,
-// so a new one gets matched on purpose rather than by accident.
+// so a new shape needs its own matcher before it's used.
 function namedBy(file, pattern) {
   if (pattern === "**") return true;
   if (pattern.endsWith("/**")) return file.startsWith(pattern.slice(0, -2));

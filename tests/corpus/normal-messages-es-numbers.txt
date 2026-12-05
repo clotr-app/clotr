@@ -1,7 +1,7 @@
 # Everyday messages in Spanish that people send to AI tools, heavy on numbers: dates and hours, prices with dots and
 # decimal commas, populations, recipes, football scores, trains, orders and invoices. None contains personal data
 # or a secret, so every detection here is a false alarm. Messages are separated by lines of "---".
-# The ratchet in tests/engine-prose-numbers.test.js fails on any warning here.
+# The ratchet in tests/engine/numbers.test.js fails on any warning here.
 ---
 La reunión es el 14/11/2025 a las 15:30 en la sala 305. Escríbeme un mensaje corto para el equipo.
 ---

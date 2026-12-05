@@ -20,11 +20,18 @@
   // to the labels inside it: "secret:" in app.secret.arn=arn:aws:…:secret:….
   const ROLE_VALUE_AHEAD = String.raw`(?=["']?\]?\s*[:=][^\S\n]*["']?[^\s"',;:/]+(?:[\s"',;]|$))`;
   // After the secret's name, a dotted role word still names it: db.password.ref=…. SecretString, the Secrets
-  // Manager field, counts only before a quoted value or after ? or & in a query, so a CloudFormation function on
-  // the next line or a variable in an SDK call (SecretString=creds_json) isn't a value.
+  // Manager field, is a label before a value, quoted, escaped or set. The secret reader keeps a
+  // CloudFormation function on the next line or an SDK variable (SecretString=creds_json) quiet.
+  // Secrets Manager's XML sets the secret as an element, <SecretString>…</SecretString>,
+  // and Java's SDK as a builder call, .secretString("…").
+  const ELEMENT_SET = String.raw`(?<=<secretstring)>`;
+  const CALL_SET = String.raw`(?<=\.secretstring)\([^\S\n]*`;
+  // "SecretString:<pw>" with no space counts too,
+  // but not inside a reference like {{resolve:…:SecretString:password}}.
+  const TIGHT_COLON = String.raw`(?<=(?<![:\w])secretstring):[^\s:{}]`;
   const STRING_IN_QUERY = String.raw`(?<=[?&]secret)string(?==\S)`;
-  const STRING_BEFORE_QUOTE = String.raw`string(?=["\x27]?[^\S\n]*[:=][^\S\n]*["\x27])`;
-  const STRING_BEFORE_SET = String.raw`string(?=[^\S\n]*(?:=|:\s))`;
+  const STRING_BEFORE_QUOTE = String.raw`string(?=\\?["\x27]?[^\S\n]*[:=][^\S\n]*\\?["\x27])`;
+  const STRING_BEFORE_SET = String.raw`string(?=[^\S\n]*(?:=|:\s)|${ELEMENT_SET}|${TIGHT_COLON}|${CALL_SET}["\x27])`;
   const SECRET_WORDS = [
     String.raw`password|passwd|pwd|pass|pw|passcode|passphrase|pin`,
     String.raw`secret(?:${STRING_IN_QUERY}|${STRING_BEFORE_QUOTE}|${STRING_BEFORE_SET})?`,
@@ -35,12 +42,20 @@
   // Up to four words joined to the label's front: DB_ADMIN_PASSWORD, my-app-api-key.
   const NAME_START = String.raw`\b(?:[A-Za-z0-9]{1,30}[_-]){0,4}`;
   const DOTTED_ROLE = String.raw`(?:\.(?:${nameRoleAlternatives()})${ROLE_VALUE_AHEAD})?`;
-  const LABEL_CLOSE = String.raw`["']?\]?\s*`;
+  const LABEL_CLOSE = String.raw`\\?["']?\]?\s*`;
   // How the value is set: a typed "?: string =", a quoted reply's "> " on the next line, ":" or "=".
   const TYPED_SET = String.raw`\??:\s*(?:string|str)\s*=[^\S\n]*`;
   const QUOTED_REPLY_SET = String.raw`:[^\S\n]*\r?\n(?:>[^\S\n]?){1,3}(?=["']?[^\s"',;]+["']?[^\S\n]*(?:\r?\n|$))`;
-  const SECRET_SET = String.raw`(?:${TYPED_SET}|${QUOTED_REPLY_SET}|:\s*|=[^\S\n]*)`;
-  const VALUE = String.raw`["']?([^\s"',;]+)`;
+  const SECRET_SET = String.raw`(?:${TYPED_SET}|${QUOTED_REPLY_SET}|:\s*|=[^\S\n]*|${ELEMENT_SET}|${CALL_SET})`;
+  // Go's SDK wraps a string as aws.String("…") or aws.String(`…`).
+  // Only a written string counts, not a variable.
+  const GO_STRING = String.raw`(?:aws\.String\([^\S\n]*(?=["\x60])\x60?)?`;
+  // A backslash ends the value only where it escapes the closing quote, as in escaped JSON
+  // ({\"password\":\"…\"}). Anywhere else it is part of the password, first or last.
+  const ESCAPED_OPEN = String.raw`(?:\\(?=["']))?["']?`;
+  const LAST_BACKSLASH = String.raw`(?<!\\["'][^\s"',;]*)\\(?=["'])`;
+  const VALUE_CHAR = String.raw`[^\s"',;\\]|\\(?!["'])|${LAST_BACKSLASH}`;
+  const VALUE = String.raw`${GO_STRING}${ESCAPED_OPEN}((?:${VALUE_CHAR})+)`;
   const LABELLED_SECRET = new RegExp(
     String.raw`${NAME_START}(?:${SECRET_WORDS})(?:_[A-Za-z0-9]+)*${DOTTED_ROLE}${LABEL_CLOSE}${SECRET_SET}${VALUE}`,
     "gi",
@@ -280,6 +295,7 @@
     LABELLED_API_KEY,
     NOT_A_SECRET_VALUE,
     UNIT_NUMBER,
+    decodeBase64,
     PLACEHOLDER_CONSTANT,
     AUTH_SCHEME,
     schemeAt,

@@ -1,4 +1,4 @@
-// Shapes an outside tester slipped past Cover it, each written the way they pasted it (every value is made up).
+// Shapes Cover it has to hide whole, each written the way someone would paste it (every value is made up).
 // Run from the repo root:  node --test tests/cover-leaks.test.js
 "use strict";
 
@@ -283,7 +283,7 @@ test("an AWS secret access key beside its key ID is covered with it", () => {
   assert.ok(cover(far).endsWith(AWS_SECRET));
 });
 
-// A second outside run: other languages, other wrappers and other providers. Every value is made up.
+// Other languages, other wrappers and other providers. Every value is made up.
 const PW2 = "Vq7#mLp2!xRz";
 const PW3 = "Kx9!mQ2vLr";
 const HEX32 = "7a29931d9870697868b962e3631e7a18";

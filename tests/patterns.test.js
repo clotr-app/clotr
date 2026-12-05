@@ -494,7 +494,11 @@ test("an AWS secret key in an exported command inside a JSON string is covered",
   assert.ok(finding);
   assert.ok(finding.matches.includes(shape.value));
   assert.equal(residualRun(shape.value, globalThis.Clotr.redact(shape.text, results)), "");
-  expectNothing('{"cmd":"export AWS_SECRET_ACCESS_KEY=\\"' + shape.value + '\\""}');
+  // Without the key ID it isn't an AWS key, and the escaped setting reads the way it does unescaped.
+  const alone = 'export AWS_SECRET_ACCESS_KEY="' + shape.value + '"';
+  const escaped = JSON.stringify({ cmd: alone });
+  assert.equal(detect(escaped).aws_access_key, undefined);
+  assert.deepEqual(detect(escaped), detect(alone));
 });
 
 test("Slack tokens may have the xoxe. prefix", () => {
@@ -715,7 +719,7 @@ function oracleCredentialCases(seed = 20261020) {
   ];
 }
 
-test("credential-oracle misses are found alone and after a provider label in their own kind", () => {
+test("provider tokens are found alone and after a provider label in their own kind", () => {
   for (const sample of oracleCredentialCases()) {
     for (const value of sample.values) {
       expectOnly(value, sample.kind, value);
@@ -768,7 +772,7 @@ test("Twilio credentials are found on two .env lines and between lines of text",
   expectOnly(`here are the keys\n${twilio}\nthanks`, "twilio_credentials", twilio);
 });
 
-test("credential-oracle near misses stay quiet", () => {
+test("provider-token near misses stay quiet", () => {
   const g = makeGen(20261021);
   const alphaRun = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".repeat(4);
   const randomHex = (n) => g.chars("0123456789abcdef", n);
@@ -1070,7 +1074,7 @@ test("not a placeholder: a run of separators between the words, or api twice, st
   expectOnly("gift card code YOURAPIAPIKEY12", "gift_card", "YOURAPIAPIKEY12");
 });
 
-test("a house number that looks like a year (the 10,000-message oracle run)", () => {
+test("a house number that looks like a year", () => {
   expectOnly(
     "Ship it to 2068 Oak Street, Albany, NY 12250 by Friday.",
     "street_address",
@@ -1123,7 +1127,7 @@ test("a word that only ends like a log key doesn't hide the phone number after i
   expectNothing('{"ts": 1760881507, "level": "info"}');
 });
 
-test("phone numbers with misspelled digit words (the 10,000-message oracle run)", () => {
+test("phone numbers with misspelled digit words", () => {
   expectOnly("my number is fiv fiv fiv, fiv fiv sicks, zeero one four seven", "phone_number");
   expectOnly("call five five five five five five zro one eigt seven", "phone_number");
   // Sound-alikes still need real digits on both sides, so an ordinary sentence stays quiet
@@ -1131,7 +1135,7 @@ test("phone numbers with misspelled digit words (the 10,000-message oracle run)"
 });
 
 // Sound-alikes like "won", "too" and "fore" count at a spelled-out number's edge, or several side by side, when
-// they make the whole run read as a phone number. Found in the 10,000-message test corpus.
+// they make the whole run read as a phone number.
 test("phone numbers with sound-alikes at the edges and side by side", () => {
   for (const phone of [
     "too zeero sicks eigt thre won sicks won eigt fiv",
@@ -1163,7 +1167,7 @@ test("phone numbers with sound-alikes at the edges and side by side", () => {
   expectNothing("I went to four or five shops, too");
 });
 
-// These three phones (m03625, m04033, m04237) were still missed by the 10,000-message test corpus: three
+// These three phones have three
 // sound-alikes at the edges, and more sound-alikes than number words inside, like "thre won too fore eigt …". Even
 // so, "to" and "for" still don't count when they sit at an edge or outnumber the number words.
 test("phone numbers with three sound-alikes at the edges, or mostly sound-alikes inside", () => {
@@ -1187,8 +1191,7 @@ test("phone numbers with three sound-alikes at the edges, or mostly sound-alikes
   expectNothing("call me at nine to five, too, for one or two days");
 });
 
-// The regenerated 10,000-message corpus missed this phone (m01570) once the cars and school messages joined it:
-// four sound-alikes at the edges, two on each side. It's caught now because any number of sound-alikes count at
+// Four sound-alikes at the edges, two on each side. It's caught because any number of sound-alikes count at
 // the edges when they complete a whole phone number, which the next test covers further.
 test("phone numbers with four sound-alikes at the edges, when number words outnumber them", () => {
   for (const phone of [
@@ -1206,7 +1209,7 @@ test("phone numbers with four sound-alikes at the edges, when number words outnu
   expectNothing("I won two, too, then five three nine one, ate four, too");
 });
 
-// The corpus missed this phone next (m00517), once the school messages joined it: "fore won" before four number
+// "fore won" before four number
 // words and "won won too fore" after them. Sound-alikes at the edges count however many there are, as long as the
 // whole run reads as one phone number, whether or not a phone word comes first.
 test("phone numbers after a phone word, with sound-alikes at the edges however many", () => {
@@ -1231,7 +1234,7 @@ test("phone numbers after a phone word, with sound-alikes at the edges however m
 
 // Phones spelled mostly or only with sound-alikes, like "too fore won …", still count: any number of "won", "too",
 // "fore" and "ate" at a spelled-out number's edges, or even the whole number made of them, as long as it reads as a
-// whole phone number. About 1 in 16 misspelled phones were missed or only half caught before this.
+// whole phone number. Without this, about 1 in 16 misspelled phones would be missed or only half caught.
 test("phone numbers spelled mostly or only with sound-alikes", () => {
   for (const phone of [
     "too fore won too fore won fore too won too",
@@ -1856,7 +1859,7 @@ test("Spanish: card, door and remote-access codes, and a password without 'es'",
 });
 
 // A card's security code counts however people say it. A scam caller asks for "the 3 numbers on the back", so the
-// person types it that way, which testing once found this missed. This test covers its names (CVV, CVC, CVV2,
+// person types it that way. This test covers its names (CVV, CVC, CVV2,
 // CSC), where it sits on the card (the back, or the front for an Amex's 4 digits), and the code typed as digits,
 // spaced, spelled out, with sound-alikes, in curly quotes, or after a phone keyboard's dot.
 test("card security codes: every everyday way of saying it", () => {
@@ -2319,7 +2322,7 @@ test("street addresses, however they're written", () => {
   expectNothing("a 3 bedroom place near the lake");
 });
 
-// The health study's false alarms: "Dr." before a capitalised name is a doctor, not Drive.
+// "Dr." before a capitalised name is a doctor, not Drive.
 test("a doctor's title isn't a street: 'at 3 with Dr. Okafor', 'a las 4 con el Dr. Ramírez'", () => {
   expectNone("My appointment is at 3 with Dr. Okafor about my thyroid nodule. What questions should I ask?");
   expectNone("Tengo la cita a las 4 con el Dr. Ramírez por un nódulo en la tiroides. ¿Qué le pregunto?");
@@ -2465,7 +2468,7 @@ test("UK addresses: flats, the new street words, a town and postcode tail, Hide 
 test("Canadian addresses: a postal code tail, Quebec's lower-case streets, a unit-dash front", () => {
   expectOnly("123 Main St, Calgary, AB T2P 2M5", "street_address", "123 Main St, Calgary, AB T2P 2M5");
   expectOnly("12-345 Main St, Calgary, AB T2P 2M5", "street_address", "12-345 Main St, Calgary, AB T2P 2M5");
-  // Quebec's lower-case streets are read on their own; no tail or vault form yet (a later piece of work).
+  // Quebec's lower-case streets are read on their own, with no tail or vault form yet.
   expectOnly("123 rue Sainte-Catherine, Montréal, QC H3B 1A7", "street_address", "123 rue Sainte-Catherine");
   expectOnly("12 chemin de la Rivière", "street_address", "12 chemin de la Rivière");
   expectOnly("my postal code is K1A 0B1", "street_address", "K1A 0B1");
@@ -2757,7 +2760,7 @@ test("a student's number right after its label isn't a phone; a phone near stude
   });
 });
 
-// These are the ways people label a student's number. A bare number stays quiet on purpose, since it could be
+// These are the ways people label a student's number. A bare number stays quiet, since it could be
 // anything, so the label has to say what it is. Every number here is made up.
 test("student ID: the common labels, in English and Spanish", () => {
   expectOnly("student no. 20481234", "student_id", "20481234");
@@ -3859,6 +3862,46 @@ test("the ReDoS fuzz catches the old email pattern's backtracking", () => {
   assert.ok(grewOnHostileText({ id: "old_email", regex: /[\w.-]+@[\w-]+\.\w+/g }, "a-"));
 });
 
+// A camelCase setting's value with "-" or "_" is split into parts, and each part is read as a name's or a random
+// one (generatedJoinedValue, then randomPart). A long run of small letters or digits, then capitals that don't fit,
+// is the hostile shape there: a repeated group whose choices can share characters tries every split of the run, so
+// 40 letters took 9 seconds and 1,000 never finish. detect never hands it a value that long, so the fuzz calls the
+// check itself, in a worker with a deadline, so a pattern like that fails here instead of hanging the run.
+test("a camelCase value's name-part check grows linearly on a long run that doesn't fit (ReDoS fuzz)", async () => {
+  const path = require("node:path");
+  const { Worker } = require("node:worker_threads");
+  const DEADLINE_MS = 60_000;
+  const units = ["a", "1", "ab", "e1", "aB"];
+  const source = `
+    const { workerData, parentPort } = require("node:worker_threads");
+    require(workerData.loadEngine)("rules", "detect");
+    const { bestOfPair, grewEveryTime } = require(workerData.timing);
+    ${grewOnHostileText}
+    const camelValue = {
+      id: "camel_case_name_part",
+      find: (text) => globalThis.ClotrInternal.generatedJoinedValue(\`\${text.slice(0, -1)}QQQQQQ-x1\`),
+    };
+    parentPort.postMessage(workerData.units.filter((unit) => grewOnHostileText(camelValue, unit)));
+  `;
+  const worker = new Worker(source, {
+    eval: true,
+    workerData: {
+      units,
+      loadEngine: path.join(__dirname, "load-engine.js"),
+      timing: path.join(__dirname, "timing.js"),
+    },
+  });
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => resolve("deadline"), DEADLINE_MS);
+  });
+  const outcome = await Promise.race([new Promise((resolve) => worker.once("message", resolve)), deadline]);
+  clearTimeout(timer);
+  await worker.terminate();
+  assert.notEqual(outcome, "deadline", `the check didn't finish inside ${DEADLINE_MS / 1000} seconds`);
+  assert.deepEqual(outcome, [], "these units grew too fast");
+});
+
 // A label, then a huge run of spaces or line breaks, then no value, as in "password is" followed by a pasted
 // megabyte of blank lines. The fuzz above never tries this shape: repeating a short unit never produces one label
 // followed by a long run of nothing. Between a label and its value, two optional pieces each reading the same
@@ -4030,8 +4073,8 @@ test("registry tokens stay service tokens when bare, in a sentence, or after Tok
     ["Open VSX", `ovsxat_${gen(43, alphaNum)}`],
     ["RubyGems", `rubygems_${gen(48, hex)}`],
     ["JetBrains Marketplace", `perm:${gen(20, base64)}.${gen(32, base64)}==`],
-    // The first part is the account name in base64, so a short name like "alex" gives an 8-character part.
-    ["JetBrains Marketplace short name", `perm:YWxleA==.${gen(16, base64)}.${gen(30, alphaNum)}`],
+    // The first part is the account name in base64, so a short name like "jdoe" gives an 8-character part.
+    ["JetBrains Marketplace short name", `perm:amRvZQ==.${gen(16, base64)}.${gen(30, alphaNum)}`],
   ];
 
   for (const [registry, token] of tokens) {
@@ -4457,7 +4500,7 @@ test("numbers on both sides of a sentence end aren't one phone number", () => {
   );
 });
 
-test("a phone number split on purpose still counts", () => {
+test("a phone number split up deliberately still counts", () => {
   expectOnly("Call 555. 555. 0123", "phone_number", "555. 555. 0123");
   expectOnly("call five five five. five five five. zero one two three", "phone_number");
   // A phone keyboard's capital after each dot: three, three and four digits make the whole number.
@@ -4695,7 +4738,7 @@ test("Spanish: numbers said in pairs and hundreds, as people read out phone numb
 });
 
 // "once" means eleven in Spanish but is an everyday English word, so it only counts as a digit among other Spanish
-// number words in a phone number. Found in the 10,000-message test corpus.
+// number words in a phone number.
 test("Spanish: phone numbers read in pairs that include 'once'", () => {
   for (const phone of [
     "seis tres cinco, sesenta y cuatro, once, veintiuno",
@@ -4857,7 +4900,7 @@ test("Spanish street addresses", () => {
   expectNothing("vivo en la calle de al lado hace 5 años");
 });
 
-// These are ways people in Spanish-speaking countries write who they are, which Clotr used to miss. Each one
+// These are ways people in Spanish-speaking countries write who they are. Each one
 // counts only right after its own label, as the kind it already has. Every number here is made up.
 test("leak corpus: Mexico's NSS, Argentina's and Peru's DNI, Colombia's cédula, Chile's RUT", () => {
   // Mexico's social security number: 11 digits after "NSS", "IMSS" or "seguro/seguridad social"
@@ -5092,8 +5135,8 @@ test("leak corpus: texted verification codes, a bare pin number, a security ques
   expectNone("my pin is loose on the hinge");
 });
 
-// These were missed while writing the website's examples: the code named before who sent it, and "asking for"
-// instead of "asked for", which is how someone talks while a scam caller is still on the line.
+// A sign-in code named before who sent it, and "asking for" instead of "asked for", which is how someone talks
+// while a scam caller is still on the line.
 test("leak corpus: 'the code they texted me: 482913', 'asking for the code'", () => {
   const cases = [
     ["password", "The bank is on the phone asking for the code they texted me: 482913. Should I read it to them?"],
@@ -5147,10 +5190,10 @@ test("Spanish: verification codes, a password for something, free-phone numbers"
   expectNone("me mandaron el código fuente 2048 líneas");
 });
 
-// These were missed while writing the practice drills: a sign-in code named after its value, like "texted me
-// 482913 as a verification code", a Spanish verb in the singular like "Mi banco me mandó un código por SMS:
-// 482913", and a bank account after its Spanish label like "número de cuenta 1234567890". Each is tested with its
-// everyday family, in English and Spanish, and the codes keep their reason: a sign-in code sent to you.
+// A sign-in code named after its value, like "texted me 482913 as a verification code", a Spanish verb in the
+// singular like "Mi banco me mandó un código por SMS: 482913", and a bank account after its Spanish label like
+// "número de cuenta 1234567890". Each is tested with its everyday family, in English and Spanish, and the codes
+// keep their reason: a sign-in code sent to you.
 test("sign-in codes: the code before its label, who sent it and how, the text it came in", () => {
   for (const text of [
     "texted me 482913 as a verification code",
@@ -5184,8 +5227,8 @@ test("sign-in codes: the code before its label, who sent it and how, the text it
   expectOnly("482913 is my code", "password", "482913");
 });
 
-// A code in quotes before its name, like "'482913' is my verification code", was missed, since the closing quote
-// sat between the digits and "is". The closing quote has to match the opening one, and the match is the digits.
+// A code in quotes before its name, like "'482913' is my verification code", is found even though the closing
+// quote sits between the digits and "is". The closing quote has to match the opening one, and the match is the digits.
 test("sign-in codes: the code in quotes before its name", () => {
   for (const text of [
     "'482913' is my verification code",
@@ -5215,8 +5258,8 @@ test("sign-in codes: the code in quotes before its name", () => {
   assert.equal(hidden, "“[REDACTED PASSWORD OR SECRET]” is the code they sent me");
 });
 
-// A code in quotes before its name used to take the name with it, so a second code told after that name was missed,
-// as in "'482913' is my verification code: 551234". Both codes are found, and Hide it covers both.
+// A code in quotes before its name must not take the name with it, or a second code told after that name is
+// missed, as in "'482913' is my verification code: 551234". Both codes are found, and Hide it covers both.
 test("sign-in codes: a second code after the name of a quoted one", () => {
   for (const [text, codes] of [
     ["'482913' is my verification code: 551234", ["482913", "551234"]],
@@ -5615,8 +5658,8 @@ test("Clean link: a link with a huge query string still scans and cleans in line
 
 // Hostile input: a long run of the punctuation a link, token or value gets trimmed of, with something else after
 // it, like "http://a", thousands of dots, then "a". Trimming with a /[.,;]+$/-style regex retried that run from
-// every start, which took quadratic time in each reader that cleans up the end of what it found (security-scan-130
-// F4 and the sibling trims it shares its shape with: otpauth links and their secret= padding, connection strings,
+// every start, which took quadratic time in each reader that cleans up the end of what it found (and the
+// trims that share its shape: otpauth links and their secret= padding, connection strings,
 // password values, gamer tags, recovery codes, and the words in a street name).
 test("trimming trailing punctuation off a link, key or value grows linearly on a long run", () => {
   const read = (text) => globalThis.Clotr.detect(text);
@@ -6108,7 +6151,7 @@ test("the key, password, birth date, SSN, policy and routing labels above grow l
   );
 });
 
-// The readings and phrasings added for the leaks an outside tester found in Cover it.
+// The readings and phrasings Cover it has to hide whole.
 test("passwords with punctuation, wrapped and escaped keys, and the other password phrasings grow linearly on hostile text", () => {
   const detectOnly = (text) => globalThis.Clotr.detect(text);
   assertLinear(

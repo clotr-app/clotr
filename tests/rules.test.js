@@ -1459,20 +1459,18 @@ test("CHANGELOG.md's newest section is the manifest's version, or Unreleased for
 });
 
 // The public versioning standard has to exist, name the three kinds of release, and be linked from the public
-// README; its numbering is the one the checks above enforce. In this repo it lives in public/, and the exporter
-// writes the README's link to it; the export then copies public/ to the public repo's root, so it ends up as
-// VERSIONING.md there with README.md linking to it.
+// README; its numbering is the one the checks above enforce. It lives in docs/project/ in both repos, and the
+// exporter writes the README's link to it.
 test("the public versioning standard is there and linked", () => {
   const root = path.join(__dirname, "..");
-  const inPublic = path.join(root, "public", "VERSIONING.md");
-  const std = fs.readFileSync(fs.existsSync(inPublic) ? inPublic : path.join(root, "VERSIONING.md"), "utf8");
+  const std = fs.readFileSync(path.join(root, "docs", "project", "VERSIONING.md"), "utf8");
   for (const kind of ["**Minor**", "**Patch**", "**Major**", "vX.Y.Z"]) {
     assert.ok(std.includes(kind), `VERSIONING.md lost "${kind}"`);
   }
   const exporter = path.join(root, "tools", "export-public.js");
   assert.match(
     fs.readFileSync(fs.existsSync(exporter) ? exporter : path.join(root, "README.md"), "utf8"),
-    /\[VERSIONING\.md\]\(VERSIONING\.md\)/,
+    /\[docs\/project\/VERSIONING\.md\]\(docs\/project\/VERSIONING\.md\)/,
   );
 });
 

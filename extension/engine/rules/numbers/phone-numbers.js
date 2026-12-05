@@ -151,8 +151,7 @@
   }
 
   // "Nought" and "naught" are the British 0. When one opens a run that isn't a phone whole, like
-  // "nought seven four five …" with no phone word near it, the words after it still count as whole,
-  // as they did before those two were read as number words.
+  // "nought seven four five …" with no phone word near it, the words after it still count as whole.
   const BRITISH_ZERO = /^n[ao]ught$/i;
   function afterBritishZero(text, groups, first) {
     if (first !== 1 || groups[0].length !== 1) return false;
