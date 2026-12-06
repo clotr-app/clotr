@@ -12,9 +12,8 @@ const { bestOfPair, grewMoreThan } = require("./timing.js");
 
 const { fingerprint, fingerprintStrong, fingerprintFor, sha256, normalize } = globalThis.Clotr;
 
-// What both fingerprints computed before this fix, and what fingerprint() (scheme 1, the watch-list word scan's
-// fast path) still computes today. Rebuilt here, not imported, so this test still proves the point if the real
-// function changes underneath it.
+// The single fast hash, which fingerprint() (scheme 1, the watch-list word scan's fast path) still computes.
+// Rebuilt here, not imported, so this test still proves the point if the real function changes underneath it.
 const oldScheme = (salt, patternId, match) => sha256(salt + normalize(patternId, match)).slice(0, 16);
 
 test("fingerprintStrong: one PIN guess costs far more than the original hash", () => {

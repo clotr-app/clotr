@@ -179,7 +179,7 @@ body.dash-page {
 .empty-note {
   color: var(--ink-2);
 }
-/* Your data: "Your history is full", a warm note in the brand's wash, not an alarm. */
+/* Your data: "Your history is full", a warm note in the brand's wash. */
 .history-full {
   margin: 12px 0 20px;
   padding: 16px 18px;

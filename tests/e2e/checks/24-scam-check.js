@@ -1,5 +1,6 @@
-// E2E checks: SC. "Is this a scam?" (clotr-pages/scam-check/scam-check.html) lets someone paste a message they got and see the warning signs
-// Clotr knows, each in plain words with its source. It never says a message is fine, and it keeps nothing.
+// E2E checks: SC. "Is this a scam?" (clotr-pages/scam-check/scam-check.html) lets someone paste a message they got
+// and see the warning signs Clotr knows, each with what it means and its source. It never says a message is fine,
+// and it keeps nothing.
 "use strict";
 
 module.exports = async function (env) {
@@ -7,7 +8,8 @@ module.exports = async function (env) {
 
   const LOOKALIKE = "Your package is out for delivery today. Track it at example.com/track";
 
-  // Pastes a message into the box the way a real paste would, setting the value then firing an input event, and checks it.
+  // Pastes a message into the box the way a real paste would, setting the value then firing an input event,
+  // and checks it.
   const clickButton = async (page, selector, onStep = () => {}, useMouse = false) => {
     if (!useMouse) {
       onStep(`clicking ${selector}`);
@@ -418,8 +420,8 @@ module.exports = async function (env) {
 
   // The page looks for your own details with detect(), which has a time limit; the signs themselves have none.
   // This stands in for a check cut short, without a ten-second paste, by marking every detect() result from the
-  // moment detector.js puts it on globalThis.Clotr, before clotr-pages/scam-check/scam-check.js takes its copy. Setting `cutShort` to false
-  // on the page lets the next check run in full.
+  // moment detector.js puts it on globalThis.Clotr, before clotr-pages/scam-check/scam-check.js takes its copy.
+  // Setting `cutShort` to false on the page lets the next check run in full.
   const CUT_LINE = "too long to check all the way through";
   const openCutShort = async () => {
     const page = await ctx.browser.newPage();

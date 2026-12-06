@@ -1,8 +1,9 @@
-// Tests for the office training walkthrough's content and logic in clotr-pages/office-training/office-training-data.js, without loading the page
-// itself. Every "what Clotr finds" moment reuses the practice drills' own ids and runs the real engine, so a
-// change to either one fails here first. clotr-pages/office-training/office-training-data.js resolves every string lazily, only calling msg() when
-// it's invoked rather than when the module loads, so these tests switch languages with withLang() around each
-// call instead of reloading the module per language.
+// Tests for the office training walkthrough's content and logic in
+// clotr-pages/office-training/office-training-data.js, without loading the page itself. Every "what Clotr
+// finds" moment reuses the practice drills' own ids and runs the real engine, so a change to either one fails
+// here first. The data file resolves every string lazily, only calling msg() when it's invoked rather than
+// when the module loads, so these tests switch languages with withLang() around each call instead of
+// reloading the module per language.
 "use strict";
 
 const test = require("node:test");
@@ -96,8 +97,8 @@ test("the try-it number is the Social Security Administration's own never-issued
   assert.deepEqual(found[0].matches, [t.TRY_NUMBER]);
 });
 
-// Typing the Try It number without dashes used to find nothing. A bare 9-digit number with nothing else in the
-// message now counts as an SSN, so the walkthrough catches the very slip it's meant to teach against.
+// Typing the Try It number without dashes still finds it. A bare 9-digit number with nothing else in the
+// message counts as an SSN, so the walkthrough catches the very slip it's meant to teach against.
 test("the try-it number typed without dashes is still caught as a us_ssn", () => {
   const bare = t.TRY_NUMBER.replace(/-/g, "");
   assert.equal(bare, "219099999");
@@ -335,7 +336,7 @@ test("STEP_TITLES: eight non-empty titles, in order, and Spanish differs from En
   assert.notDeepEqual(esTitles, enTitles);
 });
 
-// ---------- Nothing in the training page can be a real person's detail, and nothing is stored, sent or fetched ----------
+// ---------- Nothing in the training page is a real person's detail, and nothing is stored, sent or fetched ----------
 
 test("the training page loads only Clotr's own scripts and never stores, sends or fetches anything", () => {
   const html = fs.readFileSync(path.join(EXT, "clotr-pages/office-training/office-training.html"), "utf8");

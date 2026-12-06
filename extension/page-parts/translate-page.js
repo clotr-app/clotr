@@ -5,13 +5,13 @@
 (() => {
   "use strict";
 
-  const get = (key) => {
+  function get(key) {
     try {
       return chrome.i18n.getMessage(key) || "";
     } catch {
       return "";
     }
-  };
+  }
 
   for (const el of document.querySelectorAll("[data-i18n]")) {
     const text = get(el.dataset.i18n);

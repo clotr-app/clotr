@@ -115,9 +115,8 @@ async function protectSite(url, kind = "ai") {
   const perm = Sites.permissionFor(scope);
   const siteScopes = { ...state.siteScopes };
   if (scope === perm) {
-    delete siteScopes[perm];
-  } // the whole host
-  else siteScopes[perm] = [...new Set([...(siteScopes[perm] || []), scope])];
+    delete siteScopes[perm]; // the whole host
+  } else siteScopes[perm] = [...new Set([...(siteScopes[perm] || []), scope])];
   const siteKinds = { ...state.siteKinds, [new URL(url).hostname]: kind };
   Object.assign(state, { siteScopes, siteKinds });
   chrome.storage.local.set({ siteScopes, siteKinds }).catch(() => {});
@@ -162,10 +161,10 @@ async function refreshSites() {
 }
 
 // Settings' "Also on your email and chat apps": one switch per app, asking the browser for exactly its sites.
-// Switching on asks first, in the same click (sites-and-policy/protected-sites.js explains why). A listed app counts as an email or chat
-// app on its own, and the browser remembers the grant, so the only thing written after a yes is clearing an
-// old note that called the app an AI chat, which would keep it out of this list. Switching off also clears
-// the note an older version wrote for it.
+// Switching on asks first, in the same click (sites-and-policy/protected-sites.js explains why). A listed app
+// counts as an email or chat app on its own, and the browser remembers the grant, so the only thing written
+// after a yes is clearing an old note that called the app an AI chat, which would keep it out of this list.
+// Switching off also clears the note an older version wrote for it.
 async function setEverydaySite(everydayApp, on) {
   const hosts = everydayApp.matches.map((pattern) => new URL(pattern.replace(/\*$/, "")).hostname);
   say("everyday-status", "");
@@ -183,7 +182,7 @@ async function setEverydaySite(everydayApp, on) {
       window.close();
     }
     const yes = await asked;
-    // A closed prompt or a No used to leave this silent; say so instead, the same way the welcome page does.
+    // A closed prompt or a No gets a line saying so, the same way the welcome page does.
     if (!yes) {
       say(
         "everyday-status",
@@ -217,7 +216,8 @@ function switchOf(everydayApp, listed) {
 }
 
 // Switching off a site Clotr runs on only through Everywhere I type has nothing of its own to hand back, so
-// it stays on. Hands back whatever the site does have, through `remove` (sites-and-policy/protected-sites.js), and says whether it did.
+// it stays on. Hands back whatever the site does have, through `remove` (sites-and-policy/protected-sites.js),
+// and says whether it did.
 async function switchedOffHere(everydayApp, remove) {
   if (!switchOf(everydayApp, state.userSites).picked) return false;
   await remove([everydayApp.name]);

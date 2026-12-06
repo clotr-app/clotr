@@ -1,7 +1,7 @@
 // The office training walkthrough's content. It's a self-paced, offline walkthrough built on the practice
 // drills' sandbox, so nothing here is a page, nothing stores or sends anything, and every "what Clotr finds"
-// moment runs the real engine on this computer. This file is just pure data and small pure functions, which
-// lets tests/office-training.test.js exercise it without a page; clotr-pages/office-training/office-training.js builds the actual DOM from it.
+// moment runs the real engine on this computer. This file is just data and small pure functions, so
+// tests/office-training.test.js can run it without a page. office-training.js builds the DOM from it.
 (() => {
   "use strict";
 
@@ -53,7 +53,7 @@
   }
 
   // ---------- Step 2: Try it ----------
-  // A made-up Social Security number, following page-parts/practice-data.js's own convention of never using a real one.
+  // A made-up Social Security number, as in page-parts/practice-data.js, which never uses a real one.
   // Tax mode only changes the instruction's wording; the number and Clotr's finding stay the same either way.
   const TRY_NUMBER = "219-09-9999";
   function tryInstruction(tax) {
@@ -76,7 +76,7 @@
 
   // ---------- Step 3: Your office's words ----------
   // With a team policy's own kinds, shows a made-up example per kind, never the real words or formats, the
-  // same rule clotr-pages/policy-applied/policy-applied.html follows. Without a policy, it explains what an office can add instead.
+  // same rule policy-applied.html follows. Without a policy, it explains what an office can add instead.
   const RESPONSE_WORDS = {
     block: () => msg("pa_countBlock", "Ask before sending"),
     warn: () => msg("pa_countWarn", "Warn"),
@@ -107,7 +107,7 @@
   }
 
   // ---------- Step 4: Spot the leak ----------
-  // Reuses five of page-parts/practice-data.js's Spot-the-leak messages, picked for tax-office flavour where it exists:
+  // Reuses five of page-parts/practice-data.js's Spot-the-leak messages, picked for a tax-office flavour:
   // a Social Security number on a tax form, a direct deposit form, a landlord letter with an address and
   // phone number, and two with nothing private. Reusing their ids keeps one engine answer for both pages.
   const LEAK_IDS = ["tax", "deposit", "landlord", "team", "dinner"];

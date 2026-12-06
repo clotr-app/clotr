@@ -517,8 +517,8 @@ test("xAI API key: the xai- prefix, with the same randomness check as Anthropic 
 });
 
 // Tokens from developer tools, which people paste into AI chats while they debug. Each provider documents a fixed
-// prefix, so each gets its own kind. The made-up tokens are split after the prefix so a secret scanner doesn't flag this file, and the encoded
-// parts are built here from made-up JSON.
+// prefix, so each gets its own kind. The made-up tokens are split after the prefix so a secret scanner doesn't
+// flag this file, and the encoded parts are built here from made-up JSON.
 const b64json = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
 const DEV = {
   sentry_token: [
@@ -1167,9 +1167,9 @@ test("phone numbers with sound-alikes at the edges and side by side", () => {
   expectNothing("I went to four or five shops, too");
 });
 
-// These three phones have three
-// sound-alikes at the edges, and more sound-alikes than number words inside, like "thre won too fore eigt …". Even
-// so, "to" and "for" still don't count when they sit at an edge or outnumber the number words.
+// These three phones have three sound-alikes at the edges, and more sound-alikes than number words inside,
+// like "thre won too fore eigt …". Even so, "to" and "for" still don't count when they sit at an edge or
+// outnumber the number words.
 test("phone numbers with three sound-alikes at the edges, or mostly sound-alikes inside", () => {
   for (const phone of [
     "too zeero sicks seve fiv thre eigt thre won fore",
@@ -1209,9 +1209,8 @@ test("phone numbers with four sound-alikes at the edges, when number words outnu
   expectNothing("I won two, too, then five three nine one, ate four, too");
 });
 
-// "fore won" before four number
-// words and "won won too fore" after them. Sound-alikes at the edges count however many there are, as long as the
-// whole run reads as one phone number, whether or not a phone word comes first.
+// "fore won" before four number words and "won won too fore" after them. Sound-alikes at the edges count however
+// many there are, as long as the whole run reads as one phone number, whether or not a phone word comes first.
 test("phone numbers after a phone word, with sound-alikes at the edges however many", () => {
   for (const [before, phone] of [
     ["number is ", "fore won fiv nien sicks eigt won won too fore"],
@@ -1665,9 +1664,9 @@ test("SSNs, including spelled out", () => {
   expectOnly("call five five five dash five five five dash one two three four", "phone_number");
 });
 
-// Typing the practice SSN without dashes in the office training's "Try it" step used to find nothing. A bare 9
-// digits now counts as an SSN when the message itself says so, alone or with identity words, but never just from
-// sitting near an order, tracking, invoice, account or ZIP number, or in a list of other figures.
+// The practice SSN typed without dashes, as in the office training's "Try it" step. A bare 9 digits counts as an
+// SSN when the message itself says so, alone or with identity words, but never just from sitting near an order,
+// tracking, invoice, account or ZIP number, or in a list of other figures.
 test("a bare SSN with no dashes", () => {
   expectOnly("219099999", "us_ssn", "219099999");
   expectOnly(" 219099999 ", "us_ssn", "219099999");
@@ -2438,7 +2437,7 @@ test("US tax and immigration numbers, VA file and Medicaid IDs", () => {
   expectNothing("order 912-40-1234 shipped"); // not an ITIN range
 });
 
-// 1.4.0: British, Canadian and Australian addresses. The tail (town, province or state, and postcode) joins the
+// British, Canadian and Australian addresses. The tail (town, province or state, and postcode) joins the
 // street in one match, so Hide it covers the whole address, the way a US city/state/ZIP already does.
 test("UK addresses: flats, the new street words, a town and postcode tail, Hide it covers all of it", () => {
   expectOnly("Flat 3, 12 Acacia Avenue, Leeds LS6 2AB", "street_address", "Flat 3, 12 Acacia Avenue, Leeds LS6 2AB");
@@ -2508,7 +2507,7 @@ test("a UK driving licence's 16-character number, unlabelled, and a Canadian pro
   expectNothing("my library card number is 1234567890AB");
 });
 
-// 1.4.0's new regular expressions: the street front and tail, the ambiguous-suffix lookahead, and the three
+// The regular expressions for these addresses: the street front and tail, the ambiguous-suffix lookahead, and the three
 // combined bank matches, all stay fast on hostile text.
 test("the UK, Canadian and Australian address and bank patterns grow linearly on hostile text", () => {
   const detectOnly = (text) => globalThis.Clotr.detect(text);
@@ -2671,8 +2670,8 @@ test("VIN on its own: tracking numbers, order codes, serials, keys, hashes, toke
 // This measures how often a random code passes every rule for a VIN on its own, using a seeded generator so the
 // numbers are the same every run. Over 2,000,000 codes each: capitals and digits pass about 1 in 19,600, the 33
 // characters a VIN may use pass about 1 in 4,100, and capitals and digits from hex (0-9, A-F) pass about 1 in 124.
-// That last one is why a code that a label calls something else still stays quiet. The bounds here are loose on
-// purpose, so a rule that gets removed by mistake shows up at once.
+// That last one is why a code that a label calls something else still stays quiet. The bounds here are loose,
+// and a rule that gets removed by mistake still shows up at once.
 test("VIN on its own: random 17-character codes almost never pass", () => {
   let a = 20261002;
   const random = () => {
@@ -4283,8 +4282,8 @@ test("invisible and look-alike characters don't hide a leak (and matches are the
   assert.deepEqual(detect("key AKIA4HPQ​7XZ2R6TWLJ3N")["aws_access_key"], ["AKIA4HPQ​7XZ2R6TWLJ3N"]);
 });
 
-// A phone keyboard curls every quote and apostrophe as you type, like "driver’s" or “…”. A curly one has to read
-// like a straight one, so a label still counts and a quote around a detail isn't mistaken for part of it.
+// A phone keyboard curls every quote and apostrophe as you type, like "driver’s" or “…”. A curly one has to
+// read like a straight one, so a label still counts and a quote around a detail isn't mistaken for part of it.
 test("a phone keyboard's curly quotes and apostrophes read like straight ones", () => {
   const cases = [
     ["drivers_license", "driver’s license L3776868 (ohio)", "L3776868"],
@@ -5472,7 +5471,7 @@ test("generalize: a birth date becomes its month and year, an address its town",
   }
 });
 
-// These Spanish birth-date forms weren't being caught before.
+// Spanish ways of giving a birth date.
 test("Spanish birth dates: nacido/nacida, nacimiento:, and year-month-day", () => {
   assert.deepEqual(detect("fecha de nacimiento: 1948-03-14").date_of_birth, ["1948-03-14"]);
   assert.deepEqual(detect("nacido el 14/03/1948 en Madrid").date_of_birth, ["14/03/1948"]);
@@ -5658,9 +5657,9 @@ test("Clean link: a link with a huge query string still scans and cleans in line
 
 // Hostile input: a long run of the punctuation a link, token or value gets trimmed of, with something else after
 // it, like "http://a", thousands of dots, then "a". Trimming with a /[.,;]+$/-style regex retried that run from
-// every start, which took quadratic time in each reader that cleans up the end of what it found (and the
-// trims that share its shape: otpauth links and their secret= padding, connection strings,
-// password values, gamer tags, recovery codes, and the words in a street name).
+// every start, which took quadratic time in each reader that cleans up the end of what it found (and the trims
+// that share its shape: otpauth links and their secret= padding, connection strings, password values, gamer
+// tags, recovery codes, and the words in a street name).
 test("trimming trailing punctuation off a link, key or value grows linearly on a long run", () => {
   const read = (text) => globalThis.Clotr.detect(text);
   let runs = 0; // each run gets its own text, so no kept answer hides the work

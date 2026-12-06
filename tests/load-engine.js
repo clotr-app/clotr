@@ -3,7 +3,7 @@
 //   require("./load-engine.js")("rules", "detect")   loads them and returns globalThis.Clotr
 //   loadEngine.files("rules")                        the groups' file names, paths starting at extension/
 //   loadEngine.source("rules")                       the groups' source text, joined, for a test that reads the code
-// Node keeps each file it has loaded, so loading a group twice runs it once, as before the list.
+// Node keeps each file it has loaded, so loading a group twice runs it once.
 "use strict";
 
 const fs = require("fs");

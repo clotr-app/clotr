@@ -1,4 +1,5 @@
-// Tests extension/on-websites/attached-pictures.js, which handles attached pictures. Node has File built in, so these run directly.
+// Tests extension/on-websites/attached-pictures.js, which handles attached pictures. Node has File built in,
+// so these run directly.
 // Clotr never reads the words in a picture: it only checks a picture's hidden location (EXIF GPS) and its
 // name. What Clotr does with that inside a real page is covered by the e2e suite instead. Every picture here
 // is built byte by byte by tools/make-picture-fixtures.js, using public landmarks, never a real photo.
@@ -9,7 +10,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 require("./load-engine.js")("rules", "detect");
-require("../extension/on-websites/attached-files.js"); // provides ownBytes, and loads before on-websites/attached-pictures.js just like in the real page
+require("../extension/on-websites/attached-files.js"); // provides ownBytes, and loads first, as in a real page
 require("../extension/on-websites/attached-pictures.js");
 const { isPicture } = globalThis.Clotr;
 const fx = require("../tools/make-picture-fixtures.js");
@@ -213,7 +214,8 @@ test("readPicture: the place, rounded to 3 decimals (about 110 m), as the kind P
 test("readPicture reads the first 256 KB at most, plus a HEIC's location item (64 KB at most) wherever it is", async () => {
   const { readPicture } = globalThis.Clotr;
   const HEAD = 256 * 1024;
-  // An iPhone-style HEIC with its location item 1 MB in is still found, with one read of the start and one small extra read.
+  // An iPhone-style HEIC with its location item 1 MB in is still found, with one read of the start and one
+  // small extra read.
   const heic = spyFile(fx.heifWithGps({ far: 1024 * 1024 }), "IMG_0001.HEIC");
   assert.deepEqual(
     (await readPicture(heic.file)).map((r) => r.id),
@@ -251,7 +253,8 @@ test("readPicture: hostile and unreadable pictures give nothing and grow linearl
     Math.max(1, Math.round(hostile.length / smallHostile.length)),
   );
   assert.ok(!grewMoreThan(smallTime, bigTime, 16), "checking more hostile pictures grew too much");
-  // A file the browser can no longer read, because it was removed from disk after being chosen, gives nothing and no error.
+  // A file the browser can no longer read, because it was removed from disk after being chosen, gives nothing
+  // and no error.
   const gone = {
     name: "IMG_0001.jpg",
     type: "image/jpeg",
@@ -383,9 +386,8 @@ test("advice: an ID or document picture that was sent gets the identity-theft ad
 // ---------- "Remove the place, keep the photo": stripPlace() and removePhotoPlace() ----------
 
 // The Orientation tag (0x0112), read back out of a rebuilt file's TIFF structure, however it got there: a
-// JPEG's own "Exif\0\0" segment, or a PNG's eXIf chunk (which never has that prefix). Independent of
-// on-websites/attached-pictures.js's own readers, so this proves what's actually in the bytes, not just what the code under test
-// says is there.
+// JPEG's own "Exif\0\0" segment, or a PNG's eXIf chunk (which never has that prefix). It doesn't use
+// attached-pictures.js's own readers, so it checks what's really in the bytes.
 function orientationOf(buf) {
   const b = Buffer.from(buf);
   let t;

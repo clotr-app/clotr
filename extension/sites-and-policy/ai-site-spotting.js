@@ -80,9 +80,9 @@
       ].join(" ");
     }
 
-    // A chat-shaped box, the same rule on-websites/chat-box.js's isChatComposer uses for "Everywhere I type": a multi-line
-    // box with a send-like control or enterkeyhint="send" nearby, never one sitting in a form built for an
-    // address, a payment card, a sign-in or someone's name. It's a small copy of that check rather than a
+    // A chat-shaped box, the same rule on-websites/chat-box.js's isChatComposer uses for "Everywhere I
+    // type": a multi-line box with a send-like control or enterkeyhint="send" nearby, and outside any form
+    // built for an address, a payment card, a sign-in or someone's name. It's a small copy of that check rather than a
     // reuse of it, since this function runs inside a page Clotr's other scripts never touch.
     function hasComposerShape(element) {
       const form = typeof element.closest === "function" ? element.closest("form") : null;
@@ -124,8 +124,8 @@
   // What the popup tells you about a protected tab, based on what that tab's content script already reported
   // to the background. The level is one of on, idle, warn or paused.
   // `builtIn` is only used for the last line. On one of Clotr's own AI sites, a redesign that moved its chat
-  // box far enough that even the shape rule (on-websites/content.js's fallback for built-in sites) misses it still means
-  // something can be sent there, since typing itself is checked the moment it happens, not just the
+  // box far enough that even the shape rule (on-websites/content.js's fallback for built-in sites) misses
+  // it still means something can be sent there, since typing itself is checked the moment it happens, not just the
   // look-before-you-type scan behind this line.
   function healthText({
     running = false,

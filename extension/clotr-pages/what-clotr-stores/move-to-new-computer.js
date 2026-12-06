@@ -7,10 +7,10 @@
 
   const { msg, Backup, Helper } = globalThis.Clotr;
   const mv = (id) => document.getElementById(id);
-  const tell = (id, text, error = false) => {
+  function tell(id, text, error = false) {
     mv(id).textContent = text;
     mv(id).classList.toggle("error", error);
-  };
+  }
 
   // What a file holds, or what came back, in the popup's words: "3 vault items (Phones: 2, Emails: 1), your choices
   // for 12 kinds of detail, cover names on 2 sites, a PIN and Tourniquet" (a file loaded, and nothing said what).

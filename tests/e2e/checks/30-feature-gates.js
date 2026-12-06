@@ -1,5 +1,5 @@
 // E2E checks: FG. Look back, Extension check and Office training stay held back in this build. None of them gets
-// a door anywhere — no button, link, row, section or line leads to one — even though their code and pages still
+// a door anywhere, so no button, link, row, section or line leads to one, even though their code and pages still
 // exist. A later release turns one on by flipping its flag in manifest.json's clotr_features. The opposite case,
 // checking that each feature's door does show up once its flag is on, lives in 27-training.js, 31-look-back.js and
 // 32-extension-check.js (npm run test:e2e:all-on); Tourniquet, Command check, "Is this a scam?" and Practice are

@@ -1,5 +1,5 @@
 // E2E checks: CG. These check the command check. On an AI chat, copying a "paste this command to prove you're
-// human" lure shows a note, and copying an honest installer doesn't. The copy itself is never changed, and
+// human" lure shows a note, and copying an ordinary installer doesn't. The copy itself is never changed, and
 // "Clear what I copied" empties the clipboard. It never runs on email and chat apps, and switches off when the
 // setting is off. Run in order by ../run.js with one shared env (helpers from ../lib.js).
 "use strict";
@@ -153,7 +153,8 @@ module.exports = async function (env) {
     }),
   );
 
-  // Takes screenshots of the note for the review, at a phone's 380px width and at real desktop size, dark then light.
+  // Takes screenshots of the note to look over by eye, at a phone's 380px width and at real desktop size, dark
+  // then light.
   await check("CG9", "Screenshots of the command note (380 px and real size, light and dark)", () =>
     withSite(ctx, "command", async (page) => {
       await resetState(ctx, {});

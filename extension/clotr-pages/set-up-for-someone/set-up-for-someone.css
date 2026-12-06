@@ -1,5 +1,5 @@
-/* Guided setup for helping someone (clotr-pages/set-up-for-someone/set-up-for-someone.html). Builds on popup/popup.css and clotr-pages/vault/vault.css: the steps are numbered
-   because they're a sequence, each hanging off one line like the report's mind map. */
+/* Guided setup for helping someone (set-up-for-someone.html). Builds on popup.css and vault.css. The steps are
+   numbered because they're a sequence, each hanging off one line like the report's mind map. */
 .helper-page h2 {
   text-transform: none;
   letter-spacing: normal;
@@ -187,8 +187,9 @@
   font-weight: 700;
 }
 
-/* The map: lines drawn beside the real list, in the welcome page's mind-map style. Its rows are a fixed height while
-   the drawing shows (clotr-pages/set-up-for-someone/set-up-for-someone.js draws from the same numbers), and the drawing only appears when there's room. */
+/* The map: lines drawn beside the real list, in the welcome page's mind-map style. Its rows are a fixed height
+   while the drawing shows (set-up-for-someone.js draws from the same numbers), and the drawing only appears when
+   there's room. */
 .tq-map {
   --map-h: 220px;
   display: grid;
@@ -429,7 +430,7 @@
 }
 
 /* The map draws itself once a choice is made: the trunks grow out of "Them", then each line, then the plasters land.
-   Everything rests in place, so with reduced motion it's simply there. The fades and landings are clotr-pages/vault/vault.css's. */
+   Everything rests in place, so with reduced motion it's simply there. The fades and landings are vault.css's. */
 @media (prefers-reduced-motion: no-preference) {
   .tq-wire {
     stroke-dasharray: 1;

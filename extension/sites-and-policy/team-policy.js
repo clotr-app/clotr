@@ -16,12 +16,12 @@
   const MAX_NEAR = 10;
 
   // Ready-made policies an admin can turn on with a single word stored as `preset`. The ids are written out
-  // by hand here rather than pulled from Clotr.PATTERNS, since sites-and-policy/protected-sites.js loads before rule-table.js does. A test
-  // checks these against the real pattern groups, so adding a new credentials or personal kind to the engine
-  // can't silently leave these presets out of date.
+  // by hand here rather than pulled from Clotr.PATTERNS, since sites-and-policy/protected-sites.js loads before
+  // rule-table.js does. A test checks these against the real pattern groups, so adding a new credentials or
+  // personal kind to the engine can't silently leave these presets out of date.
   const PRESETS = {
     // For a dev shop: every credentials kind asks before it goes out, including the two that are sometimes
-    // meant to be shared on purpose. A shop that finds those two noisy can set them back to warn afterwards.
+    // meant to be shared. A shop that finds those two noisy can set them back to warn afterwards.
     keys_never: {
       requiredResponses: Object.fromEntries(
         [
@@ -108,8 +108,8 @@
       allowPause: false,
       holdFiles: true,
     },
-    // For a clinic: anything that identifies a patient or staff member always asks. Settings aren't locked
-    // here on purpose, so staff can still add their own names to the vault.
+    // For a clinic: anything that identifies a patient or staff member always asks. Settings stay unlocked
+    // here, so staff can still add their own names to the vault.
     clinic: {
       requiredResponses: {
         medical_record: "block",
@@ -287,8 +287,8 @@
   }
 
   // Whether this is a watched format, like "EMP-#####" where # stands for a digit and @ for a letter. It uses
-  // the same rule as clotr-pages/vault/vault.js's own format check, so an admin's formats and an employee's behave the same
-  // way. Formats aren't secret, so they're kept and sent around exactly as typed.
+  // the same rule as clotr-pages/vault/vault.js's own format check, so an admin's formats and an employee's
+  // behave the same way. Formats aren't secret, so they're kept and sent around exactly as typed.
   function isShape(value) {
     if (typeof value !== "string") return false;
     const shape = value.trim();
@@ -463,7 +463,7 @@
 
   // A short, stable code for one merged and validated policy, shown on the attestation page. A preset and
   // its fully expanded JSON print the exact same code, so an admin can compare a test machine's page against
-  // the policy they meant to set. It's unsalted on purpose, since this code isn't a secret. `preset`,
+  // the policy they meant to set. It's unsalted, since this code isn't a secret. `preset`,
   // `orgName` and the extension version are left out, so the code only changes when the policy's actual rules
   // change.
   function policyFingerprint(policy) {

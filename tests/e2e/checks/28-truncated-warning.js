@@ -1,4 +1,4 @@
-// E2E checks: the ten-second backstop in detector.js sets `truncated` when it cuts a check short. These checks
+// E2E checks: the ten-second backstop in detect.js sets `truncated` when it cuts a check short. These checks
 // force that flag without a real ten-second paste, by replacing Clotr's own detect() with one that calls through
 // to the real thing and then marks the result, the same way 07-responses.js stands in for a slow file reader.
 "use strict";

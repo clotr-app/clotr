@@ -1,7 +1,7 @@
 // E2E checks: EX. Extension check asks once for the optional `management` permission, reads the browser's own
 // extension list, and says which extensions can read your AI chats and which are worth a look, then gives the
 // permission back. The browser's own permission prompt can't be clicked by a script, so EX1-4 run on a copy of the
-// extension whose manifest grants `management` up front — a granted permission either way, the same trick EV's
+// extension whose manifest grants `management` up front. It's a granted permission either way, the same trick EV's
 // withGrantedCopy uses for host permissions. Two fake extensions load alongside that copy of Clotr: one with a
 // content script on every site, one with host access to chatgpt.com only. EX5 covers the other branch, saying no,
 // on the shared browser with a stubbed `chrome.permissions.request`.
@@ -154,8 +154,8 @@ module.exports = async function (env) {
       await sleep(100);
       const tabsCreated = await page.evaluate(() => window.__tabsCreated);
       const mgmtCalls = await page.evaluate(() => window.__mgmtCalls);
-      // The worth-a-look card's edge colour, read before the page closes: design 5.5 reserves red for this
-      // one card, so its edge must resolve to --critical, never the plum --signal every other card uses.
+      // The worth-a-look card's edge colour, read before the page closes. The page reserves red for this one
+      // card, so its edge must resolve to --critical, never the plum --signal every other card uses.
       const edge = await page.evaluate((id) => {
         const root = getComputedStyle(document.documentElement);
         return {

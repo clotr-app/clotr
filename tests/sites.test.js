@@ -640,7 +640,7 @@ test("Team kinds: policyFingerprint keeps every code printed before, and changes
 
 // ---------- Tourniquet, the stronger setup for someone you help, whether a child or a grown-up ----------
 
-const TECHNICAL = ["internal_ip", "internal_host", "stripe_publishable_key"]; // public by design: a warn floor only
+const TECHNICAL = ["internal_ip", "internal_host", "stripe_publishable_key"]; // meant to be public: a warn floor only
 const MONEY_AND_IDS = [
   "us_ssn",
   "credit_card",
@@ -670,7 +670,7 @@ test("Tourniquet's presets list every kind, each ask or warn (drift guard)", () 
     assert.deepEqual(Object.keys(rr).sort(), all, `${word}: a new kind needs a choice here (block or warn)`);
     for (const [id, v] of Object.entries(rr)) assert.ok(["block", "warn"].includes(v), `${word}.${id}: ${v}`);
   }
-  // For a child, every kind asks first, except the three that are public by design, a car's numbers, a
+  // For a child, every kind asks first, except the three meant to be public, a car's numbers, a
   // link's own tracking code, and a gamer tag.
   for (const [id, v] of Object.entries(Sites.TOURNIQUET.child.requiredResponses)) {
     assert.equal(v, [...TECHNICAL, ...CAR, ...LINKS, ...GAMES].includes(id) ? "warn" : "block", `child.${id}`);
@@ -1329,10 +1329,10 @@ test("weight: a folded record counts as its n, anything else as one", () => {
 });
 
 // The release zip leaves out a held-back feature's files and drops them from the manifest's content script, but
-// sites-and-policy/protected-sites.js keeps its own list for the sites people add and the email and chat apps they switch on. The browser
-// refuses to register a script list that names a missing file, so in the zip those sites got no protection at
-// all while the built-in AI sites worked. Load sites-and-policy/protected-sites.js against the manifest the zip actually ships and check
-// that it only asks for files that are there.
+// sites-and-policy/protected-sites.js keeps its own list for the sites people add and the email and chat apps they
+// switch on. The browser refuses to register a script list that names a missing file, so in the zip those sites got
+// no protection at all while the built-in AI sites worked. Load sites-and-policy/protected-sites.js against the
+// manifest the zip actually ships and check that it only asks for files that are there.
 test("sites people add and the email and chat apps get only the scripts the release zip ships", () => {
   const vm = require("vm");
   const { featureManifest } = require("../tools/package.js");

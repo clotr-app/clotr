@@ -46,7 +46,8 @@ module.exports = async function (env) {
     const version = await ctx.worker.evaluate(() => chrome.runtime.getManifest().version);
     await store.set(ctx, { lastUpdate: { from: "0.7.5", to: version, t: Date.now(), seen: false } });
     const popup = await openPopup(ctx);
-    await popup.$eval("#whats-new-more", (d) => (d.open = true)).catch(() => {}); // The notes are folded away by default; see U3.
+    // The notes are folded away by default; see U3.
+    await popup.$eval("#whats-new-more", (d) => (d.open = true)).catch(() => {});
     const card = await popup.$eval("#whats-new", (n) => (n.hidden ? null : n.innerText));
     await shot(popup, "popup-whats-new.png");
     await popup.click("#whats-new-ok");

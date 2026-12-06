@@ -1,4 +1,4 @@
-// E2E checks: screenshots of the restyled pages from the 1.2.0 look, for review rather than behaviour. Every page
+// E2E checks: screenshots of the restyled pages, to look at rather than to test behaviour. Every page
 // here already has its own behaviour checks elsewhere, so this just confirms each one renders and captures what it
 // looks like, dark first then light, at 380px (phone and the popup's own width) and 1100px (a laptop) wherever the
 // page isn't width-capped.
@@ -7,7 +7,7 @@
 module.exports = async function (env) {
   const { ROOT, check, ctx, fs, openExtPage, openPopup, path, resetState, seedEvents, settle, store } = env;
 
-  // The design doc's folder is private; where it isn't there (the public tree), the shots go with the other output.
+  // Where docs/later isn't there, the shots go with the other output.
   const later = path.join(ROOT, "docs", "later");
   const dir = fs.existsSync(later)
     ? path.join(later, "extension-look")

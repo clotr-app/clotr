@@ -1,6 +1,6 @@
 // A temp folder left behind by every run adds up: one run once left 50,523 of them (about 80 GB) because nothing
 // removed its own. The first check below doesn't prove every mkdtemp is paired with the right rmSync in the right
-// place, only the cheap, honest half of that: a file that makes one also removes one, somewhere in itself. The
+// place, only the cheap half of that: a file that makes one also removes one, somewhere in itself. The
 // second actually runs a sample of the test files that make temp folders and checks the real thing: nothing named
 // clotr-* left in TEMP once they're done, pass or fail.
 "use strict";

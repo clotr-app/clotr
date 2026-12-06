@@ -876,7 +876,8 @@ module.exports = async function (env) {
         await clearEditor(page);
         await sleep(800);
         const salt = "0a".repeat(16);
-        // The same request clotr-pages/what-clotr-stores/what-clotr-stores.html's Move to a new computer sends once the file is open.
+        // The same request clotr-pages/what-clotr-stores/what-clotr-stores.html's Move to a new computer sends once
+        // the file is open.
         const settings = { salt, vault: [{ kind: "word", type: "watch_list", fp: await fpFor(salt), words: 2 }] };
         const mover = await openExtPage(ctx, "clotr-pages/what-clotr-stores/what-clotr-stores.html#move");
         const res = await mover
@@ -1191,7 +1192,7 @@ module.exports = async function (env) {
   );
 
   // This Teams group runs through the same managed-storage stub as the other policy checks, not a real Firefox
-  // group policy, since a real managed policy needs admin rights this session never has.
+  // group policy, since a real managed policy needs admin rights a test run never has.
   await check(
     "T3C47",
     "Team kinds: a file holding the policy's required Matter number gets the file-hold dialog naming it as the team's own kind",
@@ -1481,7 +1482,7 @@ module.exports = async function (env) {
             dropDir(dir);
           }
         });
-        ctx.problems.length = before; // broken on purpose
+        ctx.problems.length = before; // broken for this check
       }),
   );
 
@@ -1517,9 +1518,9 @@ module.exports = async function (env) {
   );
 
   // TM4 is the same check as TF1: a policy's Ask kind inside a file waits for an answer. holdFiles is on by
-  // itself under any policy, so TM5 now checks the opposite case too: a file with only what the policy leaves
+  // itself under any policy, so TM5 checks the opposite case too: a file with only what the policy leaves
   // at Warn still holds, naming the organization, the same as an Ask-level kind would. TM6 checks that an
-  // admin's explicit holdFiles: false goes back to the old behavior: only an Ask-level kind holds a file.
+  // admin's explicit holdFiles: false means only an Ask-level kind holds a file.
   await check(
     "TM5",
     "Team file hold, holdFiles on by default: a file with only what the policy leaves at Warn still holds for an answer, naming the organization; Send with the file sends it once",
@@ -1624,7 +1625,7 @@ module.exports = async function (env) {
       }),
   );
 
-  // TM2 used to fail now and then on the very first message after a page loads, so these checks cover that case
+  // TM2 could fail now and then on the very first message after a page loads, so these checks cover that case
   // directly: a word the team's policy requires to ask about must still ask right after load. The page needs two
   // answers from the background before it can match a word, its settings as fingerprints and the salt to
   // fingerprint what you type, and the background answers them one at a time, settings first. I hold one answer
@@ -1732,9 +1733,10 @@ module.exports = async function (env) {
       }),
   );
 
-  // This opens clotr-pages/policy-applied/policy-applied.html with chrome.storage.managed.get stubbed inside that page's own context. Each extension
-  // page has its own JS realm, so the worker's stub from the TM checks above can't reach a page that reads
-  // storage.managed for itself, and a real managed policy needs admin rights I don't have here.
+  // This opens clotr-pages/policy-applied/policy-applied.html with chrome.storage.managed.get stubbed inside that
+  // page's own context. Each extension page has its own JS realm, so the worker's stub from the TM checks above
+  // can't reach a page that reads storage.managed for itself, and a real managed policy needs admin rights I don't
+  // have here.
   const openPolicyPage = async (policyObj) => {
     const page = await ctx.browser.newPage();
     page.on("pageerror", (err) =>

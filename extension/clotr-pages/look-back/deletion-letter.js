@@ -49,20 +49,26 @@
 
   function formatDate(value, lang) {
     if (!value) return "";
-    const d = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(d.getTime())) return "";
-    return new Intl.DateTimeFormat(lang === "es" ? "es" : "en", { dateStyle: "long", timeZone: "UTC" }).format(d);
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return new Intl.DateTimeFormat(lang === "es" ? "es" : "en", { dateStyle: "long", timeZone: "UTC" }).format(date);
+  }
+
+  // The chats' part of the letter: the caller's links, or a blank for the person to fill.
+  function chatsLines(links, lang) {
+    if (links && links.length) return links.join("\n");
+    if (lang === "es") return "[enlaces o títulos de esos chats, si los tienes]";
+    return "[links or titles of those chats, if you have them]";
   }
 
   // `letterFor({ company, tool, kindNames, mentionedKindNames, firstDate, lastDate, links, place, lang })` builds
   // the letter. `kindNames` and `mentionedKindNames` are the kinds' own display names, never a value or a count.
-  // `mentionedKindNames` is what the AI's own replies brought up, which Look back never reads: there, it's always
-  // empty, and I leave that sentence out rather than say it falsely. `links` is ready-made text for each chat,
-  // such as an address, a title when there's no address, or the day for Gemini, already chosen and ordered by
-  // the caller: given, it fills the chats' blank outright, and left out, the blank stays for the person to fill
-  // by hand, since history itself holds no chat links. `place` is
-  // "eu", "uk", "california" or "other", and `lang` is "en" or "es". The function returns `{ text, blanks }`, the
-  // letter and how many "[...]" blanks in it still need filling by hand.
+  // `mentionedKindNames` is what the AI's own replies brought up. Look back never reads those, so there it's
+  // always empty and I leave that sentence out.
+  // `links` is ready-made text for each chat (an address, a title, or the day for Gemini), chosen and ordered by
+  // the caller. Given, it fills the chats' blank. Left out, the blank stays for the person, since history holds
+  // no chat links. `place` is "eu", "uk", "california" or "other", and `lang` is "en" or "es".
+  // Returns `{ text, blanks }`, the letter and how many "[...]" blanks still need filling by hand.
   function letterFor(opts = {}) {
     const { company, tool, kindNames, mentionedKindNames, firstDate, lastDate, links, place } = opts;
     const lang = opts.lang === "es" ? "es" : "en";
@@ -71,12 +77,7 @@
     const mentioned = joinList(mentionedKindNames, lang);
     const first = formatDate(firstDate, lang);
     const last = formatDate(lastDate, lang);
-    const chatsBlank =
-      links && links.length
-        ? links.join("\n")
-        : lang === "es"
-          ? "[enlaces o títulos de esos chats, si los tienes]"
-          : "[links or titles of those chats, if you have them]";
+    const chatsBlank = chatsLines(links, lang);
 
     const text =
       lang === "es"

@@ -1,8 +1,8 @@
 // Extension check's page. It asks the browser once for the optional `management` permission, uses
-// clotr-pages/extension-check/extension-reach.js's reachOf() to see which installed extensions can read this computer's pages, shows
-// the results, and gives the permission back. It never turns an extension off or uninstalls one, and the
-// only page it opens besides this one is the browser's own extensions page. Nothing it reads gets stored:
-// the list lives on this page until it's closed.
+// clotr-pages/extension-check/extension-reach.js's reachOf() to see which installed extensions can read this
+// computer's pages, shows the results, and gives the permission back. It only reads, and the one page it opens
+// besides this one is the browser's own extensions page. Nothing it reads gets stored: the list lives on this
+// page until it's closed.
 "use strict";
 
 (() => {
@@ -92,9 +92,9 @@
     }
   }
 
-  // One extension in the shape clotr-pages/extension-check/extension-reach.js and Clotr for Windows share. `scripts` stays empty here,
-  // since a browser extension can't see another extension's content scripts; `warnings` carries that
-  // information instead.
+  // One extension in the shape clotr-pages/extension-check/extension-reach.js and Clotr for Windows share.
+  // `scripts` stays empty here, since a browser extension can't see another extension's content scripts;
+  // `warnings` carries that information instead.
   async function recordOf(extension, browser, selfId) {
     return {
       id: extension.id,

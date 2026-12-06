@@ -152,7 +152,8 @@ function renderBandageKept(events) {
 // ---------- The mind map ----------
 
 // Mind map of everything you could be leaking: history, reply mentions, your vault and the
-// AI tools Clotr spotted but doesn't protect. The model and layout live in page-parts/insights.js / page-parts/mind-map.js.
+// AI tools Clotr spotted but doesn't protect. The model and layout live in page-parts/insights.js and
+// page-parts/mind-map.js.
 const mapData = { events: [], mentions: [], vault: [], spotted: {} };
 let mapView = readView();
 let mapChosen = null;

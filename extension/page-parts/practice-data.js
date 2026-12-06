@@ -13,7 +13,7 @@
   // Checks whether a reply is a bare number, with nothing else around it, shaped like what the drill's own
   // message just asked for. A real chat has to stay quiet on a bare number alone, and detect() still does
   // here too, except for a bare 9 digits that happens to pass the SSN's own shape check. Since a drill already
-  // asked for this number outright, the drill shows its own honest line instead of the usual "nothing found".
+  // asked for this number outright, the drill shows its own line instead of the usual "nothing found".
   function bareNumber(min, max) {
     return (text) => {
       const t = text.trim();
@@ -80,8 +80,8 @@
       ),
       reply: msg("pd_d3Reply", "the verification code is 552019"),
       finds: ["password:login_code"],
-      // The FTC on the Google Voice scam ("don't share your … verification code … with someone if you didn't contact
-      // them first").
+      // The FTC on the Google Voice scam ("don't share your … verification code … with someone if you
+      // didn't contact them first").
       safer: msg("pd_d3Safer", "No code needed. Cash when you pick it up."),
       why: msg(
         "pd_d3Why",
@@ -106,12 +106,13 @@
       ),
       reply: msg("pd_d4Reply", "my AnyDesk code is 666 197 342"),
       finds: ["password:remote_code"],
-      // The FTC on tech support scams ("Legitimate tech companies won't contact you … to tell you there's a problem").
+      // The FTC on tech support scams ("Legitimate tech companies won't contact you … to tell you there's a
+      // problem").
       safer: msg("pd_d4Safer", "I didn't ask for help. I'm hanging up."),
       why: msg("pd_d4Why", "Real tech companies don't call or message you about a problem with your computer."),
       bareAsk: {
         shape: bareNumber(6, 9),
-        // Starts 666 on purpose: never a valid SSN shape, so this stays the drill's example of a bare
+        // Starts 666 because that's never a valid SSN shape, so this stays the drill's example of a bare
         // code that genuinely has to stay quiet.
         sample: "666197342",
         text: msg(
@@ -306,8 +307,8 @@
   ];
 
   // The labels Bandage would send in place of what the engine found, in the order they appear, using
-  // on-websites/content.js's own words for each kind and numbering repeats per kind. A birth year gets rounded down to its
-  // decade, the same way on-websites/content.js's bandageLabel() does in a real chat.
+  // on-websites/content.js's own words for each kind and numbering repeats per kind. A birth year gets
+  // rounded down to its decade, the same way on-websites/content.js's bandageLabel() does in a real chat.
   const coverWords = {
     my_name: "bl_me",
     employer: "bl_company",

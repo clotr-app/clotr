@@ -1,8 +1,7 @@
-// mask() takes one string. It used to read value.length and value.slice and nothing else, so an array or an object
-// with a length came back as dots or, for a longer array, with its items shown whole. Anything that isn't a string
-// now throws a TypeError. A string with no kind gets the rule for any other value, at most a quarter of it shown
-// (mask-kind.test.js covers the kinds). The bundle the apps load (tools/engine-bundle.js) has to agree on every
-// input.
+// mask() takes one string and throws a TypeError for anything else, since an array or an object with a length
+// would otherwise come back as dots or, for a longer array, with its items shown whole. A string with no kind
+// gets the rule for any other value, at most a quarter of it shown (mask-kind.test.js covers the kinds). The
+// bundle the apps load (tools/engine-bundle.js) has to agree on every input.
 "use strict";
 
 const test = require("node:test");
@@ -34,7 +33,7 @@ const CASES = [
   ["one character", "a", { gives: "•" }],
   ["9 characters", "123456789", { gives: "1…9" }],
   ["40 characters", FORTY, { gives: "ab…CD" }],
-  // These threw a TypeError already, and still do.
+  // Values that aren't strings.
   ["a number", 12345, TYPE_ERROR],
   ["true", true, TYPE_ERROR],
   ["null", null, TYPE_ERROR],
@@ -44,7 +43,7 @@ const CASES = [
   ["{ length: 9 }", { length: 9 }, TYPE_ERROR],
   ["{ length: 20 }", { length: 20 }, TYPE_ERROR],
   ["{ length: NaN }", { length: NaN }, TYPE_ERROR],
-  // These came back as dots or shown whole, or threw the wrong error.
+  // Objects with a length, and arrays.
   ["{ length: 0 }", { length: 0 }, TYPE_ERROR],
   ["{ length: 3 }", { length: 3 }, TYPE_ERROR],
   ["{ length: 8 }", { length: 8 }, TYPE_ERROR],

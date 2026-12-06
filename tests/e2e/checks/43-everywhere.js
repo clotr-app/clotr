@@ -1,6 +1,6 @@
 // E2E checks: EW. "Everywhere I type" stays off until you switch it on. Once on, it reaches a chat-style box on
-// any https site with no dedicated setup of its own, including inside an iframe, but never an ordinary form
-// field, and it never runs twice on a site that already has its own setup. ../run.js runs these checks in order,
+// any https site with no dedicated setup of its own, including inside an iframe. It skips ordinary form fields,
+// and a site that already has its own setup keeps just that one copy. ../run.js runs these checks in order,
 // sharing one env with helpers from ../lib.js.
 "use strict";
 
@@ -94,7 +94,7 @@ module.exports = async function (env) {
       );
       expect(everywhereReady, "Everywhere I type script was not registered within 5000 ms");
       await resetState(other);
-      await store.set(other, { bandage: {} }); // nothing has answered Bandage yet, which is what makes an AI chat offer it
+      await store.set(other, { bandage: {} }); // no answer yet, so an AI chat offers Bandage
       return await fn(other);
     } finally {
       if (other) {

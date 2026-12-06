@@ -16,7 +16,7 @@ module.exports = async function (env) {
   }
 
   // Measures #lb-settings' own height instead of guessing it, because Spanish wraps to more lines than English.
-  // A fixed shot height cropped it short, and the fixed tab bar bled into the picture past the cut-off element.
+  // A fixed shot height would crop it short, and the fixed tab bar would bleed in past the cut-off element.
   async function settingsShots(popup, suffix) {
     await popup.evaluate(() => document.getElementById("lb-settings").scrollIntoView());
     await sleep(150);
@@ -63,7 +63,7 @@ module.exports = async function (env) {
       expect(state.text.includes("What's already out there"), `card text: ${state.text}`);
       expect(state.text.includes("Look back") && state.text.includes("Extension check"), `card text: ${state.text}`);
       expect(state.sideBySide, "Look back and Extension check aren't side by side as two equal tiles");
-      // The Scam check row only shows under Tourniquet now, so with none of that on screen, Look back's own
+      // The Scam check row only shows under Tourniquet, so with none of that on screen, Look back's own
       // card is the next thing below "Showing".
       const gap = await popup.evaluate(() => {
         const bar = document.getElementById("filter-bar").getBoundingClientRect();
@@ -236,7 +236,7 @@ module.exports = async function (env) {
     }
   });
 
-  // A dummy PIN hash (nobody can type it): enough to make settingsLocked() in clotr-pages/vault/vault.js return true.
+  // A dummy PIN hash (nobody can type it), enough to make settingsLocked() in vault.js return true.
   const PIN_HASH = { salt: "00".repeat(16), iterations: 1000, hash: "ab".repeat(32) };
 
   async function lineShots(page, selector, nameBase) {

@@ -1,5 +1,6 @@
 // Finding the chat box and editing it the way the page's own framework expects.
-// Classic content script (loaded after on-websites/warning-styles.js, before on-websites/warning-ui.js and on-websites/content.js).
+// Classic content script (loaded after on-websites/warning-styles.js, before on-websites/warning-ui.js and
+// on-websites/content.js).
 // Shares Clotr.editor.
 (() => {
   "use strict";
@@ -15,7 +16,7 @@
   }
 
   // Sign-in fields on an AI site's own pages (username, a password shown as text, one-time codes,
-  // card forms) go to the site on purpose: Clotr never watches or records them.
+  // card forms) are meant for the site, so Clotr leaves them alone.
   const SIGN_IN_AUTOCOMPLETE = /\b(username|current-password|new-password|one-time-code|cc-[a-z-]+)\b/i;
   const SIGN_IN_WORDS = /pass(word|code|phrase)?|pwd|otp|verification|2fa|mfa/i;
   function isSignInField(input) {
@@ -112,8 +113,8 @@
   const FORM_FIELD_AUTOCOMPLETE =
     /^(street-address|address-line[1-3]|address-level[1-4]|postal-code|country(-name)?|organization|cc-[a-z-]+|name|given-name|additional-name|family-name|honorific-(prefix|suffix)|nickname|email|tel(-[a-z-]+)?|username|current-password|new-password)$/i;
   // A nearby control whose label reads like it sends the message, the same wording a built-in AI site's
-  // own send button uses, never "post" or "submit" alone on a page that never says "send": comment forms
-  // and other ordinary submit buttons don't use this wording, so they're left for the autocomplete check.
+  // own send button uses. Comment forms and other ordinary submit buttons say "post" or "submit" instead,
+  // so they're left for the autocomplete check.
   const SEND_LIKE = /\b(send|enviar)\b/i; // English and Spanish, Clotr's two languages
 
   // A pure decision, so it can be tested without a real page: true only for a multi-line box (never a
@@ -135,10 +136,6 @@
     return Boolean(hasSendButton || enterSends);
   }
 
-  // Reads what isChatComposer needs off the real page: the box's own kind, whether its enclosing form (if
-  // any) holds a password or one of the form-field autocomplete values, whether a send-labeled control sits
-  // within a few levels of it, and whether it's set to send on Enter itself (enterkeyhint, the same attribute
-  // phone keyboards read to show a send icon instead of a return arrow).
   // How many parent levels up a send button may sit.
   const SEND_BUTTON_LEVELS = 4;
 
@@ -158,6 +155,10 @@
     return false;
   }
 
+  // Reads what isChatComposer needs off the real page: the box's own kind, whether its enclosing form (if
+  // any) holds a password or one of the form-field autocomplete values, whether a send-labeled control sits
+  // within a few levels of it, and whether it's set to send on Enter itself (enterkeyhint, the same attribute
+  // phone keyboards read to show a send icon instead of a return arrow).
   function composerInfo(editor) {
     const tag = tagOf(editor);
     const form = typeof editor.closest === "function" ? editor.closest("form") : null;
@@ -395,8 +396,8 @@
       editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: text }));
       return;
     }
-    // Like the retry above: an editor that learns the selection only from selectionchange (Lexical) must
-    // have seen the new one first, or the replacement lands at its old caret.
+    // Like the retry in replaceText: an editor that learns the selection only from selectionchange (Lexical)
+    // must have seen the new one first, or the replacement lands at its old caret.
     const seen = selectionSeen();
     selectAll(editor);
     await seen;

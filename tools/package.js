@@ -52,7 +52,8 @@ const DOS_DATE = (0 << 9) | (1 << 5) | 1;
 
 // In a service worker, background.js loads these itself with importScripts. Firefox and Safari run a
 // background page instead, so I give it the same list directly, in the same order. The engine's files come from
-// its list, which sites-and-policy/protected-sites.js reads too, and the rest from the extension's list, so the two lists go first.
+// its list, which protected-sites.js reads too, and the rest from the extension's list, so the two lists go
+// first.
 const EXTENSION_GROUPS = extensionGroups();
 const BACKGROUND_SCRIPTS = [
   LIST_FILE,
@@ -192,12 +193,12 @@ function featureManifest(base, features) {
   return m;
 }
 
-// A held-back feature's own card in a shared page (popup/popup.html, clotr-pages/vault/vault.html, clotr-pages/set-up-for-someone/set-up-for-someone.html, clotr-pages/share-clotr/share-clotr.html) carries
-// data-feature="<name>" on its wrapping element, the same name as in FEATURE_FILES and clotr_features. Pulled
-// from the package while the feature is off, so its title and subtitle never ship as dead text for a store
-// reviewer to find; the element (and the switch that un-hides it) stays in the source untouched. Every HTML
-// comment goes too: they're dev notes, not needed once the page is built, and some of them name a held-back
-// feature by hand.
+// A held-back feature's own card in a shared page (popup.html, vault.html, set-up-for-someone.html,
+// share-clotr.html) carries data-feature="<name>" on its wrapping element, the same name as in FEATURE_FILES
+// and clotr_features. Pulled from the package while the feature is off, so its title and subtitle never ship
+// as dead text for a store reviewer to find; the element (and the switch that un-hides it) stays in the source
+// untouched. Every HTML comment goes too: they're dev notes, not needed once the page is built, and some of
+// them name a held-back feature by hand.
 // Every "<!--" to its "-->" comes out, and an unclosed one takes the rest of the page with it. A plain search, not
 // a regex, so taking one comment out can't join the pieces around it into a new one that gets missed.
 function withoutHtmlComments(html) {

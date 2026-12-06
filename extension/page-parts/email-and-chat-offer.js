@@ -191,7 +191,7 @@
   }
 
   // Reads the switched-on apps from userSitePatterns, which also counts an app switched on while
-  // Everywhere I type already covered it: the browser lists nothing new for that one (sites-and-policy/protected-sites.js).
+  // Everywhere I type already covered it. The browser lists nothing new for that one (protected-sites.js).
   async function refreshOffer(offer) {
     const [{ origins = [] }, listed] = await Promise.all([chrome.permissions.getAll(), Sites.userSitePatterns()]);
     const own = Sites.grantedEverydayApps(listed);
@@ -232,9 +232,9 @@
       [...offer.rows.values()][0]?.box.focus();
       return;
     }
-    // The ask comes first, in the click's own turn (sites-and-policy/protected-sites.js says why). The offer counts as answered at
-    // once: the popup may close as the browser's prompt opens. Giving a site back has no prompt, so it's
-    // asked for here too rather than waited on.
+    // The ask comes first, in the click's own turn (protected-sites.js says why). The offer counts as
+    // answered at once, since the popup may close as the browser's prompt opens. Giving a site back has no
+    // prompt, so it's asked for here too rather than waited on.
     const asked = toAdd.length ? Sites.requestEverydayApps(toAdd) : Promise.resolve(true);
     const removing = toRemove.length ? Sites.removeEverydayApps(toRemove) : Promise.resolve(true);
     chrome.storage.local.set({ everydayOffer: "done" }).catch(() => {});

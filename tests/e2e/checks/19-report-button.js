@@ -5,7 +5,8 @@
 module.exports = async function (env) {
   const { OUT, check, ctx, expect, hasPage, openExtPage, openPopup, shot, sleep, store, typeText, withSite } = env;
 
-  // clotr-pages/scam-check/scam-check.html drops out here when its feature is held back and this build doesn't ship it.
+  // clotr-pages/scam-check/scam-check.html drops out here when its feature is held back and this build doesn't
+  // ship it.
   const PAGES = [
     "clotr-pages/vault/vault.html",
     "clotr-pages/exposure-report/exposure-report.html",

@@ -8,8 +8,8 @@
 // ---------- Loading the other scripts ----------
 
 // Chrome loads these with importScripts. Firefox and Safari list them before this file in the manifest
-// instead (tools/package.js --firefox, --safari). The engine's own files come from its list, which sites-and-policy/protected-sites.js
-// reads too, and the rest from the extension's list.
+// instead (tools/package.js --firefox, --safari). The engine's own files come from its list, which
+// sites-and-policy/protected-sites.js reads too, and the rest from the extension's list.
 if (typeof importScripts === "function" && !globalThis.ClotrEngineFiles) {
   importScripts("engine/files.js");
 }

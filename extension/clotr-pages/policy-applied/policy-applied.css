@@ -1,4 +1,5 @@
-/* The organization policy page (clotr-pages/policy-applied/policy-applied.html): an unsigned self-attestation, print or PDF (clotr-pages/share-clotr/share-clotr.css's pattern). */
+/* The organization policy page (policy-applied.html), an unsigned self-attestation to print or save as PDF.
+   It follows share-clotr.css's pattern. */
 .policy-page .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 14px;

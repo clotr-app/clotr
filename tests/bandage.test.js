@@ -1,5 +1,5 @@
 // Bandage keeps no details after a reload, so it rereads the labels a conversation already shows and numbers any
-// new ones after them. These tests cover that reader, readBandageLabels in detector.js: every label Bandage
+// new ones after them. These tests cover that reader, readBandageLabels in bandage-labels.js: every label Bandage
 // writes, in English and Spanish, wherever a site or the AI places it, and nothing that only looks like one.
 "use strict";
 
@@ -174,7 +174,7 @@ test("the reader's words match the labels on-websites/content.js gives, in Engli
 
 // A team can cover its own kinds with its own word, like "[Matter 1]", so after a reload those labels read just
 // like Bandage's built-in ones and keep numbering from where they left off. The cover words come from the kinds
-// set on the page's vault through patterns.js's setVault; without a vault, "[Matter 2]" is just plain text.
+// set on the page's vault through saved-words.js's setVault; without a vault, "[Matter 2]" is just plain text.
 test("a team's cover words are read as labels while its kinds are set, and a built-in word keeps its numbering", () => {
   const C = globalThis.Clotr;
   assert.deepEqual(ids("[Matter 2] and [Client 1]"), []);

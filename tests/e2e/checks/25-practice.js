@@ -97,8 +97,8 @@ module.exports = async function (env) {
       await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
       await sleep(150);
       // The reveal fades in (220 ms); a busy computer can still be mid-fade here, and a half-faded label reads as
-      // low contrast. Wait for the animations that end (never a looping one, which clotr-pages/vault/vault.css has: its `finished`
-      // never comes), and at most 2 s.
+      // low contrast. Wait for the animations that end (never a looping one, which clotr-pages/vault/vault.css
+      // has: its `finished` never comes), and at most 2 s.
       await page.evaluate(() =>
         Promise.race([
           Promise.all(
@@ -538,7 +538,7 @@ module.exports = async function (env) {
   );
 
   // A bare 6-digit code with nothing else around it would stay quiet in a real chat too, since Clotr can't tell
-  // it's a code without context. The drill has to say that honestly, rather than show its usual "nothing found"
+  // it's a code without context. The drill has to say that plainly, rather than show its usual "nothing found"
   // line, which would otherwise read as "that reply was fine" right after the drill's own message asked for the code.
   await check(
     "PD10",

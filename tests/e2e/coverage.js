@@ -6,8 +6,9 @@
 // say) never shows up. Puppeteer attaches to every new page, frame and worker paused, sets it up, then lets it run, so
 // the Profiler commands go out on puppeteer's own session the moment it's created, ahead of its "run" command.
 // Puppeteer lets go of service workers straight away, so coverage there starts on the session lib.js opens on
-// Clotr's worker, or on a new one for a worker that starts later; their start-up code runs in the unit tests anyway. A target's numbers vanish with it, so every session is read before a
-// page closes or navigates, before a browser closes, and every couple of seconds for anything that goes on its own.
+// Clotr's worker, or on a new one for a worker that starts later; their start-up code runs in the unit tests
+// anyway. A target's numbers vanish with it, so every session is read before a page closes or navigates, before
+// a browser closes, and every couple of seconds for anything that goes on its own.
 // Each read resets V8's counts, so the reads are folded together, a line that ran in any of them counting as run.
 "use strict";
 

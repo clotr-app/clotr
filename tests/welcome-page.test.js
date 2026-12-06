@@ -1,5 +1,6 @@
-// The welcome page puts the practice box first and asks for the built-in AI chat sites by default: Try it sits
-// after the short facts and before the founder note, Pin Clotr and "Where should Clotr check?". EW6 and EW7 cover the choices.
+// The welcome page puts the practice box first and asks for the built-in AI chat sites by default. Try it sits
+// after the short facts and before the founder note, Pin Clotr and "Where should Clotr check?". The browser
+// checks EW6 and EW7 cover the choices.
 // Run from the repo root: npm test
 "use strict";
 

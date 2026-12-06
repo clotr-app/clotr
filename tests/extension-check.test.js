@@ -1,5 +1,5 @@
-// Covers clotr-pages/extension-check/extension-reach.js and the reported-extensions list: how reachOf() reads a permission warning, which
-// records count as worth a look, and the shape checkExtensions returns. The actual chrome.* calls and the results
+// Covers clotr-pages/extension-check/extension-reach.js and the reported-extensions list: how reachOf() reads
+// a permission warning, which records count as worth a look, and the shape checkExtensions returns. The actual chrome.* calls and the results
 // page live in the e2e suite, not here.
 "use strict";
 

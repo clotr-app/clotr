@@ -1,5 +1,5 @@
-/* Extension check (clotr-pages/extension-check/extension-check.html). It builds on popup/popup.css's tokens and clotr-pages/vault/vault.css's page column, the same way
-   clotr-pages/scam-check/scam-check.css does. A red edge marks a card worth a look, the one colour this page ever uses for alarm, and
+/* Extension check (extension-check.html). It builds on popup.css's tokens and vault.css's page column, the same
+   way scam-check.css does. A red edge marks a card worth a look, the one colour this page uses for alarm, and
    everything else stays neutral ink, since reading a site isn't by itself a problem. */
 body.extcheck-page {
   max-width: 760px;
@@ -120,8 +120,8 @@ body.extcheck-page {
   background: var(--card-bg);
   box-shadow: inset 0 0 0 1px var(--grid);
 }
-/* Worth a look is the one card this page ever edges in red (--critical, the same token every risky item in
-   the extension uses: clotr-pages/exposure-report/exposure-report.css's .moment, popup/popup.css's .digest-todo.urgent, clotr-pages/look-back/look-back.css's .serious). */
+/* Worth a look is the one card this page edges in red. --critical is the token every risky item in the
+   extension uses, like exposure-report.css's .moment, popup.css's .digest-todo.urgent and look-back.css's .serious. */
 .ec-card-item.worth {
   box-shadow:
     inset 3px 0 0 var(--critical),

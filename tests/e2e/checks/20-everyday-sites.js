@@ -101,7 +101,8 @@ module.exports = async function (env) {
       );
       expect(sitesReady, "user-site content script was not registered within 5000 ms");
       await resetState(other);
-      await store.set(other, { bandage: {} }); // nothing has answered Bandage yet, which is what makes an AI chat offer it
+      // Nothing has answered Bandage yet, which is what makes an AI chat offer it.
+      await store.set(other, { bandage: {} });
       return await fn(other);
     } finally {
       if (other) {
@@ -552,10 +553,10 @@ module.exports = async function (env) {
     await page.goto(`chrome-extension://${new URL(c.swTarget.url()).host}/clotr-pages/vault/vault.html?welcome=1`);
     await page.bringToFront();
     // The card mounts only once chrome.permissions.getAll() answers, a round trip through the browser that a
-    // loaded machine can stretch well past a fixed pause; a fixed pause alone once left the card still unmounted.
+    // loaded machine can stretch well past a fixed pause.
     await waitFor(() => page.evaluate(() => Boolean(document.getElementById("everyday-offer"))), 10000);
     await sleep(500);
-    // The email/chat and search/support cards now live inside "Pick sites one by one instead", closed by
+    // The email/chat and search/support cards live inside "Pick sites one by one instead", closed by
     // default, so a real click on anything in them needs the fold open first.
     await bounded(
       () =>
@@ -575,7 +576,8 @@ module.exports = async function (env) {
           const card = document.getElementById("everyday-offer");
           const groups = [...(card?.querySelectorAll("fieldset") || [])].map((f) => ({
             legend: f.querySelector("legend")?.textContent.trim(),
-            // An On app can still be unticked, so I read "on" (the browser's grant) from the On tag, not from `disabled`.
+            // An On app can still be unticked, so I read "on" (the browser's grant) from the On tag, not from
+            // `disabled`.
             apps: [...f.querySelectorAll("label")].map((l) => {
               const box = l.querySelector("input[type=checkbox]");
               const tag = l.querySelector(".ev-tag");
@@ -608,8 +610,8 @@ module.exports = async function (env) {
       "welcome-card page.evaluate",
     );
   // The card mounts itself asynchronously (it waits on chrome.permissions.getAll() before its first paint), so a
-  // click right after the page loads can land before the boxes exist. A loaded machine made this miss once: the
-  // click silently found nothing, so nothing got ticked and the button kept its untouched wording.
+  // click right after the page loads can land before the boxes exist, find nothing, and leave the button with its
+  // untouched wording.
   const tick = async (page, names) => {
     await waitFor(
       () => page.evaluate(() => document.querySelectorAll("#everyday-offer input[type=checkbox]").length > 0),
@@ -755,8 +757,7 @@ module.exports = async function (env) {
           two(afterNo).every((a) => !a.on),
           `still disabled after the real answer came back No: ${JSON.stringify(afterNo.groups)}`,
         );
-        // Whichever way the recovery leaves the ticks, a real click on either box must still change it. That was
-        // the bug: a box that no click could move.
+        // Whichever way the recovery leaves the ticks, a real click on either box must still change it.
         const before = Object.fromEntries(two(afterNo).map((a) => [a.name, a.ticked]));
         await page.click('#everyday-offer input[value="Slack"]');
         await page.click('#everyday-offer input[value="WhatsApp"]');
@@ -771,10 +772,10 @@ module.exports = async function (env) {
     },
   );
 
-  // In manual Firefox testing, ticking Slack and WhatsApp, pressing the button, and saying No never brought up
-  // the "Nothing was switched on" line at all. A stray permission-added event can land on either side of the real
-  // answer: before it resolves, which EV13 covers, or straddling it with the matching onRemoved firing after. The
-  // message has to survive both orders, not just flash and disappear.
+  // Ticking Slack and WhatsApp, pressing the button, and saying No in Firefox must bring up the "Nothing was
+  // switched on" line. A stray permission-added event can land on either side of the real answer, before it
+  // resolves (EV13 covers that) or straddling it with the matching onRemoved firing after. The message has to
+  // survive both orders.
   await check(
     "EV14",
     "Welcome page: the 'nothing switched on' message survives a stray permission event landing on either side of the No",
@@ -1154,9 +1155,8 @@ module.exports = async function (env) {
     },
   );
 
-  // What Clotr stores lists the email and chat apps that are on based on what the browser actually granted. Older
-  // versions wrote that note before the browser answered and kept it after a No, so the page listed apps Clotr
-  // wasn't actually running on.
+  // What Clotr stores lists the email and chat apps that are on based on what the browser actually granted, so a
+  // No never leaves an app listed that Clotr isn't running on.
   await check("EV10", "What Clotr stores lists only the email and chat apps the browser granted", async () => {
     const readRow = async (c) => {
       const page = await openExtPage(c, "clotr-pages/what-clotr-stores/what-clotr-stores.html");
@@ -1291,10 +1291,9 @@ module.exports = async function (env) {
     },
   );
 
-  // The card used to leave an already-on app ticked and disabled forever, showing a "Switch on" button and a
-  // "Nothing is ticked for you" hint that were both no longer true. Now an On app can be unticked to give the
-  // site back. The button says which way each app is moving, and once the ticks match what's already on, there's
-  // nothing left to press.
+  // An On app can be unticked to give the site back, and the "Nothing is ticked for you" hint goes once
+  // something is on. The button says which way each app is moving, and once the ticks match what's already on,
+  // there's nothing left to press.
   await check(
     "EV16",
     "Welcome page: an On app can be unticked to switch it off; settled, there's no button and no stale hint",
@@ -1431,7 +1430,7 @@ module.exports = async function (env) {
   );
 
   // While "Everywhere I type" is on, the browser already covers every site, so asking for one more gets a yes with
-  // no question and nothing added to its grants. The switches read only the grants, so Turn on did nothing there.
+  // no question and nothing added to its grants. The switches must still turn on there.
   // A copy whose manifest already grants the broad origin stands in for having switched it on.
   async function withBroadGrant(fn) {
     const copy = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-ext-"));

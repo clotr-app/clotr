@@ -42,26 +42,31 @@ $("practice-check-heading").hidden = !FEATURES.practice && !FEATURES.scamcheck;
 // when (a printed page can't count days), and never why.
 async function showTourniquet() {
   const { tourniquet } = await chrome.storage.local.get("tourniquet");
-  const t = globalThis.ClotrSites.cleanTourniquet(tourniquet);
+  const cleaned = globalThis.ClotrSites.cleanTourniquet(tourniquet);
   if (!$("guide-tq")) return;
-  $("guide-tq").hidden = !t;
-  $("guide-tq-text").textContent = !t
-    ? ""
-    : t.for === "child"
-      ? msg(
-          "sh_tqChild",
-          "Clotr asks before personal details, passwords and sign-in codes go out. You can always leave them as they are and send.",
-        )
-      : t.for === "after_scam"
-        ? msg(
-            "sh_tqUntil",
-            "Until $1, Clotr asks before bank, card and ID numbers, gift card numbers, passwords and sign-in codes go out, and its warnings are bigger. You can always leave them as they are and send.",
-            shortDay(t.until),
-          )
-        : msg(
-            "sh_tqAdult",
-            "Clotr asks before bank, card and ID numbers, passwords and sign-in codes go out, and its warnings are bigger. You can always leave them as they are and send.",
-          );
+  $("guide-tq").hidden = !cleaned;
+  $("guide-tq-text").textContent = tourniquetLine(cleaned);
+}
+// The guide's line for who Tourniquet is set up for, or nothing while it's off.
+function tourniquetLine(cleaned) {
+  if (!cleaned) return "";
+  if (cleaned.for === "child") {
+    return msg(
+      "sh_tqChild",
+      "Clotr asks before personal details, passwords and sign-in codes go out. You can always leave them as they are and send.",
+    );
+  }
+  if (cleaned.for === "after_scam") {
+    return msg(
+      "sh_tqUntil",
+      "Until $1, Clotr asks before bank, card and ID numbers, gift card numbers, passwords and sign-in codes go out, and its warnings are bigger. You can always leave them as they are and send.",
+      shortDay(cleaned.until),
+    );
+  }
+  return msg(
+    "sh_tqAdult",
+    "Clotr asks before bank, card and ID numbers, passwords and sign-in codes go out, and its warnings are bigger. You can always leave them as they are and send.",
+  );
 }
 // "1 November", the browser's own way.
 function shortDay(t) {
@@ -76,8 +81,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 showTourniquet();
 
-// Two sheets print from this page: the guide (as always, and what Ctrl+P prints) and the card for next to the phone
-//. The print stylesheet shows the one asked for; nothing is typed into either, and nothing is kept.
+// Two sheets print from this page: the guide (what Ctrl+P prints) and the card for next to the phone.
+// The print stylesheet shows the one asked for; nothing is typed into either, and nothing is kept.
 $("print").addEventListener("click", () => {
   delete document.body.dataset.print;
   window.print();

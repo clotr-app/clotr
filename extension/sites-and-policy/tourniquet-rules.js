@@ -73,7 +73,7 @@
     "public_ip",
     "watch_list",
   ];
-  // Public by design (an office network's address, a page's publishable payment key). A note, never a
+  // Meant to be public (an office network's address, a page's publishable payment key). A note, never a
   // question.
   const TECHNICAL = ["internal_ip", "internal_host", "stripe_publishable_key"];
   // A car's numbers: a note for both, never a question. A student ID asks for a child, a note for a grown-up.

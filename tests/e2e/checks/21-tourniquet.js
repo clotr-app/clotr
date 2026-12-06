@@ -706,7 +706,8 @@ module.exports = async function (env) {
     "TQ16",
     "No serious accessibility problems (axe-core) in the popup with Tourniquet on, locked and open, light and dark",
     async () => {
-      const AXE = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8"); // through DevTools: the CSP blocks script tags
+      // Evaluated through DevTools, since the CSP blocks script tags.
+      const AXE = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
       const problems = [];
       const audit = async (page, where) => {
         for (const theme of ["light", "dark"]) {
@@ -863,7 +864,7 @@ module.exports = async function (env) {
     },
   );
 
-  // ---------- The setup page (clotr-pages/set-up-for-someone/set-up-for-someone.html), the welcome page's line and the printed guide ----------
+  // ---------- The setup page, the welcome page's line and the printed guide ----------
 
   const extUrl = (file) => `chrome-extension://${new URL(ctx.swTarget.url()).host}/${file}`;
   // Opens the setup page the way a helper first sees it: settings open, Tourniquet off, nothing chosen yet.
@@ -1105,7 +1106,8 @@ module.exports = async function (env) {
     "TQ19",
     "No serious accessibility problems (axe-core) on the setup page with each choice, and with Tourniquet on, light and dark",
     async () => {
-      const AXE = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8"); // through DevTools: the CSP blocks script tags
+      // Evaluated through DevTools, since the CSP blocks script tags.
+      const AXE = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
       await setTourniquet(ctx, null);
       const page = await openSetup();
       const problems = [];
@@ -1948,7 +1950,8 @@ module.exports = async function (env) {
               }));
               expect(!map.lines && map.list > 200, `on a phone the map should be its list: ${JSON.stringify(map)}`);
             }
-            // Waits for the list to settle before the screenshot, since a full-page screenshot would restart its animation.
+            // Waits for the list to settle before the screenshot, since a full-page screenshot would restart
+            // its animation.
             for (const theme of width === 360 ? ["dark", "light"] : []) {
               await page.emulateMediaFeatures([
                 { name: "prefers-color-scheme", value: theme },

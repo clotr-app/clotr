@@ -352,8 +352,8 @@
   }
 
   // Hosts where the AI tool is only part of a bigger site, like huggingface.co/chat/*. The built-in entry
-  // only covers that one section. Protecting a page there has to stay scoped to that section too, not the
-  // whole host, which is what used to happen with Hugging Face.
+  // only covers that one section. Protecting a page there has to stay scoped to that section too, so it
+  // never takes the whole host.
   function sharedHosts() {
     const hostAndPath = builtInMatches().map((pattern) => /^https:\/\/([^/]+)(\/.*)$/.exec(pattern));
     const sections = hostAndPath.filter((parts) => parts && parts[2] !== "/*");

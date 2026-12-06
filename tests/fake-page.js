@@ -115,10 +115,11 @@ function pageScripts(scripts) {
   return [LIST_FILE, ...files];
 }
 
-// Loads `scripts` (file names in extension/, or an engine group's name) into one vm context and returns its pieces.
-// options: local / session (what storage holds as the page opens), hidden (ids the HTML starts hidden), manifest (merged over the real one), messages (a locale's messages.json, for chrome.i18n),
-// sendMessage (the background's answer), selectors / selectorsAll (document.querySelector[All] answers),
-// globals (anything else the page expects).
+// Loads `scripts` (file names in extension/, or an engine group's name) into one vm context and returns its
+// pieces. options: local / session (what storage holds as the page opens), hidden (ids the HTML starts hidden),
+// manifest (merged over the real one), messages (a locale's messages.json, for chrome.i18n), sendMessage (the
+// background's answer), selectors / selectorsAll (document.querySelector[All] answers), globals (anything else
+// the page expects).
 function loadPage(scripts, options = {}) {
   const els = {};
   // Elements the page's HTML starts hidden.

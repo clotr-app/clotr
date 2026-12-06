@@ -1,4 +1,4 @@
-// Covers Hide it and Keep just the town (extension/detector.js's redact() and generalize()): what they swap
+// Covers Hide it and Keep just the town (the engine's redact() and generalize()): what they swap
 // out, what they leave alone, and how long they take. Every value here is a made-up test value.
 "use strict";
 
@@ -98,7 +98,7 @@ test("Hide it: a short value next to a letter, in any script, is still hidden", 
 
 // A copy written URL-encoded or JSON-escaped is still a copy. The "0" of "%20" or the "2" of "%22" just before a
 // short value isn't a digit the value is glued to, so the copy inside a link or a JSON string is hidden like the
-// plain one (a later rule once skipped it whenever the value also stood alone elsewhere).
+// plain one.
 test("Hide it: a short value's URL-encoded or JSON-escaped copy is hidden next to its plain copy", () => {
   const cases = [
     ["My SSN is 219-09-9999.\nhttps://forms.example.com/apply?note=my%20ssn%20is%20219-09-9999", "219-09-9999"],

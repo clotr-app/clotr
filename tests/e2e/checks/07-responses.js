@@ -549,7 +549,7 @@ module.exports = async function (env) {
           !(await store.events(ctx)).some((e) => e.action === "redacted"),
           "recorded as hidden although the key is still there",
         );
-        // This check triggers Clotr's "couldn't edit" warning on purpose, so I filter just that one out here.
+        // This check triggers Clotr's "couldn't edit" warning itself, so I filter just that one out here.
         // The overall console check elsewhere still catches any other warning.
         ctx.problems = ctx.problems.filter(
           (p) => !p.startsWith("asynced page warn: [Clotr] couldn't edit this chat box"),
@@ -832,7 +832,8 @@ module.exports = async function (env) {
     () =>
       withSite(ctx, "hostile", async (page) => {
         await resetState(ctx, { aws_access_key: "block" });
-        await typeText(page, "hello"); // a real keystroke, so activeEditor is set, same as the exploit's own precondition
+        // A real keystroke, so activeEditor is set, same as the exploit's own precondition.
+        await typeText(page, "hello");
         await sleep(600);
         const reacted = await page.evaluate((k) => window.__probeSubmit(`key ${k}`), KEY);
         expect(!reacted, "a script-started form submit opened Clotr's dialog");
@@ -2610,7 +2611,8 @@ module.exports = async function (env) {
         try {
           await typeText(page, "what is in this picture");
           await sleep(500);
-          // Clotr's read of the picture takes a moment here, as a big photo's would, so the hold is still on at the send.
+          // Clotr's read of the picture takes a moment here, as a big photo's would, so the hold is still on at
+          // the send.
           await evalInClotr(
             page,
             `(() => { const read = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = function () { return new Promise((r) => setTimeout(r, 700)).then(() => read.call(this)); }; return true; })()`,

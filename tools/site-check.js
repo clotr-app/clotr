@@ -4,12 +4,12 @@
 // By default, it opens every site logged out in a throwaway headless Brave or Chrome profile with Clotr
 // loaded. For each built-in AI site, it records where the page ends up, whether Clotr covers that address,
 // whether Clotr's self-check sees a chat box, and what kind of editor it uses. For each everyday app (the
-// EVERYDAY_SITES list in sites-and-policy/protected-sites.js, mostly reached as a sign-in page while logged out), it records where the
-// page ends up, whether that host is still covered by its own per-site permission, and whether it hit a
-// sign-in wall. It compares both groups against the saved baseline and lists what changed, such as a site
-// that moved (lmarena.ai became arena.ai), a chat box Clotr can no longer see, or a new kind of editor that
-// needs checking on the real site, like Kimi's async Lexical. Nothing is typed or sent, pages are only
-// loaded, and a site behind a bot check just shows as "blocked".
+// EVERYDAY_SITES list in sites-and-policy/protected-sites.js, mostly reached as a sign-in page while logged
+// out), it records where the page ends up, whether that host is still covered by its own per-site permission,
+// and whether it hit a sign-in wall. It compares both groups against the saved baseline and lists what
+// changed, such as a site that moved (lmarena.ai became arena.ai), a chat box Clotr can no longer see, or a
+// new kind of editor that needs checking on the real site, like Kimi's async Lexical. Nothing is typed or sent,
+// pages are only loaded, and a site behind a bot check just shows as "blocked".
 //
 // `--hosts` is a faster pre-release check with no browser: plain HTTPS requests from Node, following
 // redirects, confirm that every built-in and everyday host still answers on its own address instead of
@@ -90,8 +90,9 @@ function sitesToCheck() {
     .filter((s) => !only || only.some((o) => s.url.includes(o) || s.name.toLowerCase().includes(o)));
 }
 
-// One address per everyday site to open (from EVERYDAY_SITES in sites-and-policy/protected-sites.js), plus all of that site's own
-// matches, since an everyday site's coverage comes from its own list rather than the built-in one.
+// One address per everyday site to open (from EVERYDAY_SITES in sites-and-policy/protected-sites.js), plus all
+// of that site's own matches, since an everyday site's coverage comes from its own list rather than the
+// built-in one.
 function everydaySitesToCheck() {
   const only = onlyFilter();
   return Sites.EVERYDAY_SITES.map((s) => ({

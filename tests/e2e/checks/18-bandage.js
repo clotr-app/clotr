@@ -920,8 +920,8 @@ module.exports = async function (env) {
 
   // ---------- Underlines under the page's own pop-ups ----------
   // A site's sign-up pop-up, a menu, or its own sticky header and input box can sit on top of a label in an
-  // answer. Clotr's dotted underline used to draw over them anyway, as Perplexity showed. Now a hotspot
-  // hides while something of the page's own covers its label, and comes back once the label is visible again.
+  // answer, as on Perplexity. A hotspot hides while something of the page's own covers its label, and comes
+  // back once the label is visible again.
   // Clotr's own boxes, like the peek bubble, never count as covering a label.
   const spotsNow = async (page) => (await readUI(page, "CLOTR-SPOTS"))?.buttons || [];
   // Waits up to `ms` for hotspot `i` to reach the wanted `hidden` state, and returns how long that took, or null.

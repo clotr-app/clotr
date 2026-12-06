@@ -67,9 +67,9 @@ function facts(target, rows) {
 
 // ---------- Your settings ----------
 
-// The email and chat sites Clotr runs on: the ones the browser granted (sites-and-policy/protected-sites.js `isEveryday`: a listed
-// app, or a site you switched on as one). Read from the grants, not from `siteKinds`: older versions wrote
-// that note before the browser's question and kept it after a No.
+// The email and chat sites Clotr runs on: the ones the browser granted (sites-and-policy/protected-sites.js
+// `isEveryday`: a listed app, or a site you switched on as one). Read from the grants, not from `siteKinds`:
+// older versions wrote that note before the browser's question and kept it after a No.
 function everydayHosts(granted, siteKinds = {}) {
   const hosts = granted
     .filter((origin) => /^https:\/\/[^/*]+\/\*?$/.test(origin))
@@ -138,7 +138,8 @@ function renderSettings(all, granted) {
   const responses = Object.entries(all.responses || {});
   const siteModes = Object.entries(all.siteModes || {});
   const paused = Object.keys(all.paused || {}).filter((host) => all.paused[host]);
-  // Sites switched on while Everywhere I type covered them are kept under its key (sites-and-policy/protected-sites.js notePicks).
+  // Sites switched on while Everywhere I type covered them are kept under its key
+  // (sites-and-policy/protected-sites.js notePicks).
   const everyday = everydayHosts(Sites.withPicks(granted, all.siteScopes), all.siteKinds);
   const added = Object.entries(all.siteScopes || {}).filter(([origin]) => origin !== Sites.EVERYWHERE_ORIGIN);
   facts("settings", [

@@ -1,4 +1,4 @@
-// Tests for extension/decide.js, the module that decides what to do with a detail Clotr finds and what the warning
+// Tests for engine/respond/decide.js, the module that decides what to do with a detail Clotr finds and what the warning
 // says about it. It's pure and shared by the content scripts, the background script and every other host, so the
 // answer and the wording stay the same everywhere Clotr runs.
 "use strict";
@@ -106,7 +106,7 @@ test("vaultMode: protect, allow or nothing; hashed once per value, the cache kep
   assert.equal(C.vaultMode("email", "jo@example.org", s), "allow");
   assert.equal(C.vaultMode("email", "someone@example.org", s), null);
   assert.equal(C.vaultMode("email", PHONE, s), null, "a value saved under another kind doesn't count");
-  // vaultMode only looks at value entries; words and shapes are matched over in patterns.js instead.
+  // vaultMode only looks at value entries; words and shapes are matched in saved-words.js instead.
   assert.equal(
     C.vaultMode("phone_number", PHONE, state({ vault: [{ kind: "word", type: "watch_list", fp: "0".repeat(16) }] })),
     null,

@@ -1,16 +1,16 @@
-// Attached pictures (content script, loaded after on-websites/attached-files.js and before on-websites/content.js).
+// Attached pictures (content script, loaded after on-websites/attached-files.js and before content.js).
 //
-// Clotr never reads the words in a picture: no text reader and no AI of its own, ever. It tells a picture
-// apart from a document so that on-websites/content.js can say so plainly, once per AI site, the first time a picture
-// with nothing found in it is attached there. An SVG is text inside, so on-websites/attached-files.js reads it like any text
-// file. What it does check in a picture: the place it was taken, when the camera saved it inside the file,
-// and its name ("passport-scan.jpg"). Everything here runs in the page's frame, on the file the person chose;
-// nothing is sent or stored, and a place or a name found never leaves this script except as on-websites/content.js's
+// Clotr doesn't read the words in a picture, since it has no text reader and no AI of its own. It tells a
+// picture apart from a document so that content.js can say so, once per AI site, the first time a picture
+// with nothing found in it is attached there. An SVG is text inside, so attached-files.js reads it like any
+// text file. What it does check in a picture: the place it was taken, when the camera saved it inside the
+// file, and its name ("passport-scan.jpg"). Everything here runs in the page's frame, on the file the person
+// chose. Nothing is sent or stored, and a place or a name found leaves this script only as content.js's
 // salted fingerprint.
 (() => {
   "use strict";
 
-  const { ownBytes } = globalThis.Clotr; // on-websites/attached-files.js: the file's bytes as this script's own (Firefox)
+  const { ownBytes } = globalThis.Clotr; // attached-files.js: the file's bytes as this script's own (Firefox)
 
   // Formats people attach as pictures, by the name's ending (Windows often gives no type for HEIC).
   const PICTURE_NAME = /\.(?:jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?)$/i;
@@ -54,7 +54,6 @@
   // EXIF blocks often start with "Exif\0\0" before the TIFF structure.
   const tiffStart = (b) => (tag(b, 0, "Exif\0\0") ? b.subarray(6) : b);
 
-  // The TIFF structure's GPS position: { lat, lon } in degrees, or null.
   // Byte readers over a TIFF block in its own byte order: 16 and 32 bits, -1 past the end.
   function tiffReaders(tiff, littleEndian) {
     const r16 = (at) =>
@@ -112,6 +111,7 @@
     return entry && entry.type === 2 && entry.count >= 1 && entry.count <= 4 ? String.fromCharCode(tiff[entry.at]) : "";
   }
 
+  // The TIFF structure's GPS position: { lat, lon } in degrees, or null.
   function tiffGps(tiff) {
     if (tiff.length < 8) return null;
     const littleEndian = tag(tiff, 0, "II");
@@ -367,15 +367,12 @@
   }
 
   // ---------- Removing a photo's place, keeping the photo ----------
-  // "Clot this leak" swaps a typed detail for a label; a photo needs a different fix, since its place isn't a
-  // word on screen to replace. This rebuilds the file itself: the picture's own bytes (what a person actually
-  // looks at, and its EXIF Orientation) stay exactly as they were, while the GPS directory that named the
-  // place, and any XMP text packet that repeats it, are gone. A pure function: the same bytes in always give
-  // the same bytes out, and the input is never written to. Redrawing the photo on a canvas would re-encode it
-  // and couldn't promise the pixels come out byte for byte the same; this instead edits the file in place,
-  // reusing the same bounded readers above, so JPEG and PNG keep their original image data untouched. HEIC
-  // and WebP aren't rebuilt here (today's advice, "take the photo off before you send," still applies to
-  // those).
+  // "Clot this leak" swaps a typed detail for a label, but a photo's place isn't a word on screen. So this
+  // rebuilds the file: the picture's own bytes and its EXIF Orientation stay as they were, and the GPS
+  // directory and any XMP text packet that repeats the place are gone. The same bytes in always give the same
+  // bytes out, and the input is never written to. Redrawing on a canvas would re-encode the pixels, so this
+  // edits the file with the bounded readers above instead. HEIC and WebP aren't rebuilt here, and the advice
+  // to take the photo off before sending still applies to them.
 
   // IFD0's GPS pointer (does this TIFF structure carry a place at all) and its Orientation value (1 to 8, or
   // null), read the same bounded way tiffGps reads the position above: any oddity is "nothing to report",
@@ -466,8 +463,8 @@
   // A JPEG rebuilt without its place: every marker segment before the image data is walked once (the same
   // bounded way jpegExif reads it, at most 100 of them); the Exif segment that carried a GPS pointer is left
   // out, replaced by a fresh Orientation-only one when it had an Orientation tag to keep, and an XMP text
-  // segment is left out too if it names a GPSLatitude. Everything else -- every other segment, and the whole
-  // image data onward -- is copied exactly as it was. Returns null when nothing needed removing, or the file
+  // segment is left out too if it names a GPSLatitude. Everything else, every other segment and the whole
+  // image data onward, is copied exactly as it was. Returns null when nothing needed removing, or the file
   // doesn't parse this bounded way (the caller then keeps today's advice instead).
   function stripJpegPlace(b) {
     if (b[0] !== 0xff || b[1] !== 0xd8) return null;
@@ -655,7 +652,7 @@
   // A picture named "passport-scan.jpg" is likely a photo of one. A short list of clue words, read from the
   // name's words (split on _ - . spaces, camelCase and between letters and digits, lowercased, accents
   // dropped), single words and pairs, in English first and Spanish too. Never alone: "id", "card", "visa",
-  // "statement". Kept honest by a corpus of names (tests/corpus/picture-names.txt) held to the false-alarm
+  // "statement". Checked against a corpus of names (tests/corpus/picture-names.txt) held to the false-alarm
   // floor.
   const CLUES = [
     "passport",

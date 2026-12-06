@@ -1,4 +1,5 @@
-// E2E checks: Fail open: a broken Clotr never holds or loses a message. Run in order by ../run.js with one shared env (helpers from ../lib.js).
+// E2E checks for failing open, so a broken Clotr never holds or loses a message. Run in order by ../run.js with
+// one shared env (helpers from ../lib.js).
 "use strict";
 
 module.exports = async function (env) {
@@ -62,7 +63,7 @@ module.exports = async function (env) {
         page.logs.some((l) => l.includes("handler error")),
         "the failure wasn't logged",
       );
-      ctx.problems.length = before; // these errors were caused on purpose
+      ctx.problems.length = before; // this check caused these errors
     }),
   );
 
@@ -238,7 +239,7 @@ module.exports = async function (env) {
           );
         } finally {
           dropDir(dir);
-          ctx.problems.length = before; // broken on purpose
+          ctx.problems.length = before; // broken for this check
         }
       }).then(() =>
         withSite(ctx, "chatgpt", async (page) => {

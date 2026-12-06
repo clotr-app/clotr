@@ -331,9 +331,9 @@ async function main() {
       const sent = await page.evaluate(() => window.__sent.length);
       if (sent !== 1) throw new Error(`sent ${sent} messages`);
     });
-    // A VIN pasted on its own, with no label and no vehicle word, showed nothing in Firefox's practice chat until
-    // this was added. Typed with real key events: text a page's own script inserts (execCommand) no longer counts as
-    // the person's (the 1.2.1 scan's page-events finding), so a scripted insert can't stand in for a paste here.
+    // A VIN pasted on its own, with no label and no vehicle word, still gets a warning in Firefox's practice chat.
+    // Typed with real key events: text a page's own script inserts (execCommand) doesn't count as the person's,
+    // so a scripted insert can't stand in for a paste here.
     // Firefox automation can't read the closed warning, so Clot this leak tells what the warning was about: the box
     // then names the VIN's kind.
     await check("FFVIN1", "A VIN pasted on its own warns; Clot this leak covers it as a VIN (Firefox)", async () => {
@@ -464,7 +464,7 @@ const OWN_PAGES = [
   "FF19",
   "FF20",
 ];
-const SITE = "https://chat.newtool.example/"; // an AI chat Clotr doesn't recognize; this suite never touches the network
+const SITE = "https://chat.newtool.example/"; // an AI chat Clotr doesn't know; this suite never touches the network
 
 // FF15 needs a page that actually loads over https, since the popup only calls a site spotted once it's checked a
 // live page's title and chat box, and a blocked address like SITE above never gets that far. A throwaway local
@@ -1151,8 +1151,8 @@ async function ownPageChecks(check, firefox, ext) {
       async () => {
         // With Tourniquet on for an adult, a phone number showed no corner note at all in manual testing, even
         // though a Medicare number and a password worked the same way. This check runs against a real site
-        // through the actual on-websites/content.js/background.js pipeline, not the welcome page's practice box, which skips
-        // Tourniquet entirely; the extra host permission for that site was added above.
+        // through the actual on-websites/content.js/background.js pipeline, not the welcome page's practice box,
+        // which skips Tourniquet entirely; the extra host permission for that site was added above.
         const fixture = await startHttpsFixture(
           fs.readFileSync(path.join(__dirname, "pages", "textarea-chat.html"), "utf8"),
         );

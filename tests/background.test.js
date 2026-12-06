@@ -574,9 +574,9 @@ test("From a chat page, warning less on every site waits for a yes on Clotr's ow
   }
 });
 
-// A page's settings always include the salt its words were fingerprinted with. The page used to ask for the
-// salt separately, but that answer could arrive after the settings did, and anything sent in between went
-// unchecked against a team's word list.
+// A page's settings always include the salt its words were fingerprinted with. A separate answer for the
+// salt could arrive after the settings did, and anything sent in between would go unchecked against a team's
+// word list.
 test("Settings come with the salt that fingerprinted the team's words, the one kept", async () => {
   const bg = loadBackground("chrome");
   bg.setManaged({
@@ -634,7 +634,7 @@ test("holdFiles reaches the page: on under a policy by default, off with no poli
   assert.deepEqual(bg.calls.errors, []);
 });
 
-// A regression guard for the Team Pack pilot: an office's own kind, set to Ask before sending in the managed
+// A regression guard: an office's own kind, set to Ask before sending in the managed
 // policy, must still ask on a site the person themselves set to Just count. mergePolicy folds a custom kind's
 // response into requiredResponses, and settingsFor drops a site's "Just count" the moment any required
 // response holds (hasResponseFloor), so the content script falls back to the kind's own floored response
@@ -1049,8 +1049,8 @@ test("Firefox and Safari: a grant or a site change mid-load still registers the 
 });
 
 // Reading managed storage can take seconds in a browser that just started (2 to 9 s seen in Brave), and every
-// page waits on its settings, so the page ran on the defaults all that time: your "OK to share" and Log only
-// choices didn't apply yet (V2, V3). The policy is read once and again only when the admin changes it.
+// page waits on its settings, so the page would run on the defaults all that time, before your "OK to share"
+// and Log only choices apply. The policy is read once and again only when the admin changes it.
 test("The team's policy is read once for every page, and again only when the admin changes it", async () => {
   const bg = loadBackground("chrome");
   await bg.install();

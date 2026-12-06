@@ -1,4 +1,5 @@
-// E2E checks: First-time tips and "Why am I seeing this?". Run in order by ../run.js with one shared env (helpers from ../lib.js).
+// E2E checks: First-time tips and "Why am I seeing this?". Run in order by ../run.js with one shared env
+// (helpers from ../lib.js).
 "use strict";
 
 module.exports = async function (env) {
