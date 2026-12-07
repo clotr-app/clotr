@@ -1,24 +1,24 @@
-//! The never-read guarantee: three independent proofs that Clotr for Windows never watches every keystroke, every
-//! raw input event, every notification, or another window's pixels or text (outside the one message box the
-//! typing check reads, in the AI app in front) -- the same shape as `no_network.rs`'s proof that it never gains a
-//! network call, so a change that slips past one layer still trips another:
+//! The never-read guarantee. Three independent proofs that Clotr for Windows never watches every keystroke, every
+//! raw input event, every notification, or another window's pixels or text. The one exception is the message box
+//! the typing check reads, in the AI app in front. It has the same shape as `no_network.rs`'s proof, so a change
+//! that slips past one layer still trips another.
 //!
 //! 1. The built `clotr.exe`'s own import table (a function call reaches in, whatever the source looks like).
 //! 2. `Cargo.toml`'s declared `windows` crate features (a capability turned on before any function is even called).
-//! 3. The source (`TextPattern`/`ValuePattern`/`GetCurrentPattern`/`CurrentName` outside `paste_into_app.rs` and
-//!    `typing_check.rs`, and a read of a box's text anywhere but `typing_check.rs`, which asks `IsPassword` before every look
-//!    and every read) and the packaging manifest's capabilities.
+//! 3. The source and the packaging manifest's capabilities. `TextPattern`, `ValuePattern`, `GetCurrentPattern`
+//!    and `CurrentName` appear only in `paste_into_app.rs` and `typing_check.rs`. Only `typing_check.rs` reads a
+//!    box's text, and it asks `IsPassword` before every look and every read.
 //!
-//! Layer 2 never lists `Win32_UI_Input`: the `windows` crate's own feature tree makes
-//! `Win32_UI_Input_KeyboardAndMouse` (which `windows_events.rs` already turns on for the card's keyboard shortcut) imply it,
-//! so a literal check would fail on Clotr's own legitimate hotkey.
+//! Layer 2 doesn't list `Win32_UI_Input`. The `windows` crate's own feature tree makes
+//! `Win32_UI_Input_KeyboardAndMouse` imply it, and `windows_events.rs` already turns that on for the card's
+//! keyboard shortcut, so a literal check would fail on Clotr's own hotkey.
 //!
-//! Layer 1 never lists `GetAsyncKeyState`, `RegisterRawInputDevices` or `GetRawInputData` either, for a sharper
-//! reason found by actually running this check against the built app: the windowing library underneath every
-//! Tauri window already imports all three for its own mouse and drag handling, so they sit in the import table
-//! whether or not Clotr's own code ever calls them -- the check could never pass, and a real future call to one
-//! would look identical to the harmless baseline already there. Layer 3's source scan catches these instead: it
-//! reads Clotr's own files, where the dependency's calls don't appear.
+//! Layer 1 doesn't list `GetAsyncKeyState`, `RegisterRawInputDevices` or `GetRawInputData` either. Running this
+//! check against the built app showed why. The windowing library underneath every Tauri window already imports
+//! all three for its own mouse and drag handling, so they sit in the import table whether or not Clotr's own code
+//! calls them. The check could never pass, and a real future call would look identical to that baseline. Layer
+//! 3's source scan catches these instead, since it reads Clotr's own files, where the dependency's calls don't
+//! appear.
 
 use object::read::pe::{PeFile32, PeFile64};
 use object::{NameOrOrdinal, Object};
@@ -184,16 +184,17 @@ windows = { version = "0.62", features = [
 
 const UI_AUTOMATION_TEXT_TOKENS: &[&str] = &["TextPattern", "ValuePattern", "GetCurrentPattern", "CurrentName"];
 
-/// Polling or raw-input calls that would watch a keystroke or a mouse move without a hook -- forbidden everywhere
-/// in src/, paste_into_app.rs included: see the module doc for why layer 1 can't cover these two.
+/// Polling or raw-input calls that would watch a keystroke or a mouse move without a hook. They're forbidden
+/// everywhere in src/, paste_into_app.rs included. The module doc says why layer 1 can't cover them.
 const INPUT_WATCHING_TOKENS: &[&str] = &["GetAsyncKeyState", "RegisterRawInputDevices", "GetRawInputData"];
 
-/// The two places allowed to touch UI Automation's text patterns: `paste_into_app.rs` only to read which control has the
-/// keyboard (its id, never its text or value), for `card_placement.rs`'s focus-matching in `clipboard_check_rules.rs`, and `typing_check.rs`, the
-/// typing check.
+/// The two files allowed to touch UI Automation's text patterns. `paste_into_app.rs` only reads which control has
+/// the keyboard, by its id and never its text or value, for `card_placement.rs`'s focus-matching in
+/// `clipboard_check_rules.rs`. `typing_check.rs` is the typing check.
 const ALLOWED_FILES: &[&str] = &["paste_into_app.rs", "typing_check.rs"];
 
-/// Reading a box's text or value, or asking for the pattern that does: `typing_check.rs` alone, paste_into_app.rs included.
+/// Reading a box's text or value, or asking for the pattern that does. Only `typing_check.rs` may do this, and
+/// `paste_into_app.rs` may not.
 const BOX_READ_TOKENS: &[&str] = &["GetText(", "CurrentValue(", "DocumentRange(", "UIA_TextPatternId", "UIA_ValuePatternId"];
 
 /// The one file allowed to read a box.
@@ -325,9 +326,8 @@ fn the_source_scan_itself_catches_planted_calls() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("sneaky.rs"), "fn f() { let _ = TextPattern; }\n").unwrap();
-    // paste_into_app.rs is allowed to use a text pattern, but never an input-watching call -- both halves of the rule are
-    // proven in one planted file.
-    // paste_into_app.rs may use a text pattern but never read a box with one; typing_check.rs may read a box.
+    // paste_into_app.rs may use a text pattern, but never an input-watching call or a read of a box.
+    // typing_check.rs may read a box. The planted files prove both halves.
     std::fs::write(
         dir.join("paste_into_app.rs"),
         "fn f() { let _ = TextPattern; let _ = GetAsyncKeyState; let _ = r.GetText(5); }\n",

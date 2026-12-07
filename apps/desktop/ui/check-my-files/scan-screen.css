@@ -18,8 +18,8 @@
   --tm-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
   --tm-ease: cubic-bezier(0.22, 0.9, 0.26, 1);
 }
-/* Light's map, from its own tokens the way Plum's comes from Plum's: the side band as the well, orange for the
-   pulse with its darker orange for words. */
+/* Light's map takes its own tokens, as Plum's takes Plum's. The side band is the well, and the pulse is
+   orange, with a darker orange for words. */
 :root[data-theme="light"] {
   --tm-well: #f9f0e7;
   --tm-grid: rgba(117, 101, 90, 0.24);
@@ -319,7 +319,7 @@
 .wn-pers {
   fill: var(--tm-warn);
 }
-/* A bead per find, hanging off its folder: a red dot for worth a look, an amber triangle for personal details. */
+/* A bead per find, hanging off its folder. A red dot is worth a look, an amber triangle personal details. */
 .wsat {
   stroke: var(--tm-well);
   stroke-width: 1.5;
@@ -504,8 +504,8 @@
 .tm-card[data-s="personal"] .tm-lines i.hit {
   background: var(--tm-warn-fill);
 }
-/* Reading: an orange band steps down the five grey lines and back up, settling on each, 9 px apart. Still, it rests
-   on the middle line. */
+/* While a file is read, an orange band steps down the five grey lines and back up, settling on each, 9 px
+   apart. With motion off it rests on the middle line. */
 .tm-band {
   position: absolute;
   left: -12px;
@@ -549,8 +549,8 @@
     translate: 0 36px;
   }
 }
-/* A find: the band settles on its line and pulses softly, red for worth a look, amber (slower, quieter) for
-   personal details. */
+/* On a find the band settles on its line and pulses softly, red for worth a look and amber, slower and
+   quieter, for personal details. */
 .tm-hl {
   position: absolute;
   left: -12px;
@@ -846,8 +846,9 @@ svg.tm-clot {
   content: "\2713";
 }
 
-/* ---------- A clean moment: the calm tick list of what Clotr looked for, the honest-limits line, one next
-   step. Same checkmark as a finished phase, so "done" reads the same way everywhere on this screen. ---------- */
+/* ---------- A clean moment ---------- */
+/* The calm tick list of what Clotr looked for, the limits line and one next step. It uses the same checkmark
+   as a finished phase, so "done" reads the same way everywhere on this screen. */
 .clean-list {
   margin: 0 0 var(--s-3);
   padding: 0;
@@ -958,7 +959,7 @@ svg.tm-clot {
   border: 1px solid var(--faint);
   box-shadow: var(--edge);
 }
-/* The finds as they come in, in the same groups as Results: a fold per group, rows only ever added at the end. */
+/* The finds as they come in, in the same groups as Results, a fold per group with rows added at the end. */
 .feed-groups {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1098,9 +1099,10 @@ svg.tm-clot {
 :root[data-motion="still"] .tm-dot {
   display: none;
 }
-/* Nobody's touched the window for a while (main-window.js's data-idle): the board goes still the same way, so a long scan
-   left alone doesn't keep asking for a frame every refresh. Off rather than paused, so a plaster that lands while
-   idle shows at once instead of holding on its first, invisible frame. */
+/* Nobody's touched the window for a while (main-window.js's data-idle). The board goes still the same way,
+   so a long scan left alone doesn't keep asking for a frame every refresh. Animations are off rather than
+   paused, so a plaster that lands while idle shows at once instead of holding on its first, invisible
+   frame. */
 :root[data-idle="true"] .tm * {
   animation: none !important;
 }

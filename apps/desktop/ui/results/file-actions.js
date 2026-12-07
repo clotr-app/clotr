@@ -1,33 +1,33 @@
-// Clotr for Windows -- Results' actions: Move it
-// somewhere private and Move to the Recycle Bin for every kind, one function per action, each callable on one
-// file or a whole bundle in a single call, each answering with one
-// result per file the views can show straight away. Nothing here draws anything, reads `document`, or touches
-// results-screen.js, guided-cards.js or detailed-view.js. Both views use these actions.
+// The Results actions in Clotr for Windows, Move it somewhere private and Move to the Recycle Bin, for every
+// kind. Each function takes one file or a whole bundle and answers with one result per file that the views
+// can show straight away. Both views use these, and this file never draws, reads `document` or touches
+// results-screen.js, guided-cards.js or detailed-view.js.
 "use strict";
 
 (() => {
   function indexesOf(files) {
-    return (Array.isArray(files) ? files : [files]).map((f) => (typeof f === "number" ? f : f.index));
+    return (Array.isArray(files) ? files : [files]).map((file) => (typeof file === "number" ? file : file.index));
   }
 
-  // Windows' own folder picker, opened on OneDrive's Personal Vault when this PC has one. Hands back the chosen
-  // folder's own name (never its path -- Rust keeps that, the same way scan_pick_folders already does) or null if
-  // the person closed the dialog without choosing anywhere. movePrivate calls this itself the first time a scan
-  // hasn't had a folder chosen yet, so a view only needs to call it directly for "choose a different folder".
+  // Windows' own folder picker, opened on OneDrive's Personal Vault when this PC has one. It hands back the
+  // chosen folder's name, or null if the person closed the dialog. Rust keeps the path, as scan_pick_folders
+  // does. movePrivate calls this itself when a scan has no folder chosen yet, so a view only calls it
+  // directly for "choose a different folder".
   async function pickPrivateFolder() {
     const { call } = globalThis.ClotrApp;
     const folder = await call("move_pick_folder");
     return folder ? { folder } : null;
   }
 
-  // Move it somewhere private, on one file or a bundle: moves every file into the folder already chosen this
-  // scan, picking one first if none has been chosen yet (Rust's own `scan_move` refuses the whole call with
-  // "not-allowed" only in that one case; every other refusal is per file, below). One result per file, in the
-  // same order as `files`: `{ index, moved, reason }`, `reason` set only when `moved` is false -- "changed" (the
-  // file was edited or replaced since the scan looked at it), "linked" (the chosen folder or the file itself is a
-  // link), "not-found" (the folder or the file is gone), "outside" (the computed destination didn't stay inside
-  // the chosen folder), "not-moved" (the move itself failed) or "not-allowed" (the scan ended, or the person
-  // closed the folder picker without choosing anywhere).
+  // Moves each file into the folder chosen this scan, picking one first if there's none yet. Rust's
+  // `scan_move` refuses the whole call only in that case. Otherwise it answers `{ index, moved, reason }`
+  // per file, in the order of `files`, with `reason` set only when `moved` is false.
+  //   "changed"      the file was edited or replaced since the scan looked at it
+  //   "linked"       the chosen folder or the file itself is a link
+  //   "not-found"    the folder or the file is gone
+  //   "outside"      the computed destination didn't stay inside the chosen folder
+  //   "not-moved"    the move itself failed
+  //   "not-allowed"  the scan ended, or the person closed the folder picker without choosing
   async function movePrivate(files) {
     const indices = indexesOf(files);
     if (!indices.length) return [];
@@ -50,11 +50,9 @@
     return globalThis.ClotrResults.action("scan_unmove", { index });
   }
 
-  // Move to the Recycle Bin, open to every kind now (not only a text file's own key or password find): one file
-  // or a bundle, one result per file in the same order as `files`: `{ index, recycled, reason }`, `reason` set
-  // only when `recycled` is false (today always "changed" or "not-allowed", `scan_recycle`'s own guard). One call
-  // from a view's own side (an array in, an array back); `scan_recycle` itself still acts one file at a time
-  // underneath, the same as every other bundle action in results-screen.js (Ignore, Leave this folder out).
+  // Moves one file or a bundle to the Recycle Bin and answers `{ index, recycled, reason }` per file, in
+  // the order of `files`. `scan_recycle`'s guard sets `reason` to "changed" or "not-allowed" when
+  // `recycled` is false. Underneath it acts one file at a time, like results-screen.js's bundle actions.
   async function recycle(files) {
     const indices = indexesOf(files);
     const results = [];

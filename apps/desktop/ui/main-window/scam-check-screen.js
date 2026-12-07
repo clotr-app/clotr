@@ -130,11 +130,11 @@
     prob_prize: [23],
   };
 
-  // Plain data for a sources line, so it's testable without the DOM: one entry per number, grouping
-  // consecutive entries from the same source the way check.js's own sourceLine reads aloud.
+  // Plain data for a sources line, so it's testable without the DOM. It gives one entry per number, and
+  // sourceLine groups consecutive entries from the same source the way check.js's own sourceLine reads aloud.
   function sourceCites(numbers) {
-    return numbers.map((n) => {
-      const [who, title, href] = SOURCES[n];
+    return numbers.map((number) => {
+      const [who, title, href] = SOURCES[number];
       return { who: WHO[who], title, href };
     });
   }

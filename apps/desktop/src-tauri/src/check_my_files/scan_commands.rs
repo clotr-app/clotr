@@ -14,8 +14,8 @@ use tauri_plugin_dialog::DialogExt;
 
 // ---------- Leave out of scans: kept in Rust, shown to the page by name and parent only ----------
 
-/// Settings' *Add a folder* and *Add a file*: Windows' own picker, each pick kept in the store by its path (the person
-/// chose it). The page hears back only the settings view, whose list names each one and its parent.
+/// Settings' *Add a folder* and *Add a file* open Windows' own picker. Each pick is kept in the store by its path,
+/// since the person chose it. The page hears back only the settings view, whose list names each one and its parent.
 #[tauri::command]
 pub(crate) async fn scan_exclude_pick(
     window: WebviewWindow,
@@ -45,7 +45,7 @@ pub(crate) async fn scan_exclude_pick(
     Ok(settings_view(&clotr))
 }
 
-/// Settings' *Add a type*: ".log", "csv" and the like (the store checks it's a dot and letters or digits).
+/// Settings' *Add a type*, like ".log" or "csv". The store checks it's a dot and letters or digits.
 #[tauri::command]
 pub(crate) async fn scan_exclude_type(
     window: WebviewWindow,
@@ -60,8 +60,8 @@ pub(crate) async fn scan_exclude_type(
     Ok(settings_view(&clotr))
 }
 
-/// *Leave this folder out* and *Leave files like this out*, on a file the last scan handed over: by its index,
-/// never a path from the page. Hands back the new entry's id (for Undo) and its name and parent.
+/// *Leave this folder out* and *Leave files like this out*, on a file the last scan handed over, by its index
+/// instead of a path from the page. It hands back the new entry's id for Undo, and its name and parent.
 #[tauri::command]
 pub(crate) async fn scan_exclude_from(
     window: WebviewWindow,
@@ -134,8 +134,8 @@ pub(crate) async fn scan_pick_folders(
 
 // ---------- A scan's record and plan ----------
 
-/// When the last Full scan finished and how many files it kept, for Settings and the Scan screen; null before
-/// the first one (or once History was cleared). `again` marks a record an older version wrote, which no scan goes
+/// When the last Full scan finished and how many files it kept, for Settings and the Scan screen. It's null before
+/// the first one, or once History was cleared. `again` marks a record an older version wrote, which no scan goes
 /// by, so the Scan screen can say why this scan reads everything.
 pub(crate) fn full_scan_view(store: &store_file::Store) -> Value {
     match store.baseline_summary() {
@@ -145,9 +145,9 @@ pub(crate) fn full_scan_view(store: &store_file::Store) -> Value {
     }
 }
 
-/// The record a scan of `kind` goes by, so it reads only what's new or changed: the last Full scan's, for Quick,
-/// and for a later Full unless the person chose to read everything again. None for Folders I choose, and none
-/// while the record is an older version's (`Store::baseline`), so Quick and Full read everything in their reach.
+/// The record a scan of `kind` goes by, so it reads only what's new or changed. Quick uses the last Full scan's,
+/// and so does a later Full unless the person chose to read everything again. Folders I choose gets none, and so
+/// does any scan while the record is an older version's (`Store::baseline`), so it reads everything in reach.
 fn scan_baseline(store: &store_file::Store, kind: &str, again: Option<bool>) -> Option<Arc<store_file::Baseline>> {
     match kind {
         "quick" => store.baseline().map(Arc::new),
@@ -156,8 +156,8 @@ fn scan_baseline(store: &store_file::Store, kind: &str, again: Option<bool>) -> 
     }
 }
 
-/// Testing only: CLOTR_SCAN_ROOT points every kind at one fixture folder, so a check is deterministic on whatever
-/// PC runs it; CLOTR_SCAN_DRIVES and CLOTR_SCAN_FLOOR stand in for the fixed drives and Quick's floor.
+/// In test builds, CLOTR_SCAN_ROOT points every kind at one fixture folder, so a check gives the same result on
+/// whatever PC runs it. CLOTR_SCAN_DRIVES and CLOTR_SCAN_FLOOR stand in for the fixed drives and Quick's floor.
 #[cfg(feature = "dk-test-app")]
 fn scan_test_dir(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).map(PathBuf::from)
@@ -186,10 +186,10 @@ fn scan_floor() -> Vec<(PathBuf, String)> {
 fn plan_ctx(clotr: &Clotr, store: &store_file::Store) -> scan_plan::PlanCtx {
     scan_plan::PlanCtx {
         salt: store.scan_salt(),
-        // Ignore: a file is only ever left out here, by its own fingerprint, never remembered as "clean" or
+        // An ignored file is only left out here, by its own fingerprint. It isn't remembered as "clean" or
         // carried as a path.
         ignored: Arc::new(store.ignored_files()),
-        // Leave out of scans: the folders, files and types the person chose, in Settings or on a Results card.
+        // The folders, files and types the person chose to leave out, in Settings or on a Results card.
         excluded: Arc::new(store.exclusions()),
         skip: vec![data_dir(), clotr.webview_dir.clone()],
         personal: scan_rules::personal_places(),
@@ -200,11 +200,12 @@ fn plan_ctx(clotr: &Clotr, store: &store_file::Store) -> scan_plan::PlanCtx {
 
 // ---------- A scan, from start to stop ----------
 
-/// Starts a scan of `kind` ("quick", "full" or "chosen") and hands back only whether a Full scan has run yet: the
-/// files themselves come from `scan_batch`, a batch at a time, by index, never a path. Quick reads Downloads,
-/// Desktop, Documents and Pictures with code projects left out, and only what's new or changed there once a Full
-/// scan has run; Full reads every fixed drive but Windows' own folders; Chosen reads the folders from Windows' own
-/// picker.
+/// Starts a scan of `kind` ("quick", "full" or "chosen") and hands back only whether a Full scan has run yet.
+/// The files themselves come from `scan_batch`, a batch at a time, by index, never a path.
+/// - Quick reads Downloads, Desktop, Documents and Pictures with code projects left out, and once a Full scan has
+///   run, only what's new or changed there.
+/// - Full reads every fixed drive except Windows' own folders.
+/// - Chosen reads the folders from Windows' own picker.
 /// Clotr's own data folder is never read, whatever the kind.
 #[tauri::command]
 pub(crate) async fn scan_start(
@@ -246,8 +247,8 @@ pub(crate) async fn scan_start(
 
 /// The next files the walk found, up to a batch, with what it has skipped so far and the counting walk's total.
 /// `settled` names the files the page has finished checking since it last asked, and `keep` the ones among them it
-/// still needs (finds, and files it couldn't read); every other settled file is let go, so a scan of a whole drive
-/// never holds more than a couple of batches of paths.
+/// still needs, its finds and files it couldn't read. Every other settled file is let go, so a scan of a whole
+/// drive holds at most a couple of batches of paths.
 #[tauri::command]
 pub(crate) async fn scan_batch(
     window: WebviewWindow,
@@ -266,8 +267,8 @@ pub(crate) async fn scan_batch(
 }
 
 /// The page read every file the walk handed over (`completed`), or stopped early. A Full scan that got through
-/// every drive leaves its record here for the next Quick or Full one, without the files named in `unread`, and with
-/// the ones in `flagged` (worth a look this time) carrying that bit forward.
+/// every drive leaves its record here for the next Quick or Full one. The files named in `unread` stay out of it,
+/// and the ones in `flagged`, worth a look this time, carry that bit forward.
 #[tauri::command]
 pub(crate) async fn scan_end(
     window: WebviewWindow,
@@ -289,9 +290,9 @@ pub(crate) async fn scan_end(
     Ok(json!({ "fullScan": full_scan_view(&lock(&clotr.store)) }))
 }
 
-/// A file's bytes, by the index `scan_batch` handed it over under (never a path from the page). Fails soft: an
-/// unreadable file comes back as "locked" (4.3), never silently empty or "clean" -- the walker already found it,
-/// so a read failing here almost always means another program has it open.
+/// A file's bytes, by the index `scan_batch` handed it over under, never a path from the page. An unreadable file
+/// comes back as "locked", not empty or "clean". The walker already found it, so a read failing here almost always
+/// means another program has it open.
 #[tauri::command]
 pub(crate) async fn scan_next(
     window: WebviewWindow,
@@ -307,7 +308,7 @@ pub(crate) async fn scan_next(
     }
 }
 
-/// Stop: no further file is read, however much of the scan was left.
+/// Stops the scan, so no further file is read, however much was left.
 #[tauri::command]
 pub(crate) async fn scan_cancel(window: WebviewWindow, clotr: State<'_, Arc<Clotr>>) -> Result<(), String> {
     only(&window, "main")?;

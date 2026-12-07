@@ -1,16 +1,16 @@
-// The web view's files that come from elsewhere, written into ui/dist/ (ignored by git, never edited by hand):
-// - clotr-engine.js: Clotr's engine bundle (tools/engine-bundle.js --scans: the extension's detection, decisions,
-//   words and move-file cleaning, with ClotrHost, plus Look back's and Extension check's shared readers),
-//   byte for byte. The scan worker loads it alone: attachments.js, pictures.js, zip.js and
-//   lookback-core.js all ride along in it now, so they aren't copied separately below.
-// - warning-ui.js and ui-styles.js: the browser's own warning, unchanged, which the card reuses;
-// - app-words.js: the words only the apps use (apps/locales/*.json) as ClotrAppWords;
-// - ai-sites.js: Extension check's AI site list (extension/ai-sites.json) as ClotrAiSites, so results-screen.js never
-//   needs fetch() for its own bundled data;
-// - kit/: the suite's tokens and parts, Recursive variable font, Atkinson assets and their SIL OFL licences,
-//   which the main window wears, byte for byte.
-// A file is written only when it changed, so a build that runs this (build.rs) doesn't start the next build again.
-// Usage: node tools/prepare-ui.js
+// Writes the web view's files that come from elsewhere into ui/dist/, which git ignores and nobody edits.
+// - clotr-engine.js is Clotr's engine bundle from tools/engine-bundle.js with scans on, byte for byte. It
+//   holds the extension's detection, decisions, words and move-file cleaning, with ClotrHost, plus Look
+//   back's and Extension check's shared readers. The scan worker loads it alone, since attachments.js,
+//   pictures.js, zip.js and lookback-core.js ride along in it.
+// - desktop-features.js says which Cargo features the build turned on, as ClotrDesktopFeatures.
+// - warning-ui.js and ui-styles.js are the browser's own warning, unchanged, which the card reuses.
+// - app-words.js carries the words only the apps use (apps/locales/*.json) as ClotrAppWords.
+// - ai-sites.js is Extension check's AI site list (extension/ai-sites.json) as ClotrAiSites.
+// - kit/ holds the suite's tokens and parts, the Recursive variable font, the Atkinson fonts and their
+//   SIL OFL licences, which the main window wears, byte for byte.
+// A file is written only when it changed, so a build that runs this (build.rs) doesn't start the next
+// build again. Run it with node tools/prepare-ui.js.
 "use strict";
 
 const fs = require("fs");
@@ -36,9 +36,9 @@ function words() {
   return `// Written by apps/desktop/tools/prepare-ui.js from apps/locales/*.json; never edit or commit this file.\nglobalThis.ClotrAppWords = ${JSON.stringify(all, null, 1)};\n`;
 }
 
-// Extension check's AI site list: a classic-script copy of extension/ai-sites.json, the same
-// way app-words.js carries the locale files in, so the page never needs `fetch()` for its own bundled data (the
-// network rule bans the call outright, not just a remote address).
+// Extension check's AI site list, as a classic-script copy of extension/ai-sites.json. It's carried in
+// the same way app-words.js carries the locale files, so the page never needs `fetch()` for its own
+// bundled data. The network rule bans the call outright, whatever the address.
 function aiSites() {
   const data = fs.readFileSync(path.join(ROOT, "extension", "ai-sites.json"), "utf8");
   JSON.parse(data); // a broken file stops the build, not the app

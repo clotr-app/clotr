@@ -1,10 +1,9 @@
-// Clotr for Windows' tray flyout: the line shield and the status, in the same words Home uses
-// (main.rs's status() decides it), and four actions. The window stays alive between opens (main.rs shows and
-// hides it rather than rebuilding it), so a fresh home_status.rs reading comes with every focus, not just the first.
+// The tray flyout of Clotr for Windows. It shows the line shield, the status in the same words Home uses
+// (main.rs's status() decides it) and four actions. main.rs shows and hides the window between opens
+// instead of rebuilding it, so every focus brings a fresh home_status.rs reading.
 //
-// The window is sized to the panel's own content: a ResizeObserver reports its real height (and width, which
-// never really changes) to Rust, which places the window above the tray icon at that size. Without this, a guessed
-// window size leaves an empty gap, or sits further from the icon than it needs to.
+// A ResizeObserver reports the panel's real size to Rust, which places the window above the tray icon at
+// that size. A guessed window size would leave an empty gap or sit further from the icon than it needs to.
 (() => {
   "use strict";
   const W = globalThis.ClotrWords;
@@ -13,7 +12,8 @@
 
   const TITLE = { quiet: "ws.quiet", look: "ws.look", paused: "ws.pausedNow", notRunning: "ws.notRunning" };
 
-  // The same second line Home's kicker shows (home-screen.js): a plain count of the AI apps on this PC, never which.
+  // The same second line Home's kicker shows (home-screen.js). It counts the AI apps on this PC without
+  // naming them.
   function kickerFor(status, checked, covered) {
     if (status === "paused") return W.t("ws.kickerPaused");
     if (covered === 0) return W.t("ws.kickerNone");
@@ -22,8 +22,8 @@
     return W.t("ws.kickerQuiet", checked);
   }
 
-  // The same Look Settings picks for the main window (main-window.js's applyLook), so the flyout never looks like a
-  // different app from the one it opens.
+  // The same Look that Settings picks for the main window (main-window.js's applyLook), so the flyout matches
+  // the app it opens.
   function applyLook(look) {
     const theme = look === "dark" ? "ember" : look;
     if (theme === "light" || theme === "plum" || theme === "ember") document.documentElement.dataset.theme = theme;
@@ -51,7 +51,7 @@
     }
     // The same button says "Resume now" once paused, so it always undoes what it just did.
     $("flyout-pause").textContent = W.t(paused ? "ws.trayResume" : "ws.trayPause");
-    // A fresh, real reading of the state: any confirmation showing (and its auto-close) steps aside for it.
+    // A fresh reading of the state replaces any confirmation still showing, and cancels its auto-close.
     clearTimeout(closeTimer);
     $("flyout-actions").hidden = false;
   }
@@ -71,8 +71,8 @@
     $(id).addEventListener("click", () => call(command).catch(() => {}));
   }
 
-  // A brief confirmation in the flyout itself (never a new window, never taking focus) -- the
-  // actions step aside for a moment, the title and kicker say what just happened, then it closes by itself.
+  // A brief confirmation inside the flyout, without a new window or taking focus. The actions step aside,
+  // the title and kicker say what just happened, and then the flyout closes by itself.
   let closeTimer = null;
   function confirmPause({ paused, pausedUntil }) {
     $("flyout-shield").dataset.status = paused ? "paused" : "quiet";
@@ -93,8 +93,8 @@
     }
   }
 
-  // Tells Rust the panel's real size, so the window is sized and placed from it rather than a guess. Fires
-  // once as soon as the observer starts, and again whenever the content's height changes (a longer status line).
+  // Tells Rust the panel's real size, so the window is sized and placed from it. Fires once when the
+  // observer starts, and again whenever the content's height changes, as with a longer status line.
   let watching = null;
   function fit() {
     const r = $("flyout-panel").getBoundingClientRect();
@@ -116,10 +116,10 @@
     $("flyout-pause").addEventListener("click", onPause);
     wire("flyout-quit", "flyout_quit");
     watchSize();
-    // The window itself keeps focus until a click elsewhere hides it (main.rs); Esc does the same from in here.
+    // The window keeps focus until a click elsewhere hides it (main.rs). Esc does the same from in here.
     window.addEventListener("focus", refresh);
-    window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") call("close_flyout").catch(() => {});
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") call("close_flyout").catch(() => {});
     });
   }
 

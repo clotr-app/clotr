@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const MAX_MESSAGE: usize = 1024 * 1024;
 static PIPE_AVAILABLE: AtomicBool = AtomicBool::new(true);
 
+// ---------- Which browser may start the bridge ----------
+
 const BROWSER_SIGNERS: [(&str, &str); 5] = [
     ("chrome.exe", "Google LLC"),
     ("brave.exe", "Brave Software, Inc."),
@@ -31,6 +33,8 @@ pub fn browser_parent_rejection(image: &str, signer: Option<&str>) -> Option<&'s
         Some("the parent browser signature did not match its name")
     }
 }
+
+// ---------- Framing a message ----------
 
 pub fn is_available() -> bool {
     PIPE_AVAILABLE.load(Ordering::Relaxed)
@@ -61,6 +65,8 @@ fn write_frame(writer: &mut impl Write, value: &Value) -> io::Result<()> {
     writer.write_all(&bytes)?;
     writer.flush()
 }
+
+// ---------- Checking the process on the other end ----------
 
 #[cfg(windows)]
 const PIPE_NAME: &str = r"\\.\pipe\Clotr.OneClotr";
@@ -118,6 +124,8 @@ fn is_expected_process(pid: u32, executable: &str) -> bool {
         .map(|image| sibling_executable(executable).is_ok_and(|expected| same_resolved_path(&image, &expected)))
         .unwrap_or(false)
 }
+
+// ---------- The pipe ----------
 
 #[cfg(windows)]
 fn owner_only_attributes() -> io::Result<(

@@ -1,8 +1,8 @@
-//! A stand-in "AI app" for the DK checks (built only with the dk-test-app feature, never part of Clotr): a plain
-//! window titled "DK test AI app" with a chat-shaped text box (a "Send" button beside it) and a password box, so a
-//! check can bring an AI app to the front, paste or type into it and see that Clotr's card never takes the
-//! keyboard from it, and that the typing check reads the chat box and never the password box. UI Automation names
-//! the boxes by their control ids: 101 the chat box, 102 the password box, 103 Send.
+//! A stand-in "AI app" for the DK checks, built only with the dk-test-app feature and never part of Clotr.
+//! It's a plain window titled "DK test AI app" with a chat-shaped text box, a "Send" button beside it, and a
+//! password box. A check brings it to the front and pastes or types into it. Clotr's card must leave it the
+//! keyboard, and the typing check must read the chat box and skip the password box.
+//! UI Automation names the boxes by their control ids, 101 for the chat box, 102 the password box and 103 Send.
 
 #![windows_subsystem = "windows"]
 

@@ -1,7 +1,7 @@
 // Clotr for Windows — Results and Extension check's results section: what a scan found, by index into the
-// walker's own list (scan-screen.js), never a path or a value on this page. Extension check runs its own read here
-// (ext_check's readers) through `extcheck-core.js`, the same pure logic and the same result shape the browser
-// extension's own extcheck.js uses, so the two platforms give the same answer from the same record.
+// walker's own list (scan-screen.js), never a path or a value on this page. Extension check runs its own read
+// here (ext_check's readers) through `extcheck-core.js`, the same pure logic and the same result shape the
+// browser extension's own extcheck.js uses, so the two platforms give the same answer from the same record.
 "use strict";
 
 (() => {
@@ -58,8 +58,8 @@
   ]);
   const ORANGE = new Set(["password", "otp_secret", "card_code", "gift_card", "credit_card"]);
 
-  // Red is today's hand list plus every key in the engine's credentials group (finding-groups.js's isKeyKind),
-  // except the two the orange list keeps.
+  // Red is the hand list above plus every key in the engine's credentials group (finding-groups.js's
+  // isKeyKind), except the ones the orange list keeps.
   function isRed(id) {
     if (RED.has(id)) return true;
     if (ORANGE.has(id)) return false;
@@ -74,9 +74,8 @@
 
   // ---------- Which files count, and what each can take ----------
 
-  // Move to the Recycle Bin: every kind that needs a look -- a key or password, an ID, a photo's place or a
-  // card/bank number -- not only a password or key in a text file, since the same offer now reaches an ID
-  // photo or a scanned document just as well.
+  // Move to the Recycle Bin is offered for every kind that needs a look: a key or password, an ID, a photo's
+  // place, or a card or bank number. It fits an ID photo or a scanned document as well as a text file.
   function canRecycle(file) {
     return isWorthALook(file);
   }
@@ -113,8 +112,8 @@
     return Boolean(file.found && Object.keys(file.found).length);
   }
 
-  // Office and PDF (scan_rules.rs's "doc" category) have no automatic fix yet; a picture only offers "without the
-  // place" when WebView2 can redraw it (not HEIC); plain text offers "with them hidden".
+  // Office and PDF (scan_rules.rs's "doc" category) have no automatic fix yet; a picture only offers "without
+  // the place" when WebView2 can redraw it (not HEIC); plain text offers "with them hidden".
   function canHideText(file) {
     return file.kind === "text";
   }
@@ -168,23 +167,25 @@
 
   // ---------- The screen's state ----------
 
-  // Detailed mode itself -- the left rail of filters, the grouped list, the file always open on the right --
-  // is what detailed-view.js draws into #res-workbench by renderFiles() below. GROUP_DOT stays here too: Save a
-  // summary's own preview (renderSummaryPreview) reads it for a group's own dot, same as before.
+  // Detailed mode itself is drawn by detailed-view.js into #res-workbench, through renderFiles() below.
+  // GROUP_DOT stays here because Save a summary's preview (renderSummaryPreview) reads it too.
   const GROUP_DOT = { keys: "err", ids: "err", photos: "soon", money: "soon", projects: "test", contact: "test" };
 
   let lang = "en";
-  let appVersion = ""; // "Report a problem" (res-report): this draw()'s own view.appVersion and view.osVersion,
-  let osVersion = ""; // so its click needs no second round trip to Rust
+  // "Report a problem" (res-report) reads these from draw()'s view, so its click needs no round trip to Rust.
+  let appVersion = "";
+  let osVersion = "";
   // The last finished scan's own list (scan-screen.js's `setFiles`), each
   // `{ index, name, folder, ext, size, kind, found, fps, dupOf }`.
   let files = [];
   let scanKind = "quick";
   let scanCounts = {};
-  let scanSince = null; // a Full that read only what changed: when the record it went by was made (scan-screen.js)
+  // A Full that read only what changed: when the record it went by was made (scan-screen.js).
+  let scanSince = null;
   let scanGeneration = null; // the generation belonging to the cards currently shown
   let scanFilesRead = 0;
-  let scanEnding = null; // how the finish ended (scan-screen.js's endingOf), for Save a summary's opening line
+  // How the finish ended (scan-screen.js's endingOf), for Save a summary's opening line.
+  let scanEnding = null;
   let scanNotRead = null; // the finish's own not-read counts, so Save a summary never counts them again
   let scanFilesEarlier = 0; // unchanged files re-read because they were worth a look last time
   let hasScanned = false; // once a scan has finished or stopped, Save a summary has something to build from
@@ -195,7 +196,7 @@
   // file that needs a look has one of these.
   let settledIndexes = new Set();
   // Tell only what's new: set only after a weekly check found something it hadn't seen before
-  // (scan-screen.js's own call to weekly_check_done), so a row can say "New" without Results needing to know why.
+  // (scan-screen.js's own call to weekly_check_done), so a row can say "New" without Results knowing why.
   let newIndexes = new Set();
   // Move to the Recycle Bin, with undo: session-level only, same as Ignore.
   let recycledIndexes = new Set();
@@ -207,17 +208,16 @@
   let needsEntries = []; // every entry that needs a look, copies folded, for "all looked at"
 
   // Guided vs Detailed: "detailed" or "guided" once chosen, null until then, when the chooser shows instead
-  // of either. The walk's own cards (guided-cards.js, pure) and where it was: a module-level var is session memory
-  // enough, since this window stays open for the scan it's for; the next scan's own setFiles() starts the
-  // walk over.
+  // of either. The walk's own cards (guided-cards.js, pure) and where it was: a module-level var is session
+  // memory enough, since this window stays open for the scan it's for; the next scan's own setFiles() starts
+  // the walk over.
   let resultsMode = null;
   let guidedCards = [];
   let guidedIndex = 0;
-  // A short walk rail: one entry per step instead of one per card (a Full scan's own rail used to grow one
-  // entry per file, 19 and on, since bundling alone never folds files spread across many places). A step past
-  // its own first five cards stays collapsed until "Show all" names it here; the step the walk is on now
-  // always opens on its own, so the rail never hides where you are. Reset by the next scan same as
-  // guidedIndex, never the plan's own ticks.
+  // The walk rail has one entry per step, not one per card, since bundling alone can't fold files spread
+  // across many places. A step past its first five cards stays collapsed until "Show all" names it here.
+  // The step the walk is on always opens, so the rail never hides where you are. The next scan resets this,
+  // like guidedIndex, but leaves the plan's ticks alone.
   const RAIL_PAGE = 5;
   let railExpanded = new Set();
   const areaSummary = new Map();
@@ -344,7 +344,7 @@
   }
 
   // The one point where Detailed mode draws: the left rail of filters, the grouped list and the file pane all
-  // live in detailed-view.js's ClotrDetailed. results.js hands it this scan's files and the shared
+  // live in detailed-view.js's ClotrDetailed. This file hands it this scan's files and the shared
   // ignored/settled/recycled/new sets Guided also reads and writes, plus one callback so an action taken here
   // still ticks the plan Guided shares and still updates "You've looked at everything" the same way Guided's
   // own actions do.
@@ -359,8 +359,8 @@
     if (section.hidden || !workbench || !globalThis.ClotrDetailed) return;
     renderSummary(findingsModule().buildView(files).totals);
     globalThis.ClotrDetailed.render(workbench, {
-      // The workbench reads a copy's other folders as plain names on its lead file (scan-coverage.js's fold); `files`
-      // itself stays raw, `dupOf` and all, for finding-groups.js's and guided-cards.js's own folds.
+      // The workbench reads a copy's other folders as plain names on its lead file (scan-coverage.js's fold);
+      // `files` itself stays raw, `dupOf` and all, for finding-groups.js's and guided-cards.js's own folds.
       files: globalThis.ClotrScope ? globalThis.ClotrScope.foldCopies(files) : files,
       lang,
       fmt,
@@ -376,14 +376,15 @@
 
   // ---------- What to do: the plan ----------
 
-  // A short plan built from this scan's own finds (what-to-do-plan.js), above Results, worst first, grouped by the
-  // action it calls for. Only a step's own id is kept between visits, through the app's one writer
+  // A short plan built from this scan's own finds (what-to-do-plan.js), above Results, worst first, grouped
+  // by the action it calls for. Only a step's own id is kept between visits, through the app's one writer
   // (store_file.rs's own `planTicked`, wire()'s `save`), never what it found.
 
   const PLAN_FILES_CAP = 8;
   const PLAN_PRIORITY = { keys: 1, idPhotos: 2, idDocs: 2, money: 3, photoPlace: 5, leaveOutFolders: 6 };
 
-  let saveSettings = null; // wire()'s own `save`: the settings round trip through the one writer (main-window.js)
+  // wire()'s `save`, the settings round trip through the one writer (main-window.js).
+  let saveSettings = null;
   let planTickedIds = new Set(); // this window's own copy of settings.planTicked, kept current by draw()
 
   function planTicked() {
@@ -423,9 +424,8 @@
     return strip;
   }
 
-  // Clotr only fixes a file itself where doing so can't go wrong (a photo's place, same as its own card in
-  // Results): every other step points at the file and leaves the change -- a new password, a moved folder --
-  // to Windows and the person, never to Clotr.
+  // Clotr only fixes a file itself where that can't go wrong, like a photo's place. Every other step points
+  // at the file and leaves the change, such as a new password or a moved folder, to the person.
   function planFileChip(file, step) {
     const kids = [createNode("span", { textContent: `${findingsModule().placeLine(file)} · ${file.name}` })];
     const open = createNode("button", {
@@ -576,11 +576,9 @@
   }
 
   function setFiles(nextFiles, meta = {}) {
-    // Kept raw, `dupOf` and all: finding-groups.js's own foldCopies (buildView, needsEntries below) and guided-cards.js's
-    // buildCards each do their own fold from this same list, in Detailed and Guided alike. Folding here first
-    // (scan-coverage.js's own foldCopies, built for a different line -- the skipped-folders summary) used to run
-    // before either of those and leave no `dupOf` chain for them to find, so `entry.copies` read empty in
-    // both views.
+    // Kept raw, `dupOf` and all. finding-groups.js's foldCopies (buildView, needsEntries below) and
+    // guided-cards.js's buildCards each fold this same list themselves. Folding here first would leave them
+    // no `dupOf` chain to find, and `entry.copies` would read empty in both views.
     files = nextFiles || [];
     scanGeneration = meta.generation ?? null;
     ignoredIndexes = new Set();
@@ -614,8 +612,8 @@
     if (open) open.hidden = !hasScanned;
   }
 
-  // What the finish said wasn't read, in its own numbers (scan-screen.js's meta), or that there were no files to
-  // check. "" when the run read every file it counted.
+  // What the finish said wasn't read, in its own numbers (scan-screen.js's meta), or that there were no files
+  // to check. "" when the run read every file it counted.
   function skippedLine(meta = {}, { t = W.t } = {}) {
     if (meta.ending === "empty") return t("ws.doneEmpty");
     const summary = globalThis.ClotrSummary;
@@ -659,11 +657,10 @@
 
   // ---------- Guided: the walk's words ----------
 
-  // The walk, over what-to-do-plan.js's own order with copies folded (guided-cards.js, pure, the same card shapes the unit
-  // test checks). The PC shows every card's place in an always-visible rail, so the rail's own clicks are
-  // this view's Back and jump-to-anywhere; a finished action moves the walk on by itself, and Skip for now
-  // moves on without one. Ask for help opens a short "coming soon" line rather than hiding the button, so the
-  // control is never a dead end.
+  // The walk follows what-to-do-plan.js's order with copies folded (guided-cards.js, pure, the card shapes
+  // the unit test checks). The PC shows every card's place in an always-visible rail, so the rail's clicks
+  // are this view's Back and jump-to-anywhere. A finished action moves the walk on by itself, and Skip for
+  // now moves on without one. Ask for help opens the helper note.
 
   const GUIDED_TEXT = {
     keys: ["ws.gdKeysHead", "ws.gdKeysShort", "ws.gdKeysRec"],
@@ -673,9 +670,9 @@
     money: ["ws.gdMoneyHead", "ws.gdMoneyShort", "ws.gdMoneyRec"],
     leaveOutFolders: ["ws.gdLeaveOutHead", "ws.gdLeaveOutShort", "ws.gdLeaveOutRec"],
   };
-  // Buttons map to what the app already does: the recommended action for idPhotos/idDocs
-  // (guided-cards.js's RECOMMENDED table) falls back to Open the folder only when a file can't be recycled, redrawn
-  // or moved somewhere private.
+  // Buttons map to what the app already does: the recommended action for idPhotos/idDocs (guided-cards.js's
+  // RECOMMENDED table) falls back to Open the folder only when a file can't be recycled, redrawn or moved
+  // somewhere private.
   const GUIDED_ACTION_WORD = {
     recycle: "ws.recycle",
     hide: "ws.copyHidden",
@@ -733,8 +730,8 @@
 
   // ---------- Guided: moving on ----------
 
-  // A step counts as done, for the plan it shares ticks with, once every one of its cards -- file,
-  // copy or bundle -- has settled, whichever view settled them.
+  // A step counts as done, for the plan it shares ticks with, once every one of its cards (file, copy or
+  // bundle) has settled, whichever view settled them.
   function tickStepIfDone(stepId) {
     const ids = guidedCards.filter((card) => card.stepId === stepId).flatMap(guidedCardIndexes);
     if (!ids.length || !ids.every((index) => settledIndexes.has(index))) return;
@@ -797,8 +794,8 @@
     return buttons;
   }
 
-  // A card's own files for Recycle and Move it somewhere private: the file itself (or every file in a bundle,
-  // "one call" for the bundle), never a copy elsewhere -- the same set recycle already moved one at a time.
+  // A card's own files for Recycle and Move it somewhere private: the file itself, or every file in a bundle.
+  // A copy elsewhere isn't included.
   function guidedFileIds(view) {
     return view.card.type === "file" ? [view.file.index] : view.card.files.map((file) => file.index);
   }
@@ -809,9 +806,9 @@
   }
 
   // Right after a successful Recycle or Move it somewhere private, Undo puts every moved file straight back
-  // (ClotrActions.unrecycle / unmovePrivate) before the walk moves on -- the same choice Detailed already
-  // offers, now inside the walk too. `wordFor` answers one locale key per index (ws.recycled/ws.movedPrivate
-  // on success, a ws.moveReason* key on a refusal); `doneIds` is only the ones Undo can act on.
+  // (ClotrActions.unrecycle / unmovePrivate) before the walk moves on, the same choice Detailed offers.
+  // `wordFor` answers one locale key per index, ws.recycled or ws.movedPrivate on success and a
+  // ws.moveReason* key on a refusal. `doneIds` is only the ones Undo can act on.
   function showGuidedResult(view, ids, wordFor, doneIds, undoOne) {
     const { card, buttonsRow } = view;
     const lines = ids.map((index) => {
@@ -983,8 +980,8 @@
   }
 
   // "Was this right?": a small yes-or-no on this card's own file, asked once a session. The answer keeps only
-  // the kind and place tier Clotr itself works out fresh (finding-groups.js's own accuracyKindOf/accuracyTierOf),
-  // never the file, its name, its place or the value.
+  // the kind and place tier Clotr itself works out fresh (finding-groups.js's own
+  // accuracyKindOf/accuracyTierOf), never the file, its name, its place or the value.
   function accuracyControl(file) {
     const box = createNode("div", { className: "acc-check" });
     if (accuracyAnsweredIndexes.has(file.index)) {
@@ -1032,12 +1029,12 @@
       lines.push(createNode("p", { className: "small muted", textContent: alsoIn(card.copies.length) }));
     }
     // This file didn't change since the last Full, but that one found something worth a look, so this run
-    // re-read it and Results still shows it, said plainly rather than left looking like today's own find.
+    // re-read it. Results says so, so it doesn't look like a new find.
     if (card.file.earlier && scanSince != null) {
       lines.push(createNode("p", { className: "small muted", textContent: W.t("ws.earlierFind", sinceDateStr()) }));
     }
-    // What kind of file this is, before anything about what Clotr found in
-    // it: file-kinds.js's own lookup, carried on the card's file since guided-cards.js's slimFile already ran it.
+    // What kind of file this is, before anything about what Clotr found in it. It's file-kinds.js's lookup,
+    // carried on the card's file since guided-cards.js's slimFile already ran it.
     if (card.file.kindLine) {
       lines.push(createNode("p", { className: "small muted", textContent: W.t(card.file.kindLine) }));
     }
@@ -1095,13 +1092,12 @@
     return guidedCardIndexes(card).every((index) => settledIndexes.has(index));
   }
 
-  // One rail item per card, the same row the flat rail always drew (a step's own heading, once, lives on its
-  // group's header instead -- see renderGuidedRail): naming the file it's about underneath it, a bundle has
-  // no one file, so its second line names the folder. `number` counts within its own step (1, 2, 3...), never
-  // the whole walk, since the step it belongs to is already named on the header above it.
+  // One rail item per card. The step's heading lives once on its group's header (see renderGuidedRail).
+  // The second line names the file, or the folder for a bundle. `number` counts within its own step
+  // (1, 2, 3...), since the step it belongs to is already named on the header above it.
   function guidedRailItem(card, globalIndex, number) {
     const done = isCardDone(card);
-    // A file says where it is (finding-groups.js placeLine), never just its drive; a bundle names its folder.
+    // A file says where it is (finding-groups.js placeLine), not just its drive. A bundle names its folder.
     const sub =
       card.type === "file" ? `${card.file.name} · ${findingsModule().placeLine(card.file)}` : prettyFolder(card.folder);
     const button = createNode("button", { className: "guided-rail-item", type: "button" }, [
@@ -1153,13 +1149,11 @@
     return Math.min(group.length, Math.max(RAIL_PAGE, throughActive));
   }
 
-  // A short walk rail: one entry per step -- its own heading, once, plus how many files it's about -- instead
-  // of one per card, so a Full scan's rail never grows past the window (guided.css also caps the rail's own
-  // height and lets it scroll, so the page under the card stays short). The step the walk is on now always
-  // opens, so the rail never hides where you are; any other step stays a single collapsed line until its own
-  // header is clicked, which jumps the walk there and opens it the same way. Open, a step shows its first
-  // RAIL_PAGE cards and a "Show all" for the rest, never more -- and a heading that doesn't fit wraps to two
-  // lines instead of cutting off (main-window.css's own white-space there, not an ellipsis).
+  // The walk rail has one entry per step, its heading plus how many files it's about, so a Full scan's rail
+  // stays inside the window. guided.css also caps the rail's height and lets it scroll.
+  // The step the walk is on always opens. Any other step stays one collapsed line until its header is
+  // clicked, which jumps the walk there. An open step shows its first RAIL_PAGE cards and a "Show all".
+  // A heading that doesn't fit wraps to two lines (main-window.css sets the white-space).
   function renderGuidedRail() {
     const list = $("guided-rail-list");
     if (!list) return;
@@ -1219,9 +1213,9 @@
 
   // ---------- Guided or Detailed ----------
 
-  // Shows exactly one of the chooser, the walk, or Detailed's plan and file sections -- the chooser is its
-  // own first screen while resultsMode is unset, never stacked above Detailed (renderPlan/renderFiles hide
-  // themselves unless resultsMode is "detailed") -- and the one-line switch between them.
+  // Shows exactly one of the chooser, the walk, or Detailed's plan and file sections, plus the one-line
+  // switch between them. The chooser is its own first screen while resultsMode is unset.
+  // renderPlan and renderFiles hide themselves unless resultsMode is "detailed".
   function renderMode() {
     const chooser = $("res-chooser");
     const guided = $("res-guided");
@@ -1252,8 +1246,8 @@
 
   // ---------- Extensions that can read your AI chats ----------
 
-  // Loaded as a classic script (dist/ai-sites.js, prepare-ui.js), not fetched: the app's network rule bans
-  // `fetch()` outright, same-origin data included (results.js never asks the network for anything).
+  // Loaded as a classic script (dist/ai-sites.js, prepare-ui.js), not fetched. The app's network rule bans
+  // `fetch()` outright, same-origin data included.
   function aiSites() {
     return Array.isArray(globalThis.ClotrAiSites) ? globalThis.ClotrAiSites : [];
   }
@@ -1280,9 +1274,9 @@
     return entry.reach === "all" || entry.reach === "ai";
   }
 
-  // Chrome, Edge and Brave open straight to the extension's own card (`ext_reveal`, extension_check_commands.rs); Firefox and a
-  // browser Windows couldn't find get the steps in words instead, the same two step lists the
-  // browser extension's own extcheck.js offers.
+  // Chrome, Edge and Brave open straight to the extension's own card (`ext_reveal`,
+  // extension_check_commands.rs). Firefox, and a browser Windows couldn't find, get the steps in words
+  // instead, the same two step lists the browser extension's extcheck.js offers.
   function removeAction(entry) {
     if (entry.browser === "Firefox") {
       return createNode("details", {}, [
@@ -1458,9 +1452,9 @@
 
   // ---------- Save a summary ----------
 
-  // A one-page report built from the last finished scan's own files and counts, never a value (saved-summary.js's
-  // `report`). The preview here is drawn from the same report with createElement, so it never needs
-  // innerHTML; the saved and printed page is saved-summary.js's own HTML string.
+  // A one-page report built from the last finished scan's own files and counts, never a value
+  // (saved-summary.js's `report`). The preview here is drawn from the same report with createElement, so it
+  // never needs innerHTML; the saved and printed page is saved-summary.js's own HTML string.
 
   function summaryNamesOn() {
     return $("sum-names")?.getAttribute("aria-checked") !== "false";

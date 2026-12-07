@@ -5,14 +5,14 @@ use tauri::WebviewWindow;
 
 // ---------- Extension check ----------
 
-/// Every browser extension on this PC that `browser_extension_files.rs` can see, read only from each browser's own files.
-/// `extcheck-core.js`'s `checkExtensions()`, in the scan worker, decides reach and worth-a-look from this;
-/// nothing here does.
+/// Every browser extension on this PC that `browser_extension_files.rs` can see, read only from each
+/// browser's own files. `extcheck-core.js`'s `checkExtensions()`, in the scan worker, decides reach and
+/// worth-a-look from this. Nothing here does.
 #[tauri::command]
 pub(crate) async fn ext_check(window: WebviewWindow) -> Result<Vec<browser_extension_files::ExtensionRecord>, String> {
     only(&window, "main")?;
-    // Testing only: points the read at a fixture profile tree instead of the real %LOCALAPPDATA%/%APPDATA%, so the
-    // check is deterministic on whatever PC runs it (the same idea as scan_start's CLOTR_SCAN_ROOT).
+    // Test builds can point the read at a fixture profile tree instead of the real %LOCALAPPDATA% and
+    // %APPDATA%, so the check gives the same result on any PC. scan_start's CLOTR_SCAN_ROOT does the same.
     #[cfg(feature = "dk-test-app")]
     let fixture = std::env::var("CLOTR_EXT_LOCALAPPDATA").ok().map(|local| {
         (
@@ -34,17 +34,17 @@ fn is_chromium_ext_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|byte| (b'a'..=b'p').contains(&byte))
 }
 
-/// *Show me where to remove it* (5.6): each Chromium browser keeps its own extensions page at this address.
-/// Firefox has none a companion app can open, so the page never calls this for a Firefox entry.
+/// The address *Show me where to remove it* opens, since each Chromium browser keeps its own extensions page
+/// there. Firefox has none a companion app can open, so the page never calls this for a Firefox entry.
 fn ext_page_url(id: &str) -> Option<String> {
     is_chromium_ext_id(id).then(|| format!("chrome://extensions/?id={id}"))
 }
 
-/// Where each Chromium browser's own executable usually lives (a system install under Program Files, or a
-/// per-user one under the local app data folder): launching that browser by name, rather than handing the address
-/// to `ShellExecuteW` alone, means it opens the browser the extension is actually in, not whichever one Windows
-/// happens to default to. `None` when Windows can't find it there: the page falls back to the steps in words,
-/// exactly as if no address existed (5.6) — this never guesses, and never searches the whole disk.
+/// Where each Chromium browser's executable usually lives, a system install under Program Files or a per-user
+/// one under the local app data folder. Launching that browser by name, instead of handing the address to
+/// `ShellExecuteW` alone, opens the browser the extension is in, not whichever one Windows defaults to.
+/// `None` when it isn't there, and the page falls back to the steps in words, as if no address existed. This
+/// never guesses and never searches the whole disk.
 fn chromium_exe(browser: &str, program_files: &[PathBuf], local_app_data: &Path) -> Option<PathBuf> {
     let relative_paths: &[&str] = match browser {
         "Chrome" => &[r"Google\Chrome\Application\chrome.exe"],

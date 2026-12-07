@@ -278,8 +278,8 @@ impl Brain {
 
     /// Whether a paste belongs to the text box the card appeared over: the copy still in front of the same AI
     /// app or surface, matching the focus token `ready` captured when the card first showed. A card never
-    /// shown, a stale copy, or a different box now holding the keyboard all say no -- the safe answer is to
-    /// leave the text on the clipboard.
+    /// shown, a stale copy, or a different box now holding the keyboard all say no. The safe answer is to leave
+    /// the text on the clipboard.
     pub fn may_paste(&self, seq: u32, now_seq: u32, focus: &[i32]) -> bool {
         let Some(front) = self.front.as_ref() else {
             return false;
@@ -464,8 +464,8 @@ impl Brain {
         self.checked = Some(new);
     }
 
-    /// The window of whatever's in front among what Clotr watches, for "back to app" -- never read by the
-    /// engine, only used to give the keyboard back to it.
+    /// The window of whatever's in front among what Clotr watches, for "back to app". It's only used to give the
+    /// keyboard back to that window.
     pub fn front_hwnd(&self) -> Option<isize> {
         self.front.as_ref().map(Watched::hwnd)
     }

@@ -1,11 +1,10 @@
-// Clotr for Windows — Check my files: connects the walker
-// (scan_start/scan_batch/scan_next/scan_end/scan_cancel, scan_commands.rs) and the reader (scan-worker.js). The page
-// never sees a path: scan_batch hands over the next few files' display details (name, folder, kind, size) and
-// an index each; this reads each file's bytes by that index, carries them to one of several workers, and
-// brings back its kinds and counts. Only the files with finds stay here, so a scan of a whole drive holds no
-// more than a couple of batches at a time. The Scan screen itself (the trace map in scan-map-drawing.js, the feed, the
-// steps) draws on top of this; this is the wiring underneath it, kept only in memory: nothing here is written
-// anywhere, and a cancelled or finished run's list disappears with the page.
+// Check my files in Clotr for Windows. It connects the walker (scan_start, scan_batch, scan_next, scan_end
+// and scan_cancel in scan_commands.rs) and the reader (scan-worker.js). The page never sees a path.
+// scan_batch hands over the next few files' display details (name, folder, kind, size) and an index each.
+// This reads each file's bytes by that index, carries them to one of several workers, and brings back its
+// kinds and counts. Only the files with finds stay here, so a scan of a whole drive holds no more than a
+// couple of batches at a time. The Scan screen's trace map (scan-map-drawing.js), feed and steps draw on
+// top of this. Everything here stays in memory, and a cancelled or finished run's list goes with the page.
 "use strict";
 
 (() => {
@@ -20,7 +19,7 @@
   // ---------- The Scan screen ----------
 
   // Choose a Quick scan, a Full scan, Folders I choose or Look back, the trace map, the counts, the steps,
-  // the feed of what's found so far, and Stop. Results gets only a plain, honest summary.
+  // the feed of what's found so far, and Stop. Results gets only a short summary.
 
   const PICKS = ["quick", "full", "chosen", "lookback"];
 
@@ -225,7 +224,7 @@
     return withLeavesOut(reach);
   }
 
-  // A Full scan, before it starts: the first one says plainly it can take hours, one after an older version's
+  // A Full scan, before it starts. The first one says it can take hours, one after an older version's
   // says why it reads everything again, and a later one that it reads only what changed unless the person
   // picks Read everything again.
   function fullReach() {
@@ -309,7 +308,7 @@
     say(W.t("ws.chosen", listOf(names)));
   }
 
-  // The kind of failure only: an error's own name, or the plain word Tauri gives a rejected command.
+  // The kind of failure only, which is an error's own name or the word Tauri gives a rejected command.
   function errorKind(err) {
     return typeof err === "string" ? err : err?.name || "error";
   }
@@ -346,10 +345,9 @@
     readRun(again).catch(failRun);
   }
 
-  // A run that throws instead of finishing or being stopped: resetStage() already clears every timer, so the
-  // time can't keep climbing behind a screen that looks idle. The person hears plainly that nothing changed
-  // and can just try again; the console names only the kind of failure (an error's own name, or the plain
-  // word Tauri already gives a rejected command, like "locked") -- never a path or a value.
+  // A run that throws instead of finishing or being stopped. resetStage() already clears every timer, so the
+  // time can't keep climbing behind a screen that looks idle. The person hears that nothing changed and can
+  // try again. The console names only the kind of failure, like "locked", and never a path or a value.
   function failRun(err) {
     resetStage();
     console.warn("[Clotr]", "a scan stopped early:", errorKind(err));
@@ -459,9 +457,9 @@
     });
   }
 
-  // The progress reads off a second walk that only counts names and sizes (scan_run.rs): until it's through, the
-  // screen says how many files it has read so far and that the rest is still being counted, and only then
-  // shows a share and the time left, so a Full scan of a whole drive never shows a guess as a number.
+  // The progress reads off a second walk that only counts names and sizes (scan_run.rs). Until it's through,
+  // the screen says how many files it has read so far and that the rest is still being counted. Only then
+  // does it show a share and the time left, so a Full scan of a whole drive never shows a guess as a number.
   async function readRun(again) {
     setPhases(0);
     $("stage-title").textContent = W.t("ws.counting");
@@ -521,10 +519,9 @@
 
   // ---------- How a run ends, in words ----------
 
-  // What wasn't read, every time: the walker's own counts (online-only, too big) plus what the read itself
-  // found out it couldn't open (locked, a scan with no words, damaged) or check to the end (the engine's time
-  // limit), as one list. Counted and worded in saved-summary.js, so the finish, Results and Save a summary say the
-  // same thing.
+  // What wasn't read, every time, as one list. It's the walker's own counts (online-only, too big) plus what
+  // the read itself couldn't open (locked, a scan with no words, damaged) or check to the end (the engine's
+  // time limit). saved-summary.js counts and words it, so the finish, Results and Save a summary agree.
   function notReadSentence(counts, reasons) {
     const summary = globalThis.ClotrSummary;
     return summary.notReadLine(summary.notReadCounts(counts, reasons), { t: W.t, lang, fmt });
@@ -561,9 +558,10 @@
     ["appStorage", "ws.appStorageOne", "ws.appStorageN"],
   ];
 
-  // What a scan left out on purpose, in one line, with the way to change it beside it: code projects, files
-  // made to hold a key or password, password vaults, installed programs and games, the places apps keep their
-  // own caches, logs and AI tools' history, and the rest of AppData besides. "" when it left out none.
+  // What a scan chose to leave out, in one line, with the way to change it beside it. That covers code
+  // projects, files made to hold a key or password, password vaults, installed programs and games, the places
+  // apps keep their own caches, logs and AI tools' history, and the rest of AppData. It's "" when it left
+  // out none.
   function leftOutLine(counts) {
     const parts = [];
     const projects = counts.codeProjects || 0;
@@ -635,8 +633,8 @@
     return filesRead === 1 ? W.t("ws.doneNoneOne") : W.t("ws.doneNone", fmt(filesRead));
   }
 
-  // A clean moment that shows its work: the calm tick, the ticked list of what Clotr looked for, the
-  // honest-limits line Look back's own limits list already says, and one next step. Only for a run that read
+  // A clean moment that shows its work, with the calm tick, the ticked list of what Clotr looked for, the
+  // limits line that Look back's own limits list already says, and one next step. Only for a run that read
   // everything it counted and found nothing.
   function showCleanMoment(isClean) {
     $("clean-list").hidden = !isClean;
@@ -702,8 +700,8 @@
         globalThis.ClotrScanScreen?.draw(next, lang);
         const recorded = next.scans?.[next.scans.length - 1];
         if (SCAN_TIMES_ENABLED && (recorded?.added || recorded?.gone)) showScanChange(recorded);
-        // Offer the weekly check after the first scan: one line, once, only on a real finish the person
-        // is looking at -- never the hidden weekly run itself, and never again once there's a second row.
+        // Offer the weekly check after the first scan, in one line, once, and only on a finish the person
+        // is looking at. The hidden weekly run never shows it, and it's gone once there's a second row.
         if (!globalThis.ClotrWeeklyCheck?.active && next.scans?.length === 1) showWeeklyOffer();
       })
       .catch(() => {});
@@ -753,7 +751,7 @@
     $("stage-sub").textContent = sub;
     // A Full that read only what changed keeps Read everything again in plain sight, stopped or not.
     $("scan-full-all").hidden = !changedOnly;
-    // What it left out on purpose, whatever it found, and where to change that.
+    // What it chose to leave out, whatever it found, and where to change that.
     const left = leftOutLine(counts || {});
     $("projects-note").hidden = !left;
     $("projects-text").textContent = left;
@@ -855,7 +853,7 @@
 
   // ---------- Wiring the buttons ----------
 
-  // Leave out, from the scan screen: Settings, scrolled to its card.
+  // The Scan screen's Leave out links land on Settings, scrolled to that card.
   function openLeaveOutCard() {
     requestAnimationFrame(() => {
       const card = $("leave-title");

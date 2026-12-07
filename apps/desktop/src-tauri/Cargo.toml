@@ -1,6 +1,6 @@
 [package]
 name = "clotr-desktop"
-version = "1.6.4"
+version = "1.6.5"
 description = "Clotr for Windows: a warning before you paste personal details into an AI app"
 license = "AGPL-3.0-or-later"
 edition = "2021"
@@ -33,7 +33,7 @@ required-features = ["dk-test-app"]
 
 [features]
 default = []
-# Windows 1.6.1 keeps these new features out of the Store build; adding either name to `default` enables it.
+# These features stay out of the Store build. Adding either name to `default` enables it.
 one-clotr = []
 scan-times = []
 # The DK checks only: the stand-in AI app joins the list, and the data folder can be a test folder.
@@ -45,8 +45,8 @@ tauri-build = { version = "=2.7.1", default-features = false, features = [] }
 [dependencies]
 tauri = { version = "=2.12.1", default-features = false, features = ["wry", "common-controls-v6", "compression", "tray-icon"] }
 tauri-plugin-dialog = "2"
-# The weekly check's one notification (main.rs's weekly_check_done): a toast from Rust alone, so no capability
-# entry is needed -- nothing in a page calls this plugin, only the native side does.
+# The weekly check's one notification (weekly_check_done in main.rs). Only the native side calls this plugin,
+# so no page needs a capability entry for it.
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -103,24 +103,23 @@ windows = { version = "0.62", features = [
 # *Move to the Recycle Bin* (recycle_bin.rs): a small, focused wrapper over the same Shell IFileOperation the
 # `windows` crate above already carries the bindings for, tested across Windows versions already.
 trash = "5.2.9"
-# Reading inside a .zip (scan_rules.rs's own budget and cap keep it bounded): only "deflate", the method almost every
-# real zip uses (Explorer's own, Takeout's, the AI exports'); no password feature, so an encrypted entry simply
-# can't be read, which is exactly "not read" (4-8).
+# Reading inside a .zip, kept bounded by scan_rules.rs's budget and cap. Only "deflate" is on, the method almost
+# every real zip uses, like Explorer's, Takeout's and the AI exports'. Without the password feature an encrypted
+# entry can't be read, so it shows as not read.
 zip = { version = "9.0.0", default-features = false, features = ["deflate"] }
 
 [profile.release]
 codegen-units = 1
 lto = true
 opt-level = "s"
-# Unwind, not abort: the scan walkers run under catch_unwind so a hostile file name can end one scan, never the
-# whole app with its clipboard and typing checks. Abort gave a smaller binary
-# and nothing else.
+# The scan walkers run under catch_unwind, so a hostile file name can end one scan but not the whole app with
+# its clipboard and typing checks. Abort would only give a smaller binary.
 panic = "unwind"
 strip = true
 
-# Your local tries ("Try Clotr for Windows", npm run build:try): the release build's optimizations without its two
-# slowest steps (whole-program LTO, one codegen unit), so a one-file change rebuilds in a fraction of the time. Its
-# own folder (target/try) also keeps a running trial from blocking the build. The store build stays [profile.release].
+# Local try builds (npm run build:try) keep the release build's optimizations but drop its two slowest steps,
+# whole-program LTO and one codegen unit, so a one-file change rebuilds in a fraction of the time. The target/try
+# folder also keeps a running trial from blocking the build. The store build stays [profile.release].
 [profile.try]
 inherits = "release"
 lto = false

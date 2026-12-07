@@ -31,9 +31,9 @@ pub(crate) async fn card_hello(window: WebviewWindow, clotr: State<'_, Arc<Clotr
     }))
 }
 
-/// The copy being checked, while its AI app or surface is in front: its text, "private" (marked so by the app it
-/// came from: not read), "nothing" (no text) or "stale" (another copy, or it isn't in front). Clotr keeps no copy
-/// of it.
+/// The copy being checked, while its AI app or surface is in front. It comes back as its text, "private" when the
+/// app it came from marked it so and it isn't read, "nothing" when there's no text, or "stale" when it's another
+/// copy or the app isn't in front. Clotr keeps no copy of it.
 #[tauri::command]
 pub(crate) async fn read_clip(window: WebviewWindow, clotr: State<'_, Arc<Clotr>>, seq: u32) -> Result<Value, String> {
     only(&window, "card")?;
@@ -188,10 +188,9 @@ pub(crate) async fn typed_note_seen(window: WebviewWindow, clotr: State<'_, Arc<
 
 // ---------- Paste, the scam check's note, and back to the app ----------
 
-/// "Ask someone first" on *Is this a scam?*, the main window's own result (not a card, and not something Clotr
-/// read a clipboard copy to get to): a plain clipboard write of the note extension/ask-someone.js built, with
-/// none of hide_in_clipboard's sequence tracking, since there's no pending clipboard read on this window to
-/// keep in step with. The note is fixed text built from sign names only, never a value.
+/// "Ask someone first" on *Is this a scam?*, the main window's own result. It's a plain clipboard write of the note
+/// extension/ask-someone.js built, without hide_in_clipboard's sequence tracking, since no card and no pending
+/// clipboard read on this window need keeping in step. The note is fixed text built from sign names only.
 #[tauri::command]
 pub(crate) async fn copy_note(window: WebviewWindow, text: String) -> Result<bool, String> {
     only(&window, "main")?;
@@ -230,9 +229,8 @@ pub(crate) async fn back_to_app(window: WebviewWindow, clotr: State<'_, Arc<Clot
 
 // ---------- What's recorded ----------
 
-/// Recorded elsewhere (a card, on whatever AI app the person's in), so the main window's History and Home counts
-/// update the moment it happens, not the next time it's opened: the same view `settings_hello` would hand
-/// back, emitted to "main" so main.js's `show` redraws both from it, no reopening needed.
+/// Recorded from a card, on whatever AI app the person's in. The same view `settings_hello` would hand back is
+/// emitted to "main", so main.js's `show` redraws History and Home's counts the moment it happens.
 #[tauri::command]
 pub(crate) async fn record(
     window: WebviewWindow,

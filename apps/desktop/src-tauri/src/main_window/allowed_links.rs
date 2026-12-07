@@ -3,8 +3,8 @@ use tauri::WebviewWindow;
 
 // ---------- Links: a false alarm report, and a chat ----------
 
-/// "Wrong? Report a false alarm": a prefilled issue on Clotr's own repository (kinds only, never a detail), opened
-/// in the person's browser. Any other address is refused.
+/// "Wrong? Report a false alarm" opens a prefilled issue on Clotr's own repository in the person's browser.
+/// It names kinds only, never a detail, and any other address is refused.
 pub fn report_link_ok(url: &str) -> bool {
     const START: &str = "https://github.com/clotr-app/clotr/issues/new?template=false-alarm.yml&title=";
     let Some(rest) = url.strip_prefix(START) else {
@@ -65,11 +65,10 @@ pub(crate) async fn open_report(window: WebviewWindow, url: String) -> Result<bo
     Ok(true)
 }
 
-/// "Open the chat" (Look back): the same shape `chatLinkOk()` checks in lookback-core.js, so
-/// Clotr for Windows opens only a real chat address, never an id or a title an export's own JSON could carry a
-/// hostile one of, before `ShellExecuteW`. The shared cases both sides must agree on live in
-/// tests/fixtures/chat-link-cases.json. `lookback_link_ok` wraps this for the one command both "Open the
-/// chat" and the step pages share.
+/// "Open the chat" in Look back. The same shape `chatLinkOk()` checks in lookback-core.js, so Clotr for
+/// Windows hands `ShellExecuteW` only a real chat address, never an id or a title an export's JSON could make
+/// hostile. The cases both sides must agree on live in tests/fixtures/chat-link-cases.json.
+/// `lookback_link_ok` wraps this for the one command "Open the chat" and the step pages share.
 pub fn chat_link_ok(url: &str) -> bool {
     const GEMINI_URL: &str = "https://myactivity.google.com/product/gemini";
     if url == GEMINI_URL {
@@ -85,8 +84,8 @@ pub fn chat_link_ok(url: &str) -> bool {
     false
 }
 
-/// `########-####-####-####-############` in hex, case-insensitive (lookback-core.js's UUID_RE). `url` already
-/// carries nothing past the id (chat_link_ok checks the whole remaining string), so no `$` anchor is needed here.
+/// `########-####-####-####-############` in hex, either case, like lookback-core.js's UUID_RE. chat_link_ok
+/// passes the whole rest of the address, so nothing follows the id and no `$` anchor is needed.
 fn is_uuid(id: &str) -> bool {
     let bytes = id.as_bytes();
     let groups: [usize; 5] = [8, 4, 4, 4, 12];
@@ -110,9 +109,9 @@ fn is_uuid(id: &str) -> bool {
 
 // ---------- Look back ----------
 
-/// The fixed addresses "Open ChatGPT", "Open Claude", "Open Google Takeout", their help pages, and
-/// each company's own privacy-request page ever open: never built from anything the export or the page
-/// sends, the same shape as `report_link_ok`'s own fixed start.
+/// The fixed addresses behind "Open ChatGPT", "Open Claude", "Open Google Takeout", their help pages and
+/// each company's privacy-request page. None is built from anything the export or the page sends, the same
+/// way `report_link_ok` keeps a fixed start.
 const LOOKBACK_TOOL_LINKS: [&str; 8] = [
     "https://chatgpt.com/",
     "https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data",
@@ -124,8 +123,8 @@ const LOOKBACK_TOOL_LINKS: [&str; 8] = [
     "https://support.google.com/legal/troubleshooter/1114905",
 ];
 
-/// Everything the Look back screen is allowed to open: a real chat address (`chat_link_ok`) or one of the fixed
-/// company pages above. Nothing else, however an export's own JSON or a hostile id might try to shape it.
+/// Everything the Look back screen may open, a real chat address (`chat_link_ok`) or one of the fixed company
+/// pages above. Nothing else, however an export's JSON or a hostile id might try to shape it.
 pub fn lookback_link_ok(url: &str) -> bool {
     chat_link_ok(url) || LOOKBACK_TOOL_LINKS.contains(&url)
 }
@@ -140,12 +139,13 @@ pub(crate) async fn open_lookback_link(window: WebviewWindow, url: String) -> Re
     Ok(true)
 }
 
-/// Where "Get the browser extension" goes: the site's own extension page, which links every browser's store. Fixed
-/// here, so the page never says where to go.
+/// Where "Get the browser extension" goes, the site's extension page, which links every browser's store.
+/// Fixed here, so the page never says where to go.
 const EXTENSION_PAGE: &str = "https://clotr.app/extension.html";
 
-/// Home's and Protection's "Get the browser extension", in the browser the person normally uses. Clotr for Windows
-/// covers only the AI apps on this PC, so this is how someone using an AI site in a browser gets covered too.
+/// Home's and Protection's "Get the browser extension", in the browser the person normally uses. Clotr for
+/// Windows covers only the AI apps on this PC, so this is how someone using an AI site in a browser gets
+/// covered too.
 #[tauri::command]
 pub(crate) async fn open_extension_page(window: WebviewWindow) -> Result<bool, String> {
     only(&window, "main")?;
@@ -153,11 +153,11 @@ pub(crate) async fn open_extension_page(window: WebviewWindow) -> Result<bool, S
     Ok(true)
 }
 
-/// Testing only: hands back a fixture export's bytes directly (the same ArrayBuffer shape the web view's own file
-/// input would), so a test can drive "Choose my export" without automating Windows' real Open File dialog. A
-/// real build (no `dk-test-app` feature) always refuses; a dk-test-app build with no `CLOTR_LOOKBACK_FIXTURE` set
-/// refuses too. Rust still never parses an export: this only ever hands through the bytes of the one fixed
-/// path a test named, exactly as `scan_next` hands through a counted file's bytes.
+/// In test builds, hands back a fixture export's bytes directly, the same ArrayBuffer shape the web view's
+/// file input would give, so a test can drive "Choose my export" without automating Windows' Open File dialog.
+/// A real build, without the `dk-test-app` feature, always refuses, and so does a test build with no
+/// `CLOTR_LOOKBACK_FIXTURE` set. Rust still never parses an export. This only hands through the bytes of the
+/// one path a test named, the way `scan_next` hands through a counted file's bytes.
 #[tauri::command]
 pub(crate) async fn lookback_dk_fixture(window: WebviewWindow) -> Result<tauri::ipc::Response, String> {
     only(&window, "main")?;
@@ -203,9 +203,9 @@ mod tests {
         ));
     }
 
-    /// chat_link_ok() agrees with lookback-core.js's chatLinkOk() on every case in the shared
-    /// list (tests/lookback.test.js reads the same file). `null` isn't a case here: Rust has no such value for a
-    /// `&str`, so that one stays JS-only.
+    /// chat_link_ok() agrees with lookback-core.js's chatLinkOk() on every case in the shared list, the same
+    /// file tests/lookback.test.js reads. `null` isn't a case here, since a Rust `&str` has no such value, so
+    /// that one stays JS-only.
     #[test]
     fn chat_link_ok_agrees_with_the_extensions_chatlinkok_on_the_shared_cases() {
         let cases: Value = serde_json::from_str(include_str!("../../../../../tests/fixtures/chat-link-cases.json"))

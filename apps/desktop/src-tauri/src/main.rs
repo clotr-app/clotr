@@ -1,10 +1,12 @@
-//! Clotr for Windows (the desktop trial): while an AI app is in front, what you copy is checked with
-//! Clotr's own engine, and a card beside the app warns you before you paste a personal detail there. Clot this leak in
-//! what you copied, or leave it alone. 100% local: no network code, a web view kept offline, nothing detected stored.
+//! Clotr for Windows, the desktop trial. While an AI app is in front, what you copy is checked with Clotr's
+//! own engine, and a card beside the app warns you before you paste a personal detail there. Clot this leak
+//! in what you copied, or leave it alone. Everything stays on this PC. There's no network code, the web view
+//! is kept offline, and nothing detected is stored.
 //!
-//! The parts: windows_events.rs listens to Windows (the window in front, the clipboard), clipboard_check_rules.rs decides when to check and
-//! what the card does, clipboard.rs reads and writes the clipboard, card_placement.rs places the card's window, store_file.rs is the one
-//! writer, ai_app_list.rs knows the AI apps. The pages (ui/) run the engine and draw the card and the main window.
+//! windows_events.rs listens to Windows for the window in front and the clipboard. clipboard_check_rules.rs
+//! decides when to check and what the card does, clipboard.rs reads and writes the clipboard, card_placement.rs
+//! places the card's window, store_file.rs is the one writer, and ai_app_list.rs knows the AI apps. The pages
+//! in ui/ run the engine and draw the card and the main window.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -251,8 +253,8 @@ fn main() {
 
     // ---------- Tauri's commands and context ----------
     let invoke_handler = app_invoke_handler();
-    // One Clotr's grants come in only with its commands. capabilities/ is read by every build, and a grant there for
-    // a command the build doesn't register stops Tauri's build step.
+    // One Clotr's grants come in only with its commands. capabilities/ is read by every build, and a grant
+    // there for a command the build doesn't register stops Tauri's build step.
     #[cfg(feature = "one-clotr")]
     let context = tauri::generate_context!(capabilities = ["one-clotr-capabilities/one-clotr.json"]);
     #[cfg(not(feature = "one-clotr"))]
@@ -292,8 +294,8 @@ fn start_status(store: &mut store_file::Store) -> (bool, bool) {
     forced_status(store, true, worth_a_look)
 }
 
-/// Testing only: forces Home's status past a real trigger (worth_a_look) or a real outage (running) to drive
-/// it.
+/// In test builds, CLOTR_FORCE_STATUS forces Home's status, so a check can drive it without a real find or a
+/// real outage.
 #[cfg(feature = "dk-test-app")]
 fn forced_status(store: &mut store_file::Store, running: bool, worth_a_look: bool) -> (bool, bool) {
     let Ok(force) = std::env::var("CLOTR_FORCE_STATUS") else {
@@ -377,10 +379,9 @@ fn answer_one_clotr(pipe_app: &AppHandle, request: Value) -> Value {
     answer
 }
 
-/// A person launching Clotr (its shortcut, or a taskbar pin) sees the main window open, the same as any other
-/// app; only the weekly check's own hidden window (start_weekly_check) and the automated test harness stay in
-/// the tray on purpose, and so does a start at sign-in, which shouldn't throw a window in front of someone
-/// who just logged in.
+/// A person launching Clotr from its shortcut or a taskbar pin sees the main window open, the same as any
+/// other app. The weekly check's hidden window (start_weekly_check) and the test harness stay in the tray, and
+/// so does a start at sign-in, which shouldn't throw a window in front of someone who just logged in.
 #[cfg(not(feature = "dk-test-app"))]
 fn open_first_window(handle: &AppHandle) {
     if !start_with_windows::launched_at_startup(std::env::args()) {
@@ -388,7 +389,7 @@ fn open_first_window(handle: &AppHandle) {
     }
 }
 
-/// Testing only: the main window opens only when a check asks for it, on Check my files or on Home.
+/// In test builds, the main window opens only when a check asks for it, on Check my files or on Home.
 #[cfg(feature = "dk-test-app")]
 fn open_first_window(handle: &AppHandle) {
     if std::env::var_os("CLOTR_OPEN_SCAN").is_some() {
@@ -398,7 +399,7 @@ fn open_first_window(handle: &AppHandle) {
     }
 }
 
-// ---------- Testing only: windows the checks open without the screen ----------
+// ---------- Windows the test checks open without the screen ----------
 
 /// Each window a check asks for by name, opened the way a person or Clotr itself would.
 #[cfg(feature = "dk-test-app")]
@@ -406,10 +407,9 @@ fn open_for_tests(handle: &AppHandle, shared: &Arc<Clotr>) {
     if std::env::var_os("CLOTR_OPEN_MAIN_THEN_CLOSE").is_some() {
         open_main_then_close(handle);
     }
-    // For the idle-memory check (tests/cpu.rs): builds the card's own hidden window the same way the first AI
-    // app coming to the front does (card_window), without needing a real AI app or the screen -- the card
-    // stays hidden either way, so this is the same window a real run leaves behind once someone has opened an
-    // AI app even once.
+    // For the idle-memory check in tests/cpu.rs. Builds the card's hidden window the same way the first AI app
+    // coming to the front does (card_window), without a real AI app or the screen. The card stays hidden either
+    // way, so this is the same window a real run leaves behind once someone has opened an AI app.
     if std::env::var_os("CLOTR_OPEN_CARD").is_some() {
         card_window(handle, shared);
     }
@@ -598,8 +598,8 @@ fn start_hearing(handle: AppHandle, shared: &Arc<Clotr>) -> std::io::Result<()> 
 /// Clotr's own run: WebView2 let go once no window uses it, and a close never quitting.
 fn on_run_event(app: &AppHandle, event: RunEvent) {
     match event {
-        // No card, main or flyout is left to use WebView2: drop its environment so the browser process can
-        // exit. A new window makes another environment through offline_web_view::window when Clotr needs one again.
+        // No card, main or flyout is left to use WebView2, so drop its environment and let the browser
+        // process exit. A new window makes another one through offline_web_view::window when Clotr needs it.
         RunEvent::WindowEvent {
             event: tauri::WindowEvent::Destroyed,
             ..

@@ -118,8 +118,7 @@ fn the_typed_notes_seen_mark_survives_a_restart_and_a_page_can_never_set_it() {
 // ---------- Pause and the weekly check ----------
 
 /// "Pause for an hour" stays an hour across a restart: its deadline is kept with the pause, a deadline already
-/// past by the next start lifts the pause there and then, and a plain pause or resume clears it. It used to
-/// come back as a pause with no end.
+/// past by the next start lifts the pause there and then, and a plain pause or resume clears it.
 #[test]
 fn a_timed_pause_keeps_its_deadline_over_a_restart_and_ends_if_it_passed_meanwhile() {
     let dir = temp_dir("timed-pause");
@@ -877,9 +876,9 @@ fn the_shared_move_file_is_kept_as_brought() {
     let _ = fs::remove_dir_all(temp_dir("move-plain"));
 }
 
-/// The move file's own success message lists what changed, in counts and names, never values -- so this
-/// only surfaces a field when the store's settings actually differ before and after, never the salt or guided
-/// (neither means anything to the person), and says nothing changed when nothing did.
+/// The move file's success message lists what changed in counts and names. So this surfaces a field only when
+/// the store's settings differ before and after, leaves out the salt and guided (neither means anything to the
+/// person), and says nothing changed when nothing did.
 #[test]
 fn brought_summary_lists_only_what_actually_changed() {
     let before = json!({

@@ -87,9 +87,9 @@ pub(crate) fn set_paused_all_and_notify(app: &AppHandle, on: bool) {
 
 const PAUSE_HOUR_MS: i64 = 60 * 60 * 1000;
 
-/// The tray flyout's "Pause for an hour": a plain pause (so every other window agrees Clotr is paused) with its own
-/// deadline, lifted by itself. A later, unrelated "Turn it back on" clears `paused_until` first (`set_paused`), so
-/// when this timer wakes it finds a deadline that isn't its own and leaves the (by-then-different) pause alone.
+/// The tray flyout's "Pause for an hour" is a plain pause, so every other window agrees Clotr is paused, with its
+/// own deadline that lifts it. A later, unrelated "Turn it back on" clears `paused_until` first (`set_paused`), so
+/// when this timer wakes it finds a deadline that isn't its own and leaves the newer pause alone.
 pub(crate) fn pause_for_hour(app: &AppHandle, clotr: &Arc<Clotr>) {
     set_paused_all(app, true);
     let until = now_ms() + PAUSE_HOUR_MS;
@@ -137,9 +137,9 @@ fn flyout_spot(
     (x, y)
 }
 
-/// Where the tray icon sits, in the primary screen's logical pixels: resolved once from whatever Windows gave the
-/// click event (physical or logical), and kept (Clotr's `flyout_rect`) so the flyout can be placed again, at its
-/// real size, the moment flyout.js reports it (`flyout_fit`) without needing a fresh click.
+/// Where the tray icon sits, in the primary screen's logical pixels. It's resolved once from whatever Windows gave
+/// the click event, physical or logical, and kept in Clotr's `flyout_rect`. So the flyout can be placed again at
+/// its real size the moment flyout.js reports it through `flyout_fit`, without a fresh click.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FlyoutAnchor {
     icon_right: f64,
@@ -188,9 +188,9 @@ fn focus_flyout(window: &WebviewWindow) {
     let _ = window.set_focus();
 }
 
-/// Left click on the tray icon: the flyout, above the icon, closing on a second click (the open one) and
-/// (through `on_window_event` below) the moment it loses focus, since any other click is "elsewhere". Esc closes
-/// it too, through `close_flyout`, called from flyout.js.
+/// Left click on the tray icon opens the flyout above it. A second click closes it, and so does losing focus
+/// through `on_window_event` below, since any other click is "elsewhere". Esc closes it too, through
+/// `close_flyout`, called from flyout.js.
 pub(crate) fn toggle_flyout(app: &AppHandle, rect: Rect) {
     let clotr = app.state::<Arc<Clotr>>().inner().clone();
     let anchor = flyout_anchor(app, rect);
@@ -362,14 +362,14 @@ mod tests {
         assert_eq!(flyout_spot(1260.0, 680.0, work_150, 320.0, 360.0), (940.0, 312.0));
     }
 
-    /// A guessed height taller than the flyout's real content used to reserve that much room above the tray
-    /// icon too, sitting the flyout further from it than it needed to be (on top of showing as an empty frame).
-    /// flyout_fit replaces the guess with flyout.js's measured size, which this pins numerically.
+    /// A guessed height taller than the flyout's real content reserves that much room above the tray icon,
+    /// sitting the flyout further from it than it needs to be. flyout_fit replaces the guess with flyout.js's
+    /// measured size, which this pins numerically.
     #[test]
     fn a_too_tall_guess_used_to_sit_the_flyout_further_above_the_icon_than_its_real_content_needs() {
         let work = (0.0, 0.0, 1920.0, 1040.0);
         let icon_top = 1020.0;
-        let (_, guessed_y) = flyout_spot(1900.0, icon_top, work, 320.0, 360.0); // the old hardcoded FLYOUT_SIZE
+        let (_, guessed_y) = flyout_spot(1900.0, icon_top, work, 320.0, 360.0); // a guess taller than the content
         let (_, real_y) = flyout_spot(1900.0, icon_top, work, 320.0, 290.0); // flyout.js's measured content
         assert!(
             real_y > guessed_y,

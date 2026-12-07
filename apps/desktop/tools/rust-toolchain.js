@@ -1,5 +1,6 @@
-// Runs Rust's tools for Clotr for Windows with the toolchain this PC keeps for Clotr (%LOCALAPPDATA%\Clotr\toolchains,
-// set for this run only, never on the system or user PATH), or the one already on the PATH elsewhere.
+// Runs Rust's tools for Clotr for Windows with the toolchain this PC keeps for Clotr in
+// %LOCALAPPDATA%\Clotr\toolchains, set for this run only and kept off the system and user PATH.
+// Elsewhere it uses the one already on the PATH.
 "use strict";
 
 const fs = require("fs");
@@ -18,9 +19,9 @@ function env() {
     const key = Object.keys(out).find((k) => k.toLowerCase() === "path") || "PATH";
     out[key] = `${path.join(base, "cargo", "bin")}${path.delimiter}${out[key] || ""}`;
   }
-  // Rust writes the build machine's own folders into a program's error messages, and anyone can read them in the
-  // published clotr.exe. Map them to neutral names, so the user's folder name never ships. The encoded form takes
-  // paths with spaces (this repo's folder has one). Later flags win, so the general home folder goes first.
+  // Rust writes the build machine's own folders into a program's error messages, and anyone can read
+  // them in the published clotr.exe. Map them to neutral names, so the user's folder name never ships.
+  // The encoded form takes paths with spaces. Later flags win, so the general home folder goes first.
   const remaps = [
     [process.env.USERPROFILE, "~"],
     [out.RUSTUP_HOME, "rustup"],

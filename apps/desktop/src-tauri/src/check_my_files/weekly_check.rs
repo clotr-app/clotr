@@ -13,10 +13,9 @@ use tauri_plugin_notification::NotificationExt;
 
 const WEEK_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 
-/// Never run yet, or the last run was a full week or more ago. Simplified from the suite's own "Sunday at
-/// noon" wording to a plain seven-day interval: the local date and clock Windows would need for the exact day
-/// and hour aren't worth carrying for one background check, and "about once a week, while the PC is on" is
-/// what the person actually gets either way.
+/// Never run yet, or the last run was a full week or more ago. A plain seven-day interval is enough for one
+/// background check. A fixed day and hour would need the local date and clock, and "about once a week, while
+/// the PC is on" is what the person gets either way.
 pub(crate) fn weekly_check_due(now_ms: u64, last: Option<u64>) -> bool {
     match last {
         None => true,
@@ -24,12 +23,12 @@ pub(crate) fn weekly_check_due(now_ms: u64, last: Option<u64>) -> bool {
     }
 }
 
-/// Starts a Quick scan with nobody watching: a hidden window on the same "main" label the real window uses
-/// (so it's allowed every command `scan_start`/`scan_next`/`record_scan` need, and so a person opening Clotr
-/// mid-check simply sees their own weekly scan running rather than two windows fighting for the name), pointed
-/// at `main.html?weekly=1#scan`, which `main.js` reads once on load to start the scan itself and report back
-/// through `weekly_check_done`. Skipped entirely if a real main window is already open -- the next hourly tick
-/// tries again, and a week's slack means missing one evening never matters.
+/// Starts a Quick scan with nobody watching. A hidden window takes the same "main" label the real window uses,
+/// so it's allowed every command `scan_start`, `scan_next` and `record_scan` need, and a person who opens Clotr
+/// mid-check sees their own weekly scan instead of two windows fighting for the name. It loads
+/// `main.html?weekly=1#scan`, which `main.js` reads once on load to start the scan and report back through
+/// `weekly_check_done`. Skipped if a real main window is already open. The next hourly tick tries again, and a
+/// week's slack means missing one evening never matters.
 pub(crate) fn start_weekly_check(app: &AppHandle, clotr: &Arc<Clotr>) {
     if app.get_webview_window("main").is_some() {
         clotr.weekly_running.store(false, Ordering::SeqCst);
@@ -136,11 +135,11 @@ fn notify_new_finds(window: &WebviewWindow, clotr: &Clotr, new_count: u64) {
         .show();
 }
 
-/// `files`: the worth-a-look files this weekly run found, as `[{ "index": usize, "kinds": [String] }]` --
-/// scan.js's own `isWorthALook` already filtered out the lemon-only ones (4-1), so a repeat email address never
-/// counts as new here either. Each is checked against the store's own "seen" fingerprints (4-4: the same
-/// mechanism as Ignore, by path and kinds, never a value) before the hidden window closes, so the notice -- and
-/// Results, once opened -- speak only to what's actually new since last time.
+/// `files` holds the worth-a-look files this weekly run found, as `[{ "index": usize, "kinds": [String] }]`.
+/// scan.js's `isWorthALook` already filtered out the lemon-only ones, so a repeat email address never counts as
+/// new here. Each is checked against the store's "seen" fingerprints before the hidden window closes, the same
+/// way Ignore works, by path and kinds and never a value. So the notice, and Results once opened, speak only to
+/// what's new since last time.
 #[tauri::command]
 pub(crate) async fn weekly_check_done(
     window: WebviewWindow,
@@ -158,17 +157,16 @@ pub(crate) async fn weekly_check_done(
     let new_count = new_indices.len() as u64;
     let still_count = total.saturating_sub(new_count);
     let _ = lock(&clotr.store).set_weekly_find(new_count, still_count);
-    // Home's own status word (home_status.rs's "look"): anything from this run that still waits for the person, new
-    // or already seen before, not only the brand-new ones -- the tray icon catches up next time it redraws.
+    // Home's status word ("look" in home_status.rs) counts anything from this run that still waits for the
+    // person, new or seen before. The tray icon catches up next time it redraws.
     clotr.worth_a_look.store(total > 0, Ordering::SeqCst);
     let notify = lock(&clotr.store).settings().get("notifyFind") != Some(&Value::Bool(false));
     if new_count > 0 && notify {
         notify_new_finds(&window, &clotr, new_count);
     }
     if new_count > 0 {
-        // New finds with the ability to open the full findings report: rather than close the hidden window
-        // (nothing new, the usual path below), show it, land it on Results, and let scan.js mark the new ones --
-        // it already has every file's own kinds in memory, this command only ever sees an index and a path.
+        // With new finds, the hidden window shows on Results instead of closing, and scan.js marks the new ones.
+        // It already has every file's kinds in memory, while this command only sees an index and a path.
         let _ = window.emit("go", "results");
         dress_main(window.app_handle(), &window);
         let _ = window.show();

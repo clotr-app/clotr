@@ -1,3 +1,4 @@
+// Draws the Scan screen's growing web from scan-map-model.js's WebModel, at most once per step.
 "use strict";
 
 (() => {
@@ -185,7 +186,7 @@
   function makeRootParts(nodeGroup) {
     const group = svgEl("g", { class: "wn d0 root" });
     const dot = svgEl("circle", { class: "wn-dot", r: "9" });
-    // Starts just inside the web's left edge: centred on a dot this close to it, a longer name ran off.
+    // Starts just inside the web's left edge. Centred on a dot this close to it, a longer name would run off.
     const label = svgEl("text", { class: "wn-label", x: String(ROOT_LABEL_X - ROOT_X), y: "27" });
     const tName = svgEl("tspan", { class: "wn-name" });
     const tCount = svgEl("tspan", { class: "wn-count", dx: "6" });
@@ -350,9 +351,9 @@
         leafX,
         cardW,
         cardX,
-        // A subfolder's name, its count and its marks end before the card starts: in a half-screen window a
-        // 22-letter name once ran under the card. About 7 px a letter, and about 90 px for the dot, count and
-        // marks.
+        // A subfolder's name, its count and its marks end before the card starts, or in a half-screen window
+        // a 22-letter name would run under the card. That's about 7 px a letter, and about 90 px for the dot,
+        // count and marks.
         nameMax: Math.max(10, Math.min(narrow ? 14 : 22, Math.floor((cardX - leafX - 90) / 7))),
       };
       grad.setAttribute("x1", String(geometry.rootX));

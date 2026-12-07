@@ -1,5 +1,5 @@
 //! What Windows knows about a window's program: its file, the Store package it runs from, and who signed it.
-//! All read locally; checking a signature never goes online (no revocation check, no fetching certificates).
+//! Everything is read locally. A signature check skips revocation and fetches no certificates, so it stays offline.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -51,8 +51,8 @@ pub fn class_of(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
-/// A Store app's window is often a frame drawn by ApplicationFrameHost.exe, with the app's own window inside it:
-/// the program is the one inside.
+/// A Store app's window is often a frame drawn by ApplicationFrameHost.exe, with the app's own window inside it.
+/// The program is the one inside.
 pub fn real_owner(hwnd: HWND) -> u32 {
     let pid = pid_of(hwnd);
     if class_of(hwnd) != "ApplicationFrameWindow" {
@@ -109,9 +109,9 @@ pub fn info(hwnd: HWND) -> Option<Info> {
 
 static SIGNERS: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
 
-/// Who signed a program's file ("Anthropic, PBC"), when the signature checks out on this computer; remembered per
-/// file for as long as Clotr runs. A file with no signature of its own may still be listed, by its exact contents,
-/// in a catalog Windows signed (cmd.exe and powershell.exe are): then it's the catalog's signer.
+/// Who signed a program's file, like "Anthropic, PBC", when the signature checks out on this computer. It's
+/// remembered per file for as long as Clotr runs. A file with no signature of its own may still be listed, by its
+/// exact contents, in a catalog Windows signed, as cmd.exe and powershell.exe are. Then it's the catalog's signer.
 pub fn signer(path: &str) -> Option<String> {
     if let Some(hit) = SIGNERS.lock().ok()?.get_or_insert_with(HashMap::new).get(path) {
         return hit.clone();
@@ -147,8 +147,8 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// The file's signature is whole and chains to a root this computer trusts. Offline only: no revocation check and
-/// no certificate fetched from the internet (WTD_CACHE_ONLY_URL_RETRIEVAL).
+/// The file's signature is whole and chains to a root this computer trusts. It's checked offline, with revocation
+/// off and WTD_CACHE_ONLY_URL_RETRIEVAL so no certificate is fetched from the internet.
 fn verified(path: &str) -> bool {
     let file = wide(path);
     let mut file_info = WINTRUST_FILE_INFO {
@@ -159,9 +159,9 @@ fn verified(path: &str) -> bool {
     trusted(WTD_CHOICE_FILE, WINTRUST_DATA_0 { pFile: &mut file_info })
 }
 
-/// The program's signer by way of a Windows catalog: the file's hash is found in a catalog on this computer, the
-/// catalog's signature is checked for this very file (offline, as in `verified`), and the catalog's signer named.
-/// SHA-256 catalogs first, then the older SHA-1 ones.
+/// The program's signer by way of a Windows catalog. The file's hash is found in a catalog on this computer, the
+/// catalog's signature is checked offline for this very file, as in `verified`, and the catalog's signer is named.
+/// SHA-256 catalogs come first, then the older SHA-1 ones.
 fn catalog_signer(path: &str) -> Option<String> {
     use std::os::windows::io::AsRawHandle;
     let file = std::fs::File::open(path).ok()?;
@@ -269,8 +269,8 @@ fn subject(path: &str, content: CERT_QUERY_CONTENT_TYPE_FLAGS) -> Option<String>
     let result = (|| unsafe {
         let mut size = 0u32;
         CryptMsgGetParam(msg, CMSG_SIGNER_INFO_PARAM, 0, None, &mut size).ok()?;
-        // Held as u64s, not bytes: the signer record read out of it below needs pointer alignment, which a byte
-        // buffer never promises.
+        // Held as u64s because the signer record read out of it below needs pointer alignment, which a byte
+        // buffer doesn't promise.
         let mut buf = vec![0u64; (size as usize).div_ceil(8)];
         CryptMsgGetParam(
             msg,
@@ -330,8 +330,8 @@ mod tests {
         assert_eq!(signer(&exe).as_deref(), Some("Microsoft Corporation"));
     }
 
-    // Windows' own cmd.exe and powershell.exe carry no signature inside the file: Windows signs them in its
-    // catalogs instead. The terminal list matches both by this publisher alone.
+    // Windows signs its own cmd.exe and powershell.exe in its catalogs instead of inside the file.
+    // The terminal list matches both by this publisher alone.
     #[test]
     fn a_catalog_signed_windows_program_has_its_publisher() {
         let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());

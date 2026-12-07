@@ -1,7 +1,7 @@
-//! Home's status: one of four states, decided in one place so the page only has to show
-//! what it's told. Quiet and worth a look come from what the last check found; paused and not running say why
-//! Clotr isn't checking right now. Not running wins over paused (there's nothing to resume if it can't watch at
-//! all); paused wins over worth a look (a find from before the pause still waits, but Clotr isn't adding to it).
+//! Home's status, one of four states, decided in one place so the page only shows what it's told. Quiet and
+//! worth a look come from what the last check found. Paused and not running say why Clotr isn't checking now.
+//! Not running wins over paused, since there's nothing to resume if it can't watch at all. Paused wins over
+//! worth a look, since a find from before the pause still waits but Clotr isn't adding to it.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -25,13 +25,11 @@ impl Status {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct StatusInput {
-    /// False only when Clotr's copy check can't run at all (today: forced true for tests; nothing in the trial
-    /// flips it yet, since the real triggers (the card's web view failing to start, no known AI app) aren't
-    /// wired to it until a later piece needs them).
+    /// False only when Clotr's copy check can't run at all. Only test builds set it false today. The real
+    /// triggers, like the card's web view failing to start or no known AI app, aren't wired to it yet.
     pub watching: bool,
     pub paused: bool,
-    /// True once something from the last check still waits for the person to handle or ignore it. Nothing sets
-    /// this yet (Home's scan tiles stay "Coming" until the scan waves land); the scan pieces will.
+    /// True once something from the last check still waits for the person to handle or ignore it.
     pub worth_a_look: bool,
 }
 

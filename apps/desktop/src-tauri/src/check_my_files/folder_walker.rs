@@ -25,11 +25,12 @@ pub struct Walked {
     pub complete: bool,
 }
 
-/// Walks `plan`, handing each file it can read to `sink` the moment it's found, never as a list: every root's own
-/// files first, then each root's folders depth first, each folder's own files before the folders inside it. So a
-/// file sitting right on the Desktop is never crowded out of the file cap by one big project folder beside it, and
-/// what's held in memory is only the folders still to visit along the current path. Stops at the cap, at `cancel`,
-/// or when `sink` answers false. `published`, when given, gets the counts as each folder finishes.
+/// Walks `plan`, handing each file it can read to `sink` the moment it's found instead of building a list.
+/// Every root's own files come first, then each root's folders depth first, each folder's own files before the
+/// folders inside it. So a file sitting right on the Desktop isn't crowded out of the file cap by one big project
+/// folder beside it, and memory holds only the folders still to visit along the current path.
+/// It stops at the cap, at `cancel`, or when `sink` answers false. `published`, when given, gets the counts as each
+/// folder finishes.
 pub fn walk_plan(
     plan: &Plan,
     cancel: &AtomicBool,
@@ -68,7 +69,7 @@ pub(crate) fn walk_with(
     }
 }
 
-/// The old shape, for the tests: every root a folder, every file collected.
+/// A simpler shape for the tests, with every root a folder and every file collected.
 #[cfg(test)]
 pub fn walk(roots: &[(PathBuf, String)], limits: &WalkLimits) -> (Vec<Candidate>, Counts) {
     let plan = Plan {
@@ -297,9 +298,9 @@ impl<F: FnMut(Candidate) -> bool> Walk<'_, F> {
         // The places a person keeps their own files (their home folder, Desktop, Documents...) are never taken for
         // an app's own storage, whatever sits loose in them.
         let personal = depth == 0 || self.plan.ctx.personal.iter().any(|place| same_path(place, dir));
-        // Apps' own storage, anywhere inside AppData (Local, LocalLow, Roaming): never opened at all, unless the
-        // developer switch is on. It's an app's own, not what a person writes or saves, the same reasoning as the
-        // finer rules below, just for the whole of AppData rather than one cache or log folder at a time.
+        // Apps' own storage anywhere inside AppData (Local, LocalLow, Roaming) stays closed unless the developer
+        // switch is on. It's what an app keeps, not what a person writes or saves. The finer rules below reason
+        // the same way, one cache or log folder at a time.
         if !personal && mark.appdata && self.plan.leave_secrets {
             self.counts.app_storage += 1;
             return true;
@@ -367,10 +368,11 @@ impl<F: FnMut(Candidate) -> bool> Walk<'_, F> {
         Some(listing)
     }
 
-    /// A folder never opened further, by what its own listing holds, counted unless it sits in a code
-    /// project the scan leaves out. A cache marked as one, or an app's page storage, inside a project or
-    /// not. Or an installed program or game (an uninstaller, a game store's files, an .exe with its
-    /// libraries); a code project never counts as one.
+    /// Whether a folder stays closed by what its own listing holds. It's counted unless it sits in a code
+    /// project the scan leaves out.
+    /// A cache marked as one, or an app's page storage, stays closed inside a project or not. So does an
+    /// installed program or game, like an uninstaller, a game store's files or an .exe with its libraries.
+    /// A code project never counts as a program.
     fn left_whole(&mut self, listing: &FolderListing, mark: Mark) -> bool {
         let in_left_out_project = mark.project && self.plan.leave_projects;
         if listing.made.is_app_data() {
@@ -507,9 +509,9 @@ impl<F: FnMut(Candidate) -> bool> Walk<'_, F> {
         true
     }
 
-    /// One plain file: left out unless it's a format Clotr reads (or a .zip); counted as online-only or too big
-    /// rather than opened; on Quick's pass across the drives, left out when the Full scan saw it just as it is. A
-    /// Full scan records only a file it hands over to be read, so one it never opened is new to the next Quick one.
+    /// One plain file. It's left out unless it's a format Clotr reads or a .zip, and counted as online-only or too
+    /// big rather than opened. On Quick's pass across the drives it's left out when the Full scan saw it just as it
+    /// is. A Full scan records only a file it hands over to be read, so one it never opened is new to the next Quick.
     fn file(
         &mut self,
         folder: &FolderContext,
@@ -598,16 +600,16 @@ impl<F: FnMut(Candidate) -> bool> Walk<'_, F> {
 
     // ---------- Zips ----------
 
-    /// Every entry inside one `.zip` that Clotr knows how to read (4.8), counted the same careful way a plain file
-    /// is: this only reads the zip's own directory listing (`by_index_raw`, which never decompresses or checks a
-    /// password), so "counts first, no bytes read" still holds. A folder entry is skipped; an entry whose name
-    /// doesn't match a format Clotr reads is left out exactly like it would be outside a zip, which is also why
-    /// another `.zip` nested inside is never opened: nothing here recurses into one. An encrypted entry is still
-    /// counted here (its name and declared size cost nothing to read) and only fails once something actually tries
-    /// to read its bytes, the same "not read" path a locked file already takes. `zip_budget` is shared across every
-    /// zip this whole scan meets, so one large zip can't spend what the next one needed.
+    /// Every entry inside one `.zip` that Clotr knows how to read, counted the same careful way a plain file is.
+    /// This reads only the zip's own directory listing with `by_index_raw`, which doesn't decompress or check a
+    /// password, so the walk still counts first and reads no bytes.
+    /// A folder entry is skipped. An entry whose name isn't a format Clotr reads is left out as it would be outside
+    /// a zip, so a `.zip` nested inside isn't opened either, and nothing here recurses.
+    /// An encrypted entry is still counted, since its name and declared size cost nothing to read. It fails only
+    /// once something reads its bytes, the same "not read" path a locked file takes.
+    /// `zip_budget` is shared across every zip this scan meets, so one large zip can't spend what the next needed.
     pub(crate) fn zip_entries(&mut self, zip_path: &Path, zip_name: &str, place: &Place, project: bool, earlier: bool) -> bool {
-        // The zip's own size and modified time, never an entry's declared size: the changed-since-scan guard acts
+        // The zip's own size and modified time, not an entry's declared size. The changed-since-scan guard acts
         // on the real file at `path`, which for an entry inside a zip is the zip itself.
         let Ok(zip_meta) = fs::metadata(zip_path) else {
             return true;

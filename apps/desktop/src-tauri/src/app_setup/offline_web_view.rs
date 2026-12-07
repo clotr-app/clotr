@@ -1,11 +1,11 @@
-//! The web view (Microsoft Edge WebView2, Windows' own), kept offline. Clotr's pages run the engine and draw the card
-//! and the main window in it; nothing in it may reach the internet, and nothing it shows may be kept or sent anywhere.
+//! The web view, Windows' own Microsoft Edge WebView2, kept offline. Clotr's pages run the engine and draw the card
+//! and the main window in it. Nothing in it may reach the internet, and nothing it shows may be kept or sent.
 //!
-//! - Its pages come only from Clotr's own files: a CSP of `default-src 'self'` (tauri.conf.json), every navigation
-//!   elsewhere refused, no new windows, no downloads.
-//! - It runs InPrivate (nothing it sees is written to disk) in Clotr's own data folder.
-//! - Crash reports stay on this computer (WebView2's custom crash reporting: Windows sends none to Microsoft), and
-//!   Clotr clears any it finds at start, since one could hold what was on the card.
+//! - Its pages come only from Clotr's own files. The CSP in tauri.conf.json is `default-src 'self'`, every
+//!   navigation elsewhere is refused, and new windows and downloads are turned down.
+//! - It runs InPrivate in Clotr's own data folder, so nothing it sees is written to disk.
+//! - Crash reports stay on this computer through WebView2's custom crash reporting, so Windows sends none to
+//!   Microsoft. Clotr clears any it finds at start, since one could hold what was on the card.
 //! - The switches below turn off what the web view does online by itself. With Tauri's own defaults, a network
 //!   check caught it fetching Edge's settings and experiments (config.edge.skype.com, with an install id), sending a
 //!   network error report (ecs.nel.measure.office.net), looking for a proxy (wpad) and looking up the Windows
@@ -24,13 +24,14 @@ use webview2_com::{CoreWebView2EnvironmentOptions, CreateCoreWebView2Environment
 use windows::core::{Interface, HSTRING, PCWSTR};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 
-/// - Features off: SmartScreen (and Tauri's two defaults), reports (network error reports go out through them),
-///   form and page-hint services, casting, translation, and the Windows account and sign-in lookups (Clotr never
-///   signs in to anything). msForceOneAuthWAM too: on WebView2 157 it turns the sign-in lookup back on, and that
-///   reaches Microsoft through Windows itself, past the host-name block below. Network error logging stays on:
-///   switched off, WebView2 drops and rebinds its observer in a loop for as long as a page is open, close to a whole
-///   core between the web view's browser and network processes, and with reports off and no name resolving it has
-///   nowhere to send anything anyway.
+/// - SmartScreen and Tauri's two defaults are off, and so are reports, which carry network error reports.
+///   Form and page-hint services, casting, translation, and the Windows account and sign-in lookups are off too,
+///   since Clotr signs in to nothing.
+/// - msForceOneAuthWAM is off too. On WebView2 157 it turns the sign-in lookup back on, and that reaches Microsoft
+///   through Windows itself, past the host-name block below.
+/// - Network error logging stays on. Switched off, WebView2 drops and rebinds its observer in a loop for as long as
+///   a page is open, costing close to a whole core. With reports off and no name resolving, it has nowhere to send
+///   anything anyway.
 /// - Background networking (settings, experiments, component and model downloads), domain reliability reports, sync,
 ///   field trials, pings, proxy discovery and metrics uploads off.
 /// - As a last stop, no host name resolves inside the web view, so nothing it still tries on its own network can
@@ -46,21 +47,23 @@ pub const OFFLINE_ARGS: &str = concat!(
     "--host-resolver-rules=\"MAP * ~NOTFOUND\"",
 );
 
-/// The web view draws in its main process instead of a process of its own: about 90 MB less memory, as measured
-/// (the whole web view, about 150 MB, instead of 240).
+/// The web view draws in its main process instead of a process of its own. That measured about 90 MB less memory,
+/// with the whole web view at about 150 MB instead of 240.
 pub const LEAN_ARGS: &str = "--in-process-gpu";
 
 /// The card's page waits hidden until a copy needs it, then has half a second to warn. On WebView2 154 a page
-/// that starts hidden was left asleep: a test saw no card at all, however long it waited. These keep it awake
-/// (its timers, and a window Windows reports as covered or hidden). An idle page costs next to nothing.
+/// that starts hidden was left asleep, and a test saw no card at all, however long it waited. These switches keep
+/// its timers awake, even in a window Windows reports as covered or hidden. An idle page costs next to nothing.
 pub const AWAKE_ARGS: &str =
     "--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling";
 
-/// The switches for this run: OFFLINE_ARGS, LEAN_ARGS and AWAKE_ARGS, plus, in a test build only, the network
-/// log that proves there was nothing (CLOTR_NETLOG), light or dark whatever Windows uses for screenshots of both
-/// (CLOTR_THEME), a CDP port for a trace tool to attach to (CLOTR_REMOTE_DEBUG_PORT), leaving LEAN_ARGS or
-/// AWAKE_ARGS off to compare against them (CLOTR_NO_LEAN, CLOTR_NO_AWAKE) and one more switch by hand
-/// (CLOTR_EXTRA_ARGS) -- all of these only ever reachable from a dk-test-app build, never shipped.
+/// The switches for this run, OFFLINE_ARGS, LEAN_ARGS and AWAKE_ARGS. A dk-test-app build, which never ships,
+/// also reads these.
+/// - CLOTR_NETLOG writes the network log that proves there was nothing.
+/// - CLOTR_THEME forces light or dark, for screenshots of both.
+/// - CLOTR_REMOTE_DEBUG_PORT opens a CDP port for a trace tool.
+/// - CLOTR_NO_LEAN and CLOTR_NO_AWAKE leave LEAN_ARGS or AWAKE_ARGS off to compare against them.
+/// - CLOTR_EXTRA_ARGS adds one more switch by hand.
 pub fn browser_args() -> String {
     #[cfg(feature = "dk-test-app")]
     let lean = if std::env::var_os("CLOTR_NO_LEAN").is_some() { "" } else { LEAN_ARGS };
@@ -102,7 +105,7 @@ pub fn own_page(url: &tauri::Url) -> bool {
         || url.scheme() == "tauri" && url.host_str() == Some("localhost")
 }
 
-/// A crash report could hold what was on the card's page: none is kept (and none is ever sent, see above).
+/// A crash report could hold what was on the card's page, so none is kept. None is sent either, as above.
 pub fn clear_crash_reports(dir: &Path) {
     for part in ["reports", "attachments"] {
         let _ = std::fs::remove_dir_all(dir.join("EBWebView").join("Crashpad").join(part));
@@ -171,11 +174,11 @@ pub fn window<'a>(
     )
 }
 
-/// Asks WebView2 to trim its own memory while a window sits ready but hidden (the card, kept alive between
-/// warnings for an instant reopen), or to let it run normally again right before the window is about to show.
-/// Never destroys or reloads the page -- the runtime just releases what it can on its own schedule, so the next
-/// show stays instant. Safe from any thread (it's a window message, same as the rest of `with_webview`); if the
-/// window is already gone, or this build's WebView2 is older than the `MemoryUsageTargetLevel` API, it's a no-op.
+/// Asks WebView2 to trim its own memory while a window sits ready but hidden, like the card kept alive between
+/// warnings for an instant reopen. Or it lets the window run normally again right before it shows.
+/// The page stays loaded. The runtime releases what it can on its own schedule, so the next show stays instant.
+/// It's safe from any thread, since it's a window message like the rest of `with_webview`. If the window is gone,
+/// or this WebView2 is older than the `MemoryUsageTargetLevel` API, it does nothing.
 pub fn set_memory_target(window: &WebviewWindow, low: bool) {
     let level = if low {
         COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW

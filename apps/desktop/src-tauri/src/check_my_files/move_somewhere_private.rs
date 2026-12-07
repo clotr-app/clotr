@@ -1,8 +1,7 @@
-//! *Move it somewhere private*: moves one scanned file into
-//! a folder the person chose with Windows' own folder picker, defaulting to OneDrive's Personal Vault when this PC
-//! has one. The scan itself only ever reads; a file changes only once the person presses a button that names what
-//! it does, the same rule `recycle_bin.rs` follows. Undoable: `move_back` returns a moved file to exactly the path it
-//! came from.
+//! *Move it somewhere private* moves one scanned file into a folder the person chose with Windows' own folder
+//! picker, starting at OneDrive's Personal Vault when this PC has one. The scan itself only reads. A file changes
+//! only once the person presses a button that names what it does, the same rule `recycle_bin.rs` follows.
+//! `move_back` undoes it, returning a moved file to exactly the path it came from.
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -21,19 +20,19 @@ use windows::Win32::Storage::FileSystem::{
 
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 
-/// A reparse point (a symbolic link, a junction, a mount point): never trusted as either end of a move, since
-/// what it really points at isn't what the person sees in the picker or in Results.
+/// A reparse point, like a symbolic link, a junction or a mount point, isn't trusted as either end of a move.
+/// What it really points at isn't what the person sees in the picker or in Results.
 fn is_link(path: &Path) -> bool {
     match fs::symlink_metadata(path) {
         Ok(meta) => meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0,
-        // Can't be read at all: treated the same as a link, since it can't be told apart from one here.
+        // A path that can't be read is treated as a link, since it can't be told apart from one here.
         Err(_) => true,
     }
 }
 
-/// OneDrive's Personal Vault, when this PC has one: Microsoft's own apps only ever create it as `Personal Vault`
-/// directly inside OneDrive's own folder, so this is the one place it's worth looking. A guess, not a guarantee --
-/// it only changes which folder the picker opens on, never which folder a move trusts.
+/// OneDrive's Personal Vault, when this PC has one. Microsoft's own apps create it as `Personal Vault` directly
+/// inside OneDrive's folder, so that's the one place worth looking. It's a guess, and it only changes which folder
+/// the picker opens on, not which folder a move trusts.
 pub fn personal_vault() -> Option<PathBuf> {
     for var in ["OneDriveConsumer", "OneDrive"] {
         let Ok(root) = std::env::var(var) else { continue };
@@ -73,10 +72,9 @@ fn unique_name(dir: &Path, name: &OsStr) -> PathBuf {
     unreachable!("a folder can't hold u32::MAX files of the same name")
 }
 
-/// Where `name` would land inside `dir`: refuses anything that doesn't resolve to a direct child of `dir` (a `..`
-/// or a separator smuggled into the name, or `dir` not being a real, already-existing folder), so a move can never
-/// land somewhere the person didn't pick. `name` is always a destination file's own name only, never a path the
-/// page or a scanned file's own name could steer elsewhere.
+/// Where `name` would land inside `dir`. Anything that doesn't resolve to a direct child of `dir` is refused,
+/// like a `..` or a separator smuggled into the name, so a move can't land somewhere the person didn't pick.
+/// `name` is only ever a destination file's own name, not a path the page or a scanned file could steer elsewhere.
 fn destination_for(dir: &Path, name: &OsStr) -> Result<PathBuf, String> {
     let dest = dir.join(unique_name(dir, name));
     if dest.parent() != Some(dir) {
@@ -85,12 +83,13 @@ fn destination_for(dir: &Path, name: &OsStr) -> Result<PathBuf, String> {
     Ok(dest)
 }
 
-/// Moves `path` into `dest_dir`, a folder the person already chose through the system's own picker. Refuses:
-/// `dest_dir` missing or not a real folder, either end being a link, a computed destination that doesn't stay
-/// directly inside `dest_dir`, or `path` having changed size or modified time since the scan recorded it
-/// (`recorded`, from `ScanRun::stamp_of`). It opens the source without following reparse points, checks that handle,
-/// and then moves that same file object. Same-volume moves rename by handle; cross-volume moves copy from the handle
-/// and mark that handle for deletion only after the destination copy has the expected size. Any failure is closed.
+/// Moves `path` into `dest_dir`, a folder the person already chose through the system's own picker.
+/// It refuses when `dest_dir` is missing or not a real folder, when either end is a link, when the destination
+/// doesn't stay directly inside `dest_dir`, or when `path` changed size or modified time since the scan recorded
+/// it in `recorded`, from `ScanRun::stamp_of`.
+/// It opens the source without following reparse points, checks that handle, and moves that same file object.
+/// A same-volume move renames by handle. A cross-volume move copies from the handle and marks it for deletion
+/// only after the copy has the expected size. Any failure leaves the file where it was.
 pub fn move_into(dest_dir: &Path, path: &Path, recorded: (u64, u64)) -> Result<Moved, String> {
     move_into_with_seam(dest_dir, path, recorded, || {})
 }
@@ -415,9 +414,8 @@ mod tests {
     #[test]
     fn a_name_that_tries_to_climb_out_of_the_chosen_folder_is_refused() {
         let dir = temp_dir("outside");
-        // destination_for only ever sees a file's own name component in real use (path.file_name() can never
-        // itself carry a separator), but the guard is tested directly here, defense in depth, the way the move
-        // itself would be defended if that ever stopped being true.
+        // In real use destination_for only sees a file's own name, since path.file_name() can't carry a
+        // separator. The guard is tested directly anyway, in case that ever stops being true.
         assert_eq!(
             destination_for(&dir, OsStr::new("..\\evil.txt")),
             Err("outside".to_string())

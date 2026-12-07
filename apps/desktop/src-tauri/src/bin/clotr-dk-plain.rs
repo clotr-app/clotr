@@ -1,7 +1,8 @@
-//! A stand-in "ordinary program" for the DK checks (built only with the dk-test-app feature, never part of Clotr):
-//! a plain window titled "DK plain window", on no app or terminal list, so a check can bring it to the front and
-//! confirm Clotr's card never shows there, however the clipboard changes, and that what's typed in its text box
-//! (beside a "Send" button, so only the window's own program keeps it from looking like a chat box) is never read.
+//! A stand-in "ordinary program" for the DK checks, built only with the dk-test-app feature and never part of Clotr.
+//! It's a plain window titled "DK plain window", on no app or terminal list. A check brings it to the front and
+//! confirms Clotr's card never shows there, however the clipboard changes. What's typed in its text box is never
+//! read either. The box sits beside a "Send" button, so only the window's own program keeps it from looking like a
+//! chat box.
 
 #![windows_subsystem = "windows"]
 

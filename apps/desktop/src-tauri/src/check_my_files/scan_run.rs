@@ -20,13 +20,13 @@ static NEXT_SCAN_GENERATION: AtomicU64 = AtomicU64::new(1);
 /// How many files one `batch` hands the page, and how many the walker may run ahead of it.
 pub(crate) const BATCH: usize = 64;
 const AHEAD: usize = 256;
-/// The most one batch reads ahead and holds for the page, by the sizes the walker counted: a batch stops short
-/// once its files add up to this, so a folder of big documents never holds more than about this much in memory
-/// (one file bigger than this goes in a batch of its own).
+/// The most one batch reads ahead and holds for the page, by the sizes the walker counted. A batch stops short
+/// once its files add up to this, so a folder of big documents holds about this much in memory at most.
+/// One file bigger than this goes in a batch of its own.
 const BATCH_BYTES: u64 = 16 * 1024 * 1024;
-/// How many of a batch's files are read at once. Opening a file Windows hasn't touched in a while is slow (the
-/// disk, and an antivirus checking it on open), and one at a time a batch of 64 cold files kept the page's
-/// checks waiting for over a second. Eight cuts that wait several times over and holds no more bytes than before.
+/// How many of a batch's files are read at once. Opening a file Windows hasn't touched in a while is slow, with
+/// the disk and an antivirus checking it on open. One at a time, a batch of 64 cold files kept the page's checks
+/// waiting for over a second. Eight cuts that wait several times over and holds no more bytes.
 pub(crate) const READERS: usize = 8;
 
 /// The lock, taken even after a thread panicked while holding it.
@@ -60,13 +60,13 @@ fn guard_walker<T>(progress: &Progress, walk: impl FnOnce() -> T) -> Option<T> {
     }
 }
 
-/// The files handed to the page so far that are still held: the ones it hasn't finished checking yet (`live`, until
-/// a batch call names them as settled and says which had finds) and the ones with finds (`kept`, for Results'
-/// actions, by index). The page checks several at once and asks for the next batch before the last one is through,
-/// so `live` can span two batches. `held` is their bytes, read as each batch was handed over and kept only until
-/// the page takes each one.
-/// `first` maps a file's content (its size, extension and a hash of its bytes) to the index it was first handed
-/// over under: a key, never the bytes or a path.
+/// The files handed to the page so far that are still held.
+/// - `live` holds the ones it hasn't finished checking, until a batch call names them as settled and says which
+///   had finds. The page checks several at once and asks for the next batch early, so `live` can span two batches.
+/// - `kept` holds the ones with finds, for Results' actions by index.
+/// - `held` is their bytes, read as each batch was handed over and kept only until the page takes each one.
+/// - `first` maps a file's content, its size, extension and a hash of its bytes, to the index it was first handed
+///   over under. It's a key, never the bytes or a path.
 #[derive(Default)]
 struct Listed {
     next: usize,
@@ -77,8 +77,8 @@ struct Listed {
 }
 
 impl Listed {
-    /// A file just read, handed over under the next index: live, with its bytes held, until the page
-    /// settles it.
+    /// A file just read, handed over under the next index. It stays live, with its bytes held, until the
+    /// page settles it.
     fn hand_over(&mut self, candidate: Candidate, bytes: std::io::Result<Vec<u8>>) -> Shown {
         let index = self.next;
         self.next += 1;
@@ -134,8 +134,8 @@ pub struct Shown {
     pub ext: String,
     pub size: u64,
     pub kind: &'static str,
-    /// The same bytes were already handed over under this index (another copy of the same file): Results shows the
-    /// two as one entry. Left out for a file seen for the first time.
+    /// The same bytes were already handed over under this index, as another copy of the same file. Results shows
+    /// the two as one entry. Left out for a file seen for the first time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dup_of: Option<usize>,
     /// It sits inside a code project.
@@ -147,7 +147,7 @@ pub struct Shown {
     /// It's an app's own sign-in, kept in the app's own folder.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub app_signin: bool,
-    /// A Full scan only: unchanged since the last one, read again anyway because its record said it had something
+    /// In a Full scan, unchanged since the last one but read again because its record said it had something
     /// worth a look. The page never counts it towards "files that changed".
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub earlier: bool,
@@ -171,7 +171,7 @@ fn content_key(ext: &str, bytes: &[u8]) -> Option<(u64, [u8; 16])> {
     Some((bytes.len() as u64, key))
 }
 
-/// A candidate's bytes, read fresh: a zip entry out of its zip, a plain file held to its format's cap.
+/// A candidate's bytes, read fresh. A zip entry comes out of its zip, and a plain file is held to its format's cap.
 fn read_candidate(candidate: &Candidate) -> std::io::Result<Vec<u8>> {
     let path = &candidate.path;
     match &candidate.zip_entry {
@@ -180,7 +180,7 @@ fn read_candidate(candidate: &Candidate) -> std::io::Result<Vec<u8>> {
     }
 }
 
-/// What the check reads of a candidate: a JPEG's head, everything else in full. Save a copy reads it fresh and whole.
+/// What the check reads of a candidate, a JPEG's head and everything else in full. Save a copy reads it whole.
 pub(crate) fn read_for_check(candidate: &Candidate) -> std::io::Result<Vec<u8>> {
     if !candidate.head_only() {
         return read_candidate(candidate);
@@ -194,7 +194,7 @@ pub(crate) fn read_for_check(candidate: &Candidate) -> std::io::Result<Vec<u8>> 
 pub struct Total {
     pub files: u64,
     pub bytes: u64,
-    /// The counting walk has finished: `files` and `bytes` are the whole run's, so the progress bar can show a share.
+    /// The counting walk has finished, so `files` and `bytes` are the whole run's and the bar can show a share.
     pub counted: bool,
 }
 
@@ -209,9 +209,9 @@ pub struct Batch {
 
 // ---------- The run ----------
 
-/// One scan's state, kept only in memory and dropped when the next scan starts or Clotr closes (4.0: results
-/// never outlive the run). The walker runs on its own thread and hands files over a small channel, so however big
-/// the drive, only one batch's paths and the files worth a look are ever held here. A second walk of the same plan
+/// One scan's state, kept only in memory and dropped when the next scan starts or Clotr closes, so results don't
+/// outlive the run. The walker runs on its own thread and hands files over a small channel, so however big the
+/// drive, only one batch's paths and the files worth a look are held here. A second walk of the same plan
 /// only counts files and bytes, for the progress bar and the time left.
 pub struct ScanRun {
     generation: u64,
@@ -272,7 +272,7 @@ impl ScanRun {
                 shared.complete.store(walked.complete, Ordering::SeqCst);
             }
             shared.walked.store(true, Ordering::SeqCst);
-            drop(tx); // only now: the page's next batch hears the walk is over, with its counts already in place
+            drop(tx); // only now, so the page's next batch hears the walk is over with its counts in place
         });
 
         // The walk that only counts, for the progress bar and the time left.
@@ -319,11 +319,11 @@ impl ScanRun {
 
     // ---------- Batches ----------
 
-    /// The next files to read, up to BATCH, waiting at most `wait` for the first; each gets the index the page reads
+    /// The next files to read, up to BATCH, waiting at most `wait` for the first. Each gets the index the page reads
     /// it by. `settled` names the files the page has finished checking since its last call, and `keep` the ones
-    /// among them it still needs (finds, or a file it couldn't open): those stay for Results, and every other settled
-    /// file is let go, bytes and all. A file not yet settled stays as it is, so the page can check one batch while
-    /// it asks for the next.
+    /// among them it still needs, its finds and files it couldn't open. Those stay for Results, and every other
+    /// settled file is let go, bytes and all. A file not yet settled stays as it is, so the page can check one batch
+    /// while it asks for the next.
     pub fn batch(&self, settled: &[usize], keep: &[usize], wait: Duration) -> Result<Batch, &'static str> {
         if self.progress.failed.load(Ordering::SeqCst) {
             self.cancel();
@@ -335,8 +335,8 @@ impl ScanRun {
             self.cancel();
             return Err("scan-failed");
         }
-        // Each file is read here, once, outside every lock (a Stop never waits on a read), and hashed on the way:
-        // the page's own read then takes these same bytes, and a later copy of a file already handed over says so.
+        // Each file is read here once, outside every lock so a Stop never waits on a read, and hashed on the way.
+        // The page's own read then takes these same bytes, and a later copy of a file already handed over says so.
         let read = self.read_all(got);
         if done || read.is_empty() {
             self.let_go_of_zips(); // no more entries are on their way just now
@@ -404,8 +404,8 @@ impl ScanRun {
 
     /// A batch's files read several at once, each still read whole by one thread, and handed back in the order the
     /// walk found them.
-    /// Each reader keeps its own open zip from one batch to the next (`zips`, one slot per reader), so a big zip's
-    /// list is read about once per reader rather than once per entry.
+    /// Each reader keeps its own open zip from one batch to the next in its slot in `zips`, so a big zip's list is
+    /// read about once per reader rather than once per entry.
     fn read_all(&self, got: Vec<Candidate>) -> Vec<(Candidate, std::io::Result<Vec<u8>>)> {
         let read_one = |candidate: &Candidate, open: &mut Option<OpenZip>| {
             if self.is_cancelled() {
@@ -472,12 +472,12 @@ impl ScanRun {
         listed.live.get(&index).or_else(|| listed.kept.get(&index)).map(action)
     }
 
-    /// A handed-over file's bytes by its index: the first time, the bytes its batch already read (taken, so they're
-    /// held no longer); after that, read fresh each time (never cached). `None` for an index this run doesn't hold
-    /// or once cancelled; `Some(Err(_))` for a file that can't be read (fail soft: "not read", never "clean"). A zip
-    /// entry (4.8) is read out of its own zip instead of straight off disk; an encrypted one fails here, exactly the
-    /// same "not read" path a locked file already takes. A plain file that grew past its format's cap since it was
-    /// found is "not read" too.
+    /// A handed-over file's bytes by its index. The first time, it takes the bytes its batch already read, so
+    /// they're held no longer. After that it reads fresh each time, without caching.
+    /// It's `None` for an index this run doesn't hold or once cancelled, and `Some(Err(_))` for a file that can't
+    /// be read, which shows as "not read" rather than "clean".
+    /// A zip entry is read out of its own zip, and an encrypted one fails here, the same "not read" path a locked
+    /// file takes. A plain file that grew past its format's cap since it was found is "not read" too.
     pub fn read(&self, index: usize) -> Option<std::io::Result<Vec<u8>>> {
         if self.is_cancelled() {
             return None;
@@ -505,15 +505,15 @@ impl ScanRun {
         Some(read_candidate(&candidate))
     }
 
-    /// The real file's size and modified time as the scan itself saw them (the zip's, for an entry inside one):
-    /// what *Move it somewhere private* and *Move to the Recycle Bin* compare against before they touch anything,
+    /// The real file's size and modified time as the scan saw them, the zip's for an entry inside one.
+    /// *Move it somewhere private* and *Move to the Recycle Bin* compare against these before they touch anything,
     /// so a file that changed since the scan looked at it is refused rather than acted on blind.
     pub fn stamp_of(&self, index: usize) -> Option<(u64, u64)> {
         self.with(index, |file| (file.on_disk_size, file.modified))
     }
 
-    /// What *Leave this folder out* and *Leave files like this out* would leave out, for a handed-over file: its
-    /// folder's path (the one holding the zip, for an entry inside one) or its type, never anything the page sent.
+    /// What *Leave this folder out* and *Leave files like this out* would leave out for a handed-over file. That's
+    /// its folder's path, the one holding the zip for an entry inside one, or its type, never anything the page sent.
     pub fn exclusion_for(&self, index: usize, what: &str) -> Option<(&'static str, String)> {
         self.with(index, |file| match what {
             "folder" => file.path.parent().map(|folder| ("folder", folder.to_string_lossy().into_owned())),
@@ -523,15 +523,15 @@ impl ScanRun {
         .flatten()
     }
 
-    /// A handed-over file's own path, by its index (*Open the folder*, *Ignore* and *Save a copy...* all act by
-    /// index, never a path the page handed back).
+    /// A handed-over file's own path, by its index. *Open the folder*, *Ignore* and *Save a copy...* all act by
+    /// index, never by a path the page handed back.
     pub fn path_of(&self, index: usize) -> Option<PathBuf> {
         self.with(index, |file| file.path.clone())
     }
 
     // ---------- Stop, and the Full scan record ----------
 
-    /// Stop: both walks halt at their next file, and no further file is read.
+    /// Stops the run. Both walks halt at their next file, and no further file is read.
     pub fn cancel(&self) {
         self.progress.cancel.store(true, Ordering::SeqCst);
         lock(&self.rx).take(); // a walker waiting on a full channel hears it close and stops there
@@ -547,12 +547,12 @@ impl ScanRun {
         self.progress.cancel.load(Ordering::SeqCst)
     }
 
-    /// The Full scan record, once: only for a Full scan whose walk got through every drive and wasn't cancelled.
-    /// The page asks for it only after reading every file the walk handed over (`scan_end`), naming the ones it
-    /// couldn't read (kept back from each batch for this, which come out of the record: the next Quick scan reads
-    /// them again rather than trusting a file nobody looked inside) and the ones that had something worth a look
-    /// this time: every other entry's bit is unset, whatever it carried before, since only a file actually
-    /// read this run can earn it back.
+    /// The Full scan record, once, and only for a Full scan whose walk got through every drive and wasn't cancelled.
+    /// The page asks for it in `scan_end`, after reading every file the walk handed over.
+    /// It names the files it couldn't read, kept back from each batch for this. They come out of the record, so the
+    /// next Quick scan reads them again rather than trusting a file nobody looked inside.
+    /// It also names the ones that had something worth a look this time. Every other entry's bit is unset, whatever
+    /// it carried before, since only a file actually read this run can earn it back.
     pub fn full_record(&self, unread: &[usize], flagged: &[usize]) -> Option<Vec<(u64, u64, bool)>> {
         let progress = &self.progress;
         let whole = self.keeps_record
@@ -614,17 +614,17 @@ impl Drop for ScanRun {
 
 // ---------- Results' actions: a fix writes a new file, never the one that was read ----------
 
-/// Whether `a` and `b` are the same file on disk, as far as a plain path compare can tell (Windows paths are
-/// case-insensitive; this never touches the disk, so it still catches the match before anything is written).
-/// `write_copy` is the one place this guards: Windows' own Save dialog won't usually offer the original's name
-/// back, but a person can still type it in by hand, so the refusal is checked here, not hoped for there.
+/// Whether `a` and `b` are the same file on disk, as far as a plain path compare can tell. Windows paths ignore
+/// case. This doesn't touch the disk, so it catches the match before anything is written.
+/// In `write_copy` it guards the original. Windows' own Save dialog won't usually offer the original's name back,
+/// but a person can still type it in by hand, so the refusal is checked here.
 pub fn same_path(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_ascii_lowercase() == b.to_string_lossy().to_ascii_lowercase()
 }
 
-/// *Save a copy with them hidden* and *Save a copy without the place*: `bytes` (already redacted or redrawn, by
-/// the engine in the scan worker) go to `dest`, never to `original`. Refuses even an attempt to overwrite the
-/// file the scan read, so a fix can never touch the source it came from (4.0: read only).
+/// *Save a copy with them hidden* and *Save a copy without the place*. The engine in the scan worker already
+/// redacted or redrawn `bytes`, and they go to `dest`, never to `original`. Even an attempt to overwrite the file
+/// the scan read is refused, so a fix can't touch the source it came from.
 pub fn write_copy(dest: &Path, original: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if same_path(dest, original) {
         return Err(std::io::Error::new(

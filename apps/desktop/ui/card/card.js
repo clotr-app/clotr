@@ -1,22 +1,22 @@
 // Clotr for Windows' card: checks what was copied while an AI app is in front and shows the browser's own
 // corner warning beside the app, never taking focus from it.
 //
-// The flow: Clotr for Windows hears the clipboard change (or an AI app come to the front) and tells this page
-// which copy to check ("clip": its number and the app, never the text). The page asks for the text, checks it
-// with the engine (ClotrHost, the extension's own detection and decisions) and lets go of it at once: the
-// card shows only masked previews. Two choices, neither of which ever takes the keyboard from the AI app:
+// Clotr for Windows hears the clipboard change, or an AI app come to the front, and tells this page which
+// copy to check ("clip", with its number and the app but no text). The page asks for the text, checks it
+// with the engine (ClotrHost, the extension's own detection and decisions) and lets go of it at once, so
+// the card shows only masked previews. It offers two choices, and neither takes the keyboard from the app.
 // - "Clot this leak" reads the copy again, swaps the details for labels, puts the safe version on the
-//   clipboard and pastes that -- but only into the box the card appeared over, and only if it still has the
-//   keyboard (a real Ctrl+V, main.rs's paste_clip); otherwise the text just waits on the clipboard and the
-//   card says so.
+//   clipboard and pastes that with a real Ctrl+V (main.rs's paste_clip). It pastes only into the box the
+//   card appeared over, and only if that box still has the keyboard. Otherwise the text waits on the
+//   clipboard and the card says so.
 // - "Leave it alone" leaves the copy alone and tries the same paste.
-// Either way the history gets the kinds and fingerprints only. Closing the card has no recorded choice. Any
-// error and the card simply doesn't appear: the AI app is never touched.
+// Either way the history gets the kinds and fingerprints only. Closing the card records no choice. On any
+// error the card doesn't appear, and the AI app is left untouched.
 //
-// The typing check (typing_check.rs) does the same for what's typed in the AI app's own box, read about 400 ms
-// after typing pauses ("typed": its number and the app, never the text). That card has two choices, "Clot
-// this leak and copy" (the message with its details swapped for labels, on the clipboard, to paste over the
-// message with Ctrl+A, Ctrl+V) and "It's mine". Clotr never writes into the box from outside.
+// The typing check (typing_check.rs) does the same for what's typed in the AI app's own box, read about
+// 400 ms after typing pauses ("typed", with its number and the app but no text). That card has two choices.
+// "Clot this leak and copy" puts the message on the clipboard with its details swapped for labels, to paste
+// over the message with Ctrl+A, Ctrl+V. The other is "It's mine". Clotr never writes into the box itself.
 (() => {
   "use strict";
 
@@ -28,8 +28,8 @@
   const W = globalThis.ClotrWords;
   const { call, on } = globalThis.ClotrApp;
   const LOG = "[Clotr]";
-  // The vault's own kinds (content.js): never offered "fine to share" (and the card offers no vault choices
-  // anyway).
+  // The vault's own kinds (content.js) are never offered as fine to share. The card offers no vault
+  // choices anyway.
   const VAULT_TYPES = new Set(["my_name", "family_name", "employer", "my_id", "watch_list"]);
   // The warning sits 16 px in from the window's top and right (ui-styles.js). Its soft shadow reaches about
   // 30 px to the left and 50 px below, so the see-through window leaves that much room: a shadow cut off by
@@ -40,10 +40,9 @@
 
   // ---------- The card's look ----------
 
-  // The card's look is the browser warning's own (ui-styles.js, Clotr.styles.notice): the one place a shared
-  // design kit for the whole suite would plug in. On a phone, or a page narrower than 480 px, the warning
-  // spans the screen and grows to thumb size. The card's window is narrow on purpose (only as wide as the
-  // warning) and isn't a phone's screen, so here only a touch screen counts, never the width.
+  // The card's look is the browser warning's own (ui-styles.js, Clotr.styles.notice). On a phone, or a page
+  // narrower than 480 px, the warning spans the screen and grows to thumb size. The card's window is only as
+  // wide as the warning and isn't a phone's screen, so here only a touch screen counts, never the width.
   const NARROW = "(max-width: 480px)";
   if (C.styles.notice.includes(NARROW)) C.styles.notice = C.styles.notice.replaceAll(NARROW, "(max-width: 0px)");
   else console.warn(LOG, "the warning's styles changed: the card may look like a phone's");
@@ -75,9 +74,9 @@
     return globalThis.ClotrTourniquet?.effectiveSettings(settings) || settings;
   }
 
-  // Tourniquet's floor goes over the person's own responses before the engine ever sees them (the same order
-  // main-window.js and the browser's background.js use): `settings` itself stays the person's own choices, saved as
-  // they were chosen.
+  // Tourniquet's floor goes over the person's own responses before the engine ever sees them, the same
+  // order main-window.js and the browser's background.js use. `settings` itself keeps the person's own
+  // choices, saved as they were chosen.
   function initHost() {
     const effective = effectiveSettings();
     Host.init({ ...settings, locale, responses: effective.responses, largeText: effective.largeText });
@@ -307,11 +306,10 @@
     fit(true);
   }
 
-  // Replaces whatever's showing with the note itself (extension/ask-someone.js), the same takeover showNote
-  // already does for "Windows' clipboard history" -- this is a fourth, equally final choice, not a detour
-  // back to the three above. "Copy the note" writes it the same way "Clot this leak" does
-  // (hide_in_clipboard); it's fixed text built from sign names only, never a value, so showing or copying it
-  // is never the thing Clotr warned about in the first place.
+  // Replaces whatever's showing with the note itself (extension/ask-someone.js), the same takeover
+  // showNote does for Windows' clipboard history. It's a fourth choice, as final as the other three.
+  // "Copy the note" writes it the same way "Clot this leak" does (hide_in_clipboard). The note is fixed
+  // text built from sign names only, with no value in it, so showing or copying it is safe.
   function showAskSomeone(seq, text) {
     const copy = makeButton(W.t("card.copyNote"), "primary", () => copyNote(seq, text));
     const ok = makeButton(W.t("card.ok"), "", close);

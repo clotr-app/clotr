@@ -1,15 +1,15 @@
-//! Guards against the web view's browser process burning processor time while nobody can see it: with
-//! `AWAKE_ARGS` (src/app_setup/offline_web_view.rs) keeping the whole shared web view rendering at full rate no matter what
-//! Windows thinks of a window, a stray animation or timer left running behind a minimized or hidden window
-//! costs a full frame's work forever, not just while it's actually on screen. Needs no screen, keyboard or
-//! mouse -- only a background clotr.exe and the per-process processor-time counters Windows already tracks --
-//! so unlike tests/dk.rs this isn't `#[ignore]`d: it's meant to run every time, as part of the ordinary suite.
+//! Guards against the web view's browser process burning processor time while nobody can see it.
+//! `AWAKE_ARGS` (src/app_setup/offline_web_view.rs) keeps the whole shared web view rendering at full rate
+//! whatever Windows thinks of a window. So a stray animation or timer left running behind a minimized or hidden
+//! window costs a full frame's work forever, not just while it's on screen. This needs no screen, keyboard or
+//! mouse, only a background clotr.exe and the per-process processor-time counters Windows already tracks. So
+//! unlike tests/dk.rs it isn't `#[ignore]`d, and it runs every time as part of the ordinary suite.
 //!
-//! Run: npm run test:cpu in apps/desktop (cargo test --features dk-test-app --test cpu; about 7 minutes, five
-//! states one after another: the tray, a closed flyout, the main window after a whole Quick scan, the card once
-//! nothing has needed it for a while, and the moment after a typing session in the stand-in AI app). That last
-//! one does need the screen, so it only runs once nobody has touched the PC for two minutes, and says it
-//! skipped otherwise.
+//! Run npm run test:cpu in apps/desktop (cargo test --features dk-test-app --test cpu). It takes about 7
+//! minutes for five states one after another. They're the tray, a closed flyout, the main window after a whole
+//! Quick scan, the card once nothing has needed it for a while, and the moment after a typing session in the
+//! stand-in AI app. That last one does need the screen, so it only runs once nobody has touched the PC for two
+//! minutes, and says it skipped otherwise.
 
 #![cfg(feature = "dk-test-app")]
 
@@ -43,7 +43,7 @@ fn remove_dir_retrying(path: &std::path::Path) {
     }
 }
 
-/// Every process started by `root`, and theirs, and so on -- the same walk tests/dk.rs uses to find the web
+/// Every process started by `root`, and theirs, and so on. It's the same walk tests/dk.rs uses to find the web
 /// view's browser, renderer, GPU and utility processes underneath Clotr.
 fn tree(root: u32) -> HashSet<u32> {
     use windows::Win32::Foundation::CloseHandle;
@@ -83,7 +83,8 @@ fn tree(root: u32) -> HashSet<u32> {
 
 /// The one process that is the shared web view's own browser (not a renderer, GPU or utility child of it):
 /// `--webview-exe-name=clotr.exe` names it, and it carries no `--type=`, the flag every other web view process
-/// has. This is the process AWAKE_ARGS (src/app_setup/offline_web_view.rs) keeps running at full rate forever, hidden or not.
+/// has. This is the process AWAKE_ARGS (src/app_setup/offline_web_view.rs) keeps running at full rate forever,
+/// hidden or not.
 fn browser_pid(root: u32) -> Option<u32> {
     let pids = tree(root);
     let ids: Vec<String> = pids.iter().map(|p| p.to_string()).collect();
@@ -114,8 +115,8 @@ fn wait_for_browser(root: u32, ms: u64) -> Option<u32> {
     None
 }
 
-/// Total processor time a process has used since it started, in seconds, from Windows' own per-process
-/// counter (not sampled -- the same number Task Manager's "CPU time" column reads).
+/// Total processor time a process has used since it started, in seconds. It comes from Windows' own per-process
+/// counter rather than a sample, the same number Task Manager's "CPU time" column reads.
 fn processor_seconds(pid: u32) -> Option<f64> {
     let out = Command::new("powershell")
         .args([
@@ -140,14 +141,13 @@ impl Drop for Run {
 const SETTLE_MS: u64 = 5_000;
 const MEASURE_MS: u64 = 60_000;
 /// A few percent of one core: generous above whatever a real PC is doing in the background (indexing,
-/// antivirus), but two orders of magnitude under the roughly 2 full cores the webview's AWAKE_ARGS regression
-/// cost sustained overnight with a window merely idle on screen.
+/// antivirus), but two orders of magnitude under the roughly 2 full cores a past AWAKE_ARGS bug cost, sustained
+/// overnight, with a window merely idle on screen.
 const LIMIT_CORES: f64 = 0.05;
 
 /// Measures the web view's browser process's processor use after `extra_env` has had time to run and settle.
-/// `None` means the browser process never appeared at all within the wait -- a pass by construction, not a
-/// failure: no browser process costs strictly less than a measured one, and Clotr's tray-only state may
-/// legitimately never need to start the web view.
+/// When the browser process never appears within the wait, that's a pass. No browser process costs less than
+/// a measured one, and Clotr's tray-only state may never need to start the web view.
 fn measure(label: &str, extra_env: &[(&str, &str)]) {
     let base = std::env::temp_dir().join(format!("clotr-cpu-{label}-{}", std::process::id()));
     let data = base.join("data");
@@ -194,17 +194,16 @@ fn measure(label: &str, extra_env: &[(&str, &str)]) {
     );
 }
 
-/// Clotr running with no window ever opened -- the ordinary state of sitting in the tray.
+/// Clotr running with no window ever opened, the ordinary state of sitting in the tray.
 #[test]
 fn tray_only_webview_stays_near_idle() {
     measure("tray-only", &[]);
 }
 
 /// Opens the flyout (never shown on screen, so this never flashes anything) and closes it the same way a
-/// real close does, then checks the web view's browser process afterward: closing has to actually leave
-/// nothing running, not just hide a window that keeps costing processor time forever (what shipped before
-/// this fix -- a few tenths of a core, sustained, for every flyout opened once and left closed for the rest
-/// of the run).
+/// real close does, then checks the web view's browser process afterward. Closing has to leave nothing
+/// running. A window that's only hidden keeps costing a few tenths of a core, sustained, for as long as it
+/// exists.
 #[test]
 fn flyout_leaves_nothing_running_after_it_closes() {
     measure("flyout-then-close", &[("CLOTR_OPEN_FLYOUT_THEN_CLOSE", "1")]);
@@ -295,8 +294,8 @@ const SCAN_IDLE_GROWTH_MB: f64 = 25.0;
 
 /// A real Quick scan, in the main window hidden from its first frame (CLOTR_SCAN_HIDDEN), of a made-up folder
 /// of a few thousand small files and a few dozen megabyte-sized ones (CLOTR_SCAN_ROOT). Once it's done the page
-/// has to let go of every file it read -- only Results' names, kinds and counts stay -- and then do nothing at
-/// all: no animation, no timer, no memory climbing while nobody's using it.
+/// has to let go of every file it read, keeping only Results' names, kinds and counts. Then it has to do nothing
+/// at all, with no animation, no timer and no memory climbing while nobody's using it.
 #[test]
 fn a_finished_scan_holds_little_and_does_nothing() {
     let base = std::env::temp_dir().join(format!("clotr-cpu-scan-{}", std::process::id()));
@@ -371,16 +370,15 @@ fn total_private_mb(root: u32) -> f64 {
 }
 
 /// What Clotr may still cost once the main window has been opened and closed and the card has gone unused for
-/// a while: at most clotr.exe plus a little slack, nothing of the web view left running. Before the idle
-/// watchdog existed, the card was built the moment the first AI app ever came to the front and then kept
-/// forever, hidden: its renderer and the GPU and network processes behind it (over 300 MB, measured) sat there
-/// for as long as Clotr ran, no matter how long ago anyone last used an AI app.
+/// a while: at most clotr.exe plus a little slack, with nothing of the web view left running. A card kept
+/// hidden forever holds its renderer and the GPU and network processes behind it, over 300 MB measured, for as
+/// long as Clotr runs.
 const IDLE_CARD_UNUSED_MB: f64 = 60.0;
 
 /// Opens the main window and closes it the way a real close does, and separately builds the card the way the
-/// first AI app in front does (CLOTR_OPEN_CARD) -- both windows a real session leaves behind. With the idle
-/// watchdog's own wait shortened to a couple of seconds (CLOTR_CARD_IDLE_DESTROY_MS) rather than the real ten
-/// minutes, this proves the card actually gives its memory back once nothing needs it, not just that it could.
+/// first AI app in front does (CLOTR_OPEN_CARD). Those are both windows a real session leaves behind. With the
+/// idle watchdog's wait shortened to a few seconds (CLOTR_CARD_IDLE_DESTROY_MS) rather than the real ten
+/// minutes, this proves the card gives its memory back once nothing needs it.
 #[test]
 fn the_card_gives_its_memory_back_once_nothing_has_needed_it_for_a_while() {
     let base = std::env::temp_dir().join(format!("clotr-cpu-cardidle-{}", std::process::id()));

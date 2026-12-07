@@ -1,17 +1,17 @@
-// Clotr for Windows — Save a summary: a one-page report the person keeps, built from a finished
-// scan's own files and counts, never a detected value. It reads in the same order as the top of Results: one short
+// Clotr for Windows — Save a summary: a one-page report the person keeps, built from a finished scan's own
+// files and counts, never a detected value. It reads in the same order as the top of Results: one short
 // paragraph, then a small table per group (folder, files, what's in them as words), and file names only when
-// "Include file names" is on. `report` is pure (no DOM, no Tauri call) so it can be tested on its own; the saved
-// page (`summaryPage`) and the preview in the app (results-screen.js) are both drawn from it.
+// "Include file names" is on. `report` is pure (no DOM, no Tauri call) so it can be tested on its own; the
+// saved page (`summaryPage`) and the preview in the app (results-screen.js) are both drawn from it.
 "use strict";
 
 (() => {
-  // The saved file is a standalone document, not drawn with createElement like the rest of the window, so every
-  // piece of text that could hold markup (a file or folder name) is escaped by hand here.
-  function esc(s) {
-    return String(s).replace(
+  // The saved file is a standalone document, not drawn with createElement like the rest of the window, so
+  // every piece of text that could hold markup (a file or folder name) is escaped by hand here.
+  function esc(text) {
+    return String(text).replace(
       /[&<>"']/g,
-      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+      (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char],
     );
   }
 
@@ -24,15 +24,17 @@
     projects: "ws.grpProjects",
     contact: "ws.grpContact",
   };
-  // A group lists about this many lines of file names, shared between its folders; Results in the app has the rest.
+  // A group lists about this many lines of file names, shared between its folders; Results in the app has the
+  // rest.
   const NAMES_CAP = 50;
-  // A plan step's own file list is capped the same way the live page caps it (results-screen.js): the rest is a count.
+  // A plan step's own file list is capped the same way the live page caps it (results-screen.js): the rest is
+  // a count.
   const PLAN_FILES_CAP = 8;
 
-  // What a scan didn't read, counted once at its finish (scan-screen.js) and handed to Results and this summary as is:
-  // the walker's own counts (online-only, too big) plus what the read found it couldn't open (locked, a scan with
-  // no words, damaged) or check to the end. `broke` is a file whose reader crashed: it counts in the total but has
-  // no words in NOT_READ_WORDS, since nobody knows why it couldn't be read.
+  // What a scan didn't read, counted once at its finish (scan-screen.js) and handed to Results and this
+  // summary as is: the walker's own counts (online-only, too big) plus what the read found it couldn't open
+  // (locked, a scan with no words, damaged) or check to the end. `broke` is a file whose reader crashed: it
+  // counts in the total but has no words in NOT_READ_WORDS, since nobody knows why it couldn't be read.
   function notReadCounts(counts = {}, reasons = {}) {
     const nr = {
       onlineOnly: counts.onlineOnly || 0,
@@ -46,9 +48,9 @@
     return { ...nr, total: Object.values(nr).reduce((sum, n) => sum + n, 0) };
   }
 
-  // Those counts as one sentence, the same on the finish, Results and the summary. Only the reasons that came up
-  // are named, so it never says "0 are damaged". "" when every file was read. When none of the files left out has
-  // a reason, it's only the lead-in ("1 weren't read."), cut from the same sentence.
+  // Those counts as one sentence, the same on the finish, Results and the summary. Only the reasons that came
+  // up are named, so it never says "0 are damaged". "" when every file was read. When none of the files left
+  // out has a reason, it's only the lead-in ("1 weren't read."), cut from the same sentence.
   const NOT_READ_WORDS = [
     ["onlineOnly", "ws.nrOnlineOne", "ws.nrOnline"],
     ["tooBig", "ws.nrBigOne", "ws.nrBig"],
@@ -67,7 +69,8 @@
     return t("ws.notRead", fmt(nr.total), list);
   }
 
-  // "1 weren't read: <list>." without its list: what comes before the list, less its colon, then what comes after.
+  // "1 weren't read: <list>." without its list: what comes before the list, less its colon, then what comes
+  // after.
   const LIST_MARK = "\u0000";
   function leadIn(sentence) {
     const at = sentence.indexOf(LIST_MARK);
@@ -84,9 +87,9 @@
     return label ? label.charAt(0).toUpperCase() + label.slice(1) : "";
   }
 
-  // The "What to do" plan (what-to-do-plan.js), same steps and order as Results' own, worst first: which steps are ticked
-  // comes in as `opts.planTicked` (a Set of step ids), the same thing results-screen.js keeps in localStorage, so the
-  // summary never has to know what a step found to say it's done.
+  // The "What to do" plan (what-to-do-plan.js), same steps and order as Results' own, worst first. Which
+  // steps are ticked comes in as `opts.planTicked`, a Set of step ids, the same set results-screen.js saves
+  // in the app's settings. So the summary never has to know what a step found to say it's done.
   function planSection(scan, opts, t, fmt) {
     const P = globalThis.ClotrPlan;
     if (!P) return { title: "", lead: "", doneWord: "", steps: [] };
@@ -102,18 +105,18 @@
         why: t(step.words.why),
         how: t(step.words.how),
         count: fmt(step.count),
-        names: shown.map((f) => ({ name: f.name, where: globalThis.ClotrFindings.placeLine(f) })),
+        names: shown.map((file) => ({ name: file.name, where: globalThis.ClotrFindings.placeLine(file) })),
         more: rest > 0 ? t("ws.planFilesMore", fmt(rest)) : "",
       };
     });
     return { title: t("ws.planTitle"), lead: t("ws.planLead"), doneWord: t("ws.planDone"), steps };
   }
 
-  // The whole report as plain words and numbers. `scan` is the last finished run: `{ kind, files, counts }`
-  // (scan-screen.js's own shapes), plus `since` and `filesRead` when a Full read only what changed since an earlier one,
-  // and the finish's own `ending` and `notRead` counts. `opts.names` (default on) decides whether file names are
-  // listed, never whether a kind or count shows. `opts.t` is ClotrWords.t (or a stand-in in a test). `opts.planTicked` is the plan's own ticked
-  // step ids (results-screen.js's localStorage set), so a saved or printed summary shows the plan the same as Results does.
+  // The whole report as words and numbers. `scan` is the last finished run, `{ kind, files, counts }` in
+  // scan-screen.js's shapes. It also carries `since` and `filesRead` when a Full read only what changed, and
+  // the finish's own `ending` and `notRead` counts. `opts.names` (default on) decides whether file names are
+  // listed, never whether a kind or count shows. `opts.t` is ClotrWords.t, or a stand-in in a test.
+  // `opts.planTicked` is the plan's ticked step ids, so a saved summary shows the plan as Results does.
   function report(scan, opts = {}) {
     const {
       names = true,
@@ -128,9 +131,9 @@
     const counts = scan.counts || {};
     const view = F.buildView(files);
 
-    const foldersRead = [...new Set(files.map((f) => prettyFolder(f.folder || "")))].filter(Boolean);
+    const foldersRead = [...new Set(files.map((file) => prettyFolder(file.folder || "")))].filter(Boolean);
     const scanWord = t(SCAN_KIND_WORD[scan.kind] || "ws.quick");
-    const dateOf = (d) => d.toLocaleDateString(lang === "es" ? "es-ES" : "en-GB", { dateStyle: "long" });
+    const dateOf = (date) => date.toLocaleDateString(lang === "es" ? "es-ES" : "en-GB", { dateStyle: "long" });
     const dateStr = dateOf(when);
     const meta = [t("ws.repMeta", scanWord, dateStr)];
     // Kept past the `if` below so an earlier-carried file's own line can name the same date.
@@ -144,7 +147,8 @@
     if (foldersRead.length) meta.push(t("ws.repRead", F.listFormat(lang, foldersRead)));
 
     const groups = view.groups.map((group) => {
-      // What's at stake in this group only: a key file's email addresses belong to its key, not to this table.
+      // What's at stake in this group only: a key file's email addresses belong to its key, not to this
+      // table.
       const as = { kind: group.id === "photos" ? "picture" : "text" };
       const rows = group.folders.map((folder) => {
         const summed = {};
@@ -157,8 +161,9 @@
           what: F.kindsPhrase(summed, { t, lang, fmt, cap: 4, onlyGroup: group.id, file: as }),
         };
       });
-      // One line per name and place: forty config.env files in one folder read as one line saying forty, not a
-      // column of the same word. Each folder gets its share of the cap, so the last folder isn't left nameless.
+      // One line per name and place: forty config.env files in one folder read as one line saying forty, not
+      // a column of the same word. Each folder gets its share of the cap, so the last folder isn't left
+      // nameless.
       const share = Math.ceil(NAMES_CAP / Math.max(1, group.folders.length));
       const shown = [];
       let unlisted = 0;
@@ -206,7 +211,8 @@
     if (stopped) none = t("ws.stoppedNone");
     else if (scan.ending === "empty") none = t("ws.doneEmpty");
     else if (scan.ending === "unread") none = unreadTitle(nr, { t, fmt });
-    // A stopped run never reached some files, so it says how many it read before the stop, the finish's own words.
+    // A stopped run never reached some files, so it says how many it read before the stop, the finish's own
+    // words.
     const notReadSaid = notReadLine(nr, { t, lang, fmt });
     const notRead = stopped
       ? [t("ws.stoppedSubSoFar", fmt(scan.filesRead || 0)), notReadSaid].filter(Boolean).join(" ")
@@ -231,7 +237,7 @@
     };
   }
 
-  // Light, plain and print-ready whatever look the app is in: it's a page to keep, read or hand to someone.
+  // Light and print-ready whatever look the app is in, since it's a page to keep, read or hand to someone.
   const STYLE = `
 :root { color-scheme: light; }
 body { margin: 0; background: #fff; color: #1f2226; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }

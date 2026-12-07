@@ -1,7 +1,8 @@
-// Clotr for Windows -- what a scan covered, for Results: copies of one file folded into a single entry, the line that
-// says what the walker skipped on purpose, and a card's own "leave this out of scans" buttons. The walker (scan.rs)
-// marks a copy with `dupOf`, the index of the first file with the same bytes, and `parent`, the name of the folder
-// it sits in, so the page can say where the copies are without ever holding a path.
+// Clotr for Windows: what a scan covered, for Results. It folds copies of one file into a single entry,
+// writes the line naming the folders the walker always skips, and draws a card's "leave this out of scans"
+// buttons. The walker (scan.rs) marks a copy with `dupOf`, the index of the first file with the same bytes,
+// and `parent`, the name of the folder it sits in, so the page can say where the copies are without ever
+// holding a path.
 (function () {
   "use strict";
 
@@ -13,20 +14,20 @@
     return new Intl.ListFormat(lang === "en" ? "en-GB" : lang, { type: "conjunction" }).format(items);
   }
 
-  // Files with finds -> the first copy of each, as a new object carrying `copies` (the other copies' folder names,
-  // one per copy). A copy whose first file isn't in the list (a stopped scan can end between the two) stays an entry
-  // of its own.
+  // Files with finds -> the first copy of each, as a new object carrying `copies`, the other copies' folder
+  // names, one per copy. A copy whose first file isn't in the list stays an entry of its own, since a stopped
+  // scan can end between the two.
   function foldCopies(files) {
     const first = new Map();
     const out = [];
-    for (const f of files) {
-      const lead = f.dupOf == null ? null : first.get(f.dupOf);
+    for (const file of files) {
+      const lead = file.dupOf == null ? null : first.get(file.dupOf);
       if (lead) {
-        lead.copies.push(f.parent || "");
+        lead.copies.push(file.parent || "");
         continue;
       }
-      const entry = { ...f, copies: [] };
-      if (f.dupOf == null) first.set(f.index, entry);
+      const entry = { ...file, copies: [] };
+      if (file.dupOf == null) first.set(file.index, entry);
       out.push(entry);
     }
     return out;
@@ -43,7 +44,7 @@
     return copies.length === 1 ? W.t("ws.copyOne", list(shown)) : W.t("ws.copies", String(copies.length), list(shown));
   }
 
-  // What the walker skipped on purpose, from its counts: "" when it skipped nothing.
+  // The folders the walker skips by rule, from its counts, or "" when it skipped nothing.
   function skippedLine(counts = {}) {
     const dev = counts.devFolders || 0;
     const vaults = counts.vaults || 0;
@@ -63,10 +64,10 @@
     return dot > 0 ? name.slice(dot).toLowerCase() : "";
   }
 
-  // A card's two Leave out buttons, next to Ignore. Each one asks Rust to add the file's folder (or its type) to the
-  // person's own list, then swaps the card's row (via `settle`) for a line saying so, with Undo.
+  // A card's two Leave out buttons, next to Ignore. Each one asks Rust to add the file's folder or type to
+  // the person's own list, then swaps the card's row (via `settle`) for a line saying so, with Undo.
   function leaveOutButtons(file, { call, settle, restore }) {
-    const make = (what, key) => {
+    function make(what, key) {
       const button = document.createElement("button");
       button.className = "btn sm";
       button.type = "button";
@@ -81,7 +82,7 @@
         }
       });
       return button;
-    };
+    }
     const out = [make("folder", "ws.leaveFolder")];
     if (extensionOf(file.name)) out.push(make("type", "ws.leaveType"));
     return out;

@@ -10,12 +10,12 @@ use tauri::{AppHandle, Emitter, Manager};
 
 // ---------- The card ----------
 
-/// How long nothing may need the card -- no AI app or terminal surface in front, no check pending -- before the
-/// idle watchdog (in `main`'s setup) gives its hidden window's memory back: long enough that it never fires
-/// mid-conversation just because nothing happened to need a check for a few minutes, short enough that the
-/// memory doesn't sit unused for the rest of the day once someone's actually left every AI app.
-/// CLOTR_CARD_IDLE_DESTROY_MS (dk-test-app only, never shipped): shortens this for a test that can't wait ten
-/// real minutes to see the watchdog fire.
+/// How long nothing may need the card before the idle watchdog in `main`'s setup gives its hidden window's memory
+/// back. Nothing needs it while no AI app or terminal surface is in front and no check is pending. It's long enough
+/// that it doesn't fire mid-conversation after a few quiet minutes, and short enough that the memory doesn't sit
+/// unused for the rest of the day once someone has left every AI app.
+/// CLOTR_CARD_IDLE_DESTROY_MS shortens it in the dk-test-app build only, for a test that can't wait ten real
+/// minutes to see the watchdog fire.
 pub(crate) fn card_idle_destroy() -> std::time::Duration {
     #[cfg(feature = "dk-test-app")]
     if let Ok(raw) = std::env::var("CLOTR_CARD_IDLE_DESTROY_MS") {
@@ -26,8 +26,8 @@ pub(crate) fn card_idle_destroy() -> std::time::Duration {
     std::time::Duration::from_secs(600)
 }
 
-/// Whether the idle watchdog may close the card's window: nothing has needed it for `idle`, and the brain holds no
-/// card -- not one on screen, and not one stepped aside until its app comes back, whose warning lives in this page.
+/// Whether the idle watchdog may close the card's window. Nothing has needed it for `idle`, and the brain holds no
+/// card, on screen or stepped aside until its app comes back, since that card's warning lives in this page.
 pub(crate) fn card_idle_close_due(
     last_needed: Option<std::time::Instant>,
     idle: std::time::Duration,
@@ -183,7 +183,7 @@ mod tests {
     use super::*;
 
     /// The idle watchdog never closes the card's window while the brain still holds a card, on screen or stepped
-    /// aside until its app comes back: closing it then lost the warning and later showed an empty window.
+    /// aside until its app comes back. Closing it then would lose the warning and later show an empty window.
     #[test]
     fn the_idle_card_window_is_kept_while_a_stepped_aside_card_waits_for_its_app() {
         let idle = std::time::Duration::from_secs(600);

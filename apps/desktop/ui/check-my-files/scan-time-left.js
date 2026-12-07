@@ -1,9 +1,9 @@
-// Clotr for Windows -- the scan's time-left estimate. It waits for the count, then works out the pace from how the scan
-// has really gone: what a megabyte costs next to a file (a folder of tiny notes and a folder of photos read at very
-// different speeds, so neither files alone nor bytes alone predicts both), and how long that work has taken, with
-// older seconds fading over a few minutes. Nothing shows until the guess has held steady for a while, and once it
-// shows it counts down with the clock and moves toward a new guess only a little at a time, so it never jumps from
-// hours to minutes and back. Shown as H:MM:SS, or MM:SS under an hour.
+// The scan's time-left estimate in Clotr for Windows. It waits for the count, then works out the pace from
+// how the scan has really gone. It weighs what a megabyte costs next to a file, since a folder of tiny notes
+// and a folder of photos read at very different speeds, and how long that work has taken, with older
+// seconds fading over a few minutes. Nothing shows until the guess has held steady for a while. Once it
+// shows, it counts down with the clock and moves toward a new guess only a little at a time, so it never
+// jumps from hours to minutes and back. It's shown as H:MM:SS, or MM:SS under an hour.
 (function () {
   "use strict";
 
@@ -20,16 +20,16 @@
   function create() {
     let last = null; // { at, bytes, files } at the previous step
     let warmFrom = null; // when the count was first in
-    // Faded sums over each step's own share of the work (files, megabytes, seconds), and their products for the fit.
+    // Faded sums of each step's share of the work (files, megabytes, seconds) and their products for the fit.
     const sum = { ff: 0, fb: 0, bb: 0, ft: 0, bt: 0, t: 0, f: 0, b: 0 };
     const recent = [];
     let shown = null;
 
-    // What a megabyte costs next to a file, from the fit `seconds = perFile * files + perMb * megabytes` over each
-    // step's own share of the work; it only sets the mix, so a noisy fit just keeps the last good one.
+    // What a megabyte costs next to a file, from the fit `seconds = perFile * files + perMb * megabytes`
+    // over each step's own share of the work. It only sets the mix, so a noisy fit keeps the last good one.
     let mbInFiles = null;
     function weigh() {
-      // A little ridge keeps the fit from swinging when nearly every step had the same mix of files and bytes.
+      // A little ridge keeps the fit steady when nearly every step had the same mix of files and bytes.
       const ridge = 1e-6 * (sum.ff + sum.bb) + 1e-9;
       const det = (sum.ff + ridge) * (sum.bb + ridge) - sum.fb * sum.fb;
       const perFile = (sum.ft * (sum.bb + ridge) - sum.bt * sum.fb) / det;
@@ -38,8 +38,8 @@
       return mbInFiles ?? K_START;
     }
 
-    // `now` in ms; `read` and `total` as `{ bytes, files }`, and `total.counted` once the counting walk is through.
-    // Returns whole seconds left, or null while the count runs or the guess is still settling.
+    // `now` is in ms. `read` and `total` are `{ bytes, files }`, with `total.counted` once the counting walk
+    // is through. Returns whole seconds left, or null while the count runs or the guess is still settling.
     function update(now, read, total) {
       const counted = total.counted !== false && (total.files > 0 || total.bytes > 0);
       if (last == null) {
@@ -71,8 +71,8 @@
         shown = null;
         return shown;
       }
-      // The pace itself is every second so far over the work done in it, older seconds fading, so a second where
-      // nothing finished (one big file) still counts and a slower stretch is caught up with in a minute or two.
+      // The pace is every second so far over the work done in it, older seconds fading. A second where
+      // nothing finished (one big file) still counts, and a slower stretch is caught up in a minute or two.
       const k = weigh();
       const work = sum.f + k * sum.b;
       if (!(work > 0)) return shown;

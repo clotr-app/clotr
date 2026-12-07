@@ -1,14 +1,13 @@
-//! A regression guard for the Store certification kit's "blocked executables" check: it fails a package whose
-//! binary starts, or names as something to start, a program from its own list (cmd.exe, powershell.exe,
-//! reg.exe, wscript.exe and the rest). `main.rs`'s old `scan_reveal` used to start `explorer.exe` with a
-//! `/select,` argument for "open the folder"; it now goes through the shell's `SHOpenFolderAndSelectItems`
-//! instead, and this test is here so the next time someone reaches for `std::process::Command` to open or run
-//! something, the scan catches the blocked name before a build ever reaches the kit again.
+//! A regression guard for the Store certification kit's "blocked executables" check. The kit fails a package
+//! whose binary starts, or names as something to start, a program from its own list (cmd.exe, powershell.exe,
+//! reg.exe, wscript.exe and the rest). That's why "open the folder" goes through the shell's
+//! `SHOpenFolderAndSelectItems`. The next time someone reaches for `std::process::Command` to open or run
+//! something, this scan catches the blocked name before a build reaches the kit.
 //!
-//! Scans every file whole, test fixtures included, rather than guessing where a `#[cfg(test)]` block starts or
-//! ends. The known, reviewed exceptions -- `scan.rs`'s and `move_somewhere_private.rs`'s own test fixtures, which shell out
-//! to `cmd /C mklink` to build a junction on disk -- are named explicitly below rather than skipped by pattern,
-//! since none of that test-only code ships in the built app the kit actually certifies.
+//! It scans every file whole, test fixtures included, rather than guessing where a `#[cfg(test)]` block starts
+//! or ends. The known, reviewed exceptions are test fixtures that shell out to `cmd /C mklink` to build a
+//! junction on disk. They're named below rather than skipped by pattern, since none of that test-only code
+//! ships in the built app the kit certifies.
 
 use std::path::{Path, PathBuf};
 
@@ -107,8 +106,8 @@ fn the_scan_itself_catches_a_planted_call_and_only_the_named_allowance_escapes_i
         "#[cfg(test)]\nmod tests {\n    #[test]\n    fn fixture() { std::process::Command::new(\"cmd\").status().ok(); }\n}\n",
     )
     .unwrap();
-    // The same blocked target, in a test block, under a different file name: still caught -- a `#[cfg(test)]`
-    // body is never exempt just for being one, only the one pair ALLOWED names by file is.
+    // The same blocked target, in a test block, under a different file name, is still caught. A `#[cfg(test)]`
+    // body isn't exempt for being one. Only the pair ALLOWED names by file is.
     std::fs::write(
         dir.join("other.rs"),
         "#[cfg(test)]\nmod tests {\n    #[test]\n    fn fixture() { std::process::Command::new(\"cmd\").status().ok(); }\n}\n",

@@ -1,8 +1,8 @@
-// Clotr for Windows' Home screen: the line shield and the status, read from `view.status`, which
-// status() in Rust decided (quiet, look, paused or notRunning) so there's one place that owns the state machine;
-// this file only draws it. The row below the hero (Protection and This month) is Home's own too. The look state's
-// own lead line (4-1, 4-4) names what's new since the weekly check and what was already waiting, from
-// `view.settings.lastWeeklyFind` -- two counts, never a path, a kind or a value.
+// The Home screen of Clotr for Windows, with the line shield, the status and the Protection and This month
+// row. status() in Rust decides the state in `view.status` (quiet, look, paused or notRunning), so one
+// place owns the state machine and this file only draws it. In the look state the lead line says what's
+// new since the weekly check and what was already waiting. It reads two counts from
+// `view.settings.lastWeeklyFind` and never a path, a kind or a value.
 (() => {
   "use strict";
   const W = globalThis.ClotrWords;
@@ -14,19 +14,19 @@
     return new Intl.ListFormat(lang === "en" ? "en-GB" : lang, { type: "conjunction" }).format(names);
   }
 
-  // The AI apps the copy check can reach on this PC: installed, or seen in front at least once (main.rs sends
-  // `covered`). The rest of the built-in list never counts, so Home never claims an app that isn't there.
+  // The AI apps the copy check can reach on this PC, installed or seen in front at least once. main.rs sends
+  // `covered`. The rest of the built-in list doesn't count, so Home only names apps that are there.
   function coveredApps(view) {
-    return (view.apps || []).filter((a) => a.covered !== false);
+    return (view.apps || []).filter((app) => app.covered !== false);
   }
 
   function checkedApps(view) {
     const paused = view.settings.pausedApps || {};
-    return coveredApps(view).filter((a) => !paused[a.id]);
+    return coveredApps(view).filter((app) => !paused[app.id]);
   }
 
-  // The kicker over Home's title, as a word and its count: paused, no AI app here yet, every one switched off,
-  // or how many are checked.
+  // The kicker over Home's title, as a word and its count. It says paused, no AI app here yet, every one
+  // switched off, or how many are checked.
   function kickerWord(view, status) {
     const apps = checkedApps(view);
     if (status === "paused") return ["ws.kickerPaused"];
@@ -36,10 +36,10 @@
     return ["ws.kickerQuiet", apps.length];
   }
 
-  // The first run's one line: Clotr doesn't start with Windows until the person turns it on, said with the switch
-  // right there. main.rs sends `startLine` on the first launch only. It stays hidden where the switch can't help
-  // (Task Manager or a policy holds it off, or a build with no startup task), and once on it says so until the
-  // next start.
+  // The first run's one line. Clotr doesn't start with Windows until the person turns it on, so the line
+  // comes with the switch. main.rs sends `startLine` on the first launch only. The line stays hidden where
+  // the switch can't help, as when Task Manager or a policy holds it off or the build has no startup task.
+  // Once switched on, it says so until the next start.
   function startLineView({ startLine, startupTaskState }) {
     const on = startupTaskState === "enabled";
     const shown = startLine === true && (on || startupTaskState === "disabled");
@@ -55,7 +55,8 @@
     notRunning: "ws.notRunningLead",
   };
 
-  // "1 new since last week, 3 still here." -- the two clauses a weekly check can have, joined only when both do.
+  // "1 new since last week, 3 still here." These are the two clauses a weekly check can have, joined when
+  // both are there.
   function weeklyFindLead(view) {
     const { new: fresh = 0, still = 0 } = view.settings.lastWeeklyFind || {};
     const clauses = [];
@@ -86,14 +87,14 @@
       $("home-start-switch").setAttribute("aria-checked", String(firstRun.on));
     }
 
-    // A safety net: a program signed by a known AI maker that matched no app (`view.unmatchedMaker`),
-    // named by its own file name and the maker's name, never a path.
+    // A safety net for a program signed by a known AI maker that matched no app (`view.unmatchedMaker`).
+    // It's named by its file name and the maker's name, never by a path.
     const unmatched = view.unmatchedMaker;
     $("home-unmatched-maker").hidden = !unmatched;
     if (unmatched) $("home-unmatched-maker").textContent = W.t("ws.unmatchedMaker", unmatched.file, unmatched.maker);
 
-    // The typing check's self-check: an AI app whose message box Clotr couldn't read this run, by name. Said once
-    // here, never as a popup.
+    // The typing check's self-check names an AI app whose message box Clotr couldn't read this run.
+    // It's said once here, without a popup.
     const blind = view.typingBlind || [];
     $("home-typing-blind").hidden = !blind.length;
     if (blind.length) $("home-typing-blind").textContent = W.t("ws.typingBlind", listOf(blind, lang));
@@ -104,18 +105,18 @@
 
     $("sum-copy-apps").textContent = apps.length
       ? listOf(
-          apps.map((a) => a.name),
+          apps.map((app) => app.name),
           lang,
         )
       : W.t(none ? "ws.kickerNone" : "ws.kickerOff");
-    const state = status === "paused" ? ["test", "ws.pausedNow"] : apps.length ? ["good", "ws.on"] : ["", "ws.off"];
+    const state = copyCheckState(status, apps.length);
     $("sum-copy-dot").className = `dot ${state[0]}`;
     $("sum-copy-tag").className = `tag ${state[0]}`;
     $("sum-copy-tag").textContent = W.t(state[1]);
     // With no AI app here, the line under it already says so, and "Off" would read as something switched off.
     $("sum-copy-tag").hidden = none && status !== "paused";
 
-    // "Check what I type in AI apps": on unless switched off, for the same apps the copy check covers.
+    // "Check what I type in AI apps" is on unless switched off, for the same apps the copy check covers.
     const typingOn = view.settings.typingCheck !== false;
     $("typing-check").setAttribute("aria-checked", String(typingOn));
     $("sum-typing-apps").textContent = $("sum-copy-apps").textContent;
@@ -129,19 +130,26 @@
     const TQ_SUB = { child: "ws.tqChildOpt", adult: "ws.tqAdultOpt", after_scam: "ws.tqScamOpt" };
     $("sum-tq-sub").textContent = W.t(tqWord ? TQ_SUB[tqWord] : "ws.tourniquetSub");
 
-    // This month: what Clotr hid, what you left in, what it only counted.
+    // This month shows what Clotr hid, what you left in and what it only counted.
     const start = new Date();
     start.setDate(1);
     start.setHours(0, 0, 0, 0);
-    const month = (view.events || []).filter((e) => e.t >= start.getTime());
+    const month = (view.events || []).filter((event) => event.t >= start.getTime());
     for (const action of ["redacted", "allowed", "suppressed"]) {
-      $(`month-${action}`).textContent = String(month.filter((e) => e.action === action).length);
+      $(`month-${action}`).textContent = String(month.filter((event) => event.action === action).length);
     }
   }
 
-  // The shield's glint (line-shield.css): one short pass round its edge every so often, started here one at a time so
-  // nothing animates in between. Only while it's worth a frame: Home on screen, the window visible, someone using
-  // it (main-window.js's data-idle), motion allowed, and something being watched.
+  // The dot and tag for the copy check's summary row, as a tag class and a word key.
+  function copyCheckState(status, appCount) {
+    if (status === "paused") return ["test", "ws.pausedNow"];
+    if (appCount) return ["good", "ws.on"];
+    return ["", "ws.off"];
+  }
+
+  // The shield's glint (line-shield.css) is one short pass round its edge every so often. Each pass starts
+  // here, one at a time, so nothing animates in between. It runs only with Home on screen, the window
+  // visible, someone using it (main-window.js's data-idle), motion allowed and something being watched.
   const GLINT_EVERY_MS = 14_000;
   function glintMayRun({ status, onHome, hidden, idle, still, reduced }) {
     return onHome && !hidden && !idle && !still && !reduced && (status === "quiet" || status === "look");
@@ -158,7 +166,7 @@
       still: root.motion === "still",
       reduced: globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true,
     });
-    // A glint cut short (Home left mid-pass) never fires animationend, so a leftover class is cleared, not stacked.
+    // A glint cut short when Home is left mid-pass never fires animationend, so a leftover class is cleared.
     if (shield.classList.contains("glinting")) shield.classList.remove("glinting");
     else if (may) shield.classList.add("glinting");
   }
@@ -166,20 +174,20 @@
   function wireGlint() {
     const shield = $("home-shield");
     const done = () => shield.classList.remove("glinting");
-    shield.addEventListener("animationend", (e) => e.animationName === "shield-glint" && done());
-    shield.addEventListener("animationcancel", (e) => e.animationName === "shield-glint" && done());
+    shield.addEventListener("animationend", (event) => event.animationName === "shield-glint" && done());
+    shield.addEventListener("animationcancel", (event) => event.animationName === "shield-glint" && done());
     setInterval(glintNow, GLINT_EVERY_MS);
   }
 
-  // While a scan is running, Home says so: this only reads the scan screen's own dataset.state and --p (scan-screen.js
-  // sets both already, for its own stage and progress bar) and never starts, stops or steps a scan itself.
+  // While a scan is running, Home says so. It only reads the scan screen's dataset.state and --p, which
+  // scan-screen.js already sets for its stage and progress bar, and leaves the scan itself alone.
   // `state` is scan-screen.js's own "idle" | "running" | "stopping" | "done" | "stopped".
   function scanIsActive(state) {
     return state === "running" || state === "stopping";
   }
 
-  // Pure, so it's checked without a page: whether the shield shows a share of the bar (scan-progress not hidden,
-  // a real number) or just a calm sweep (still counting, so there's nothing to claim a share of yet).
+  // Whether the shield shows a share of the bar or a calm sweep. It shows a share once scan-progress is
+  // visible with a real number, and sweeps while the scan is still counting. Pure, so a test needs no page.
   function scanningView({ state, progressHidden, progressFraction }) {
     const active = scanIsActive(state);
     const determinate = active && progressHidden === false && Number.isFinite(progressFraction);
