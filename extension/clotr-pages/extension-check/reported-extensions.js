@@ -8,7 +8,7 @@
   globalThis.Clotr = globalThis.Clotr || {};
   globalThis.Clotr.reportedExtensions = {
     // The last time every entry below was checked against its source.
-    checked: "2026-10-02",
+    checked: "2026-12-05",
     entries: [
       {
         id: "eppiocemhmnlbhjplcgkofciiegomcon",
@@ -16,7 +16,7 @@
         name: "Urban VPN Proxy",
         source: "Koi Security",
         date: "2025-12-15",
-        url: "https://thehackernews.com/2025/12/featured-chrome-browser-extension.html",
+        url: "https://web.archive.org/web/20260809232343/https://www.koi.ai/blog/urban-vpn-browser-extension-ai-conversations-data-collection",
         what: "collected AI chats",
       },
       {
@@ -25,7 +25,7 @@
         name: "Urban VPN Proxy",
         source: "Koi Security",
         date: "2025-12-15",
-        url: "https://thehackernews.com/2025/12/featured-chrome-browser-extension.html",
+        url: "https://web.archive.org/web/20260809232343/https://www.koi.ai/blog/urban-vpn-browser-extension-ai-conversations-data-collection",
         what: "collected AI chats",
       },
       {
@@ -34,7 +34,7 @@
         name: "1ClickVPN Proxy",
         source: "Koi Security",
         date: "2025-12-15",
-        url: "https://thehackernews.com/2025/12/featured-chrome-browser-extension.html",
+        url: "https://web.archive.org/web/20260809232343/https://www.koi.ai/blog/urban-vpn-browser-extension-ai-conversations-data-collection",
         what: "collected AI chats",
       },
       {
@@ -43,7 +43,7 @@
         name: "1ClickVPN Proxy",
         source: "Koi Security",
         date: "2025-12-15",
-        url: "https://thehackernews.com/2025/12/featured-chrome-browser-extension.html",
+        url: "https://web.archive.org/web/20260809232343/https://www.koi.ai/blog/urban-vpn-browser-extension-ai-conversations-data-collection",
         what: "collected AI chats",
       },
       {
@@ -52,7 +52,7 @@
         name: "Urban Browser Guard",
         source: "Koi Security",
         date: "2025-12-15",
-        url: "https://thehackernews.com/2025/12/featured-chrome-browser-extension.html",
+        url: "https://web.archive.org/web/20260809232343/https://www.koi.ai/blog/urban-vpn-browser-extension-ai-conversations-data-collection",
         what: "collected AI chats",
       },
       {
@@ -61,7 +61,7 @@
         name: "Urban Browser Guard",
         source: "Koi Security",
         date: "2025-12-15",
-        url: "https://thehackernews.com/2025/12/featured-chrome-browser-extension.html",
+        url: "https://web.archive.org/web/20260809232343/https://www.koi.ai/blog/urban-vpn-browser-extension-ai-conversations-data-collection",
         what: "collected AI chats",
       },
       {
@@ -70,7 +70,7 @@
         name: "Urban Ad Blocker",
         source: "Koi Security",
         date: "2025-12-15",
-        url: "https://thehackernews.com/2025/12/featured-chrome-browser-extension.html",
+        url: "https://web.archive.org/web/20260809232343/https://www.koi.ai/blog/urban-vpn-browser-extension-ai-conversations-data-collection",
         what: "collected AI chats",
       },
       {
@@ -79,7 +79,7 @@
         name: "Urban Ad Blocker",
         source: "Koi Security",
         date: "2025-12-15",
-        url: "https://thehackernews.com/2025/12/featured-chrome-browser-extension.html",
+        url: "https://web.archive.org/web/20260809232343/https://www.koi.ai/blog/urban-vpn-browser-extension-ai-conversations-data-collection",
         what: "collected AI chats",
       },
       {

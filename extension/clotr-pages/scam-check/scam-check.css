@@ -1,5 +1,6 @@
-/* "Is this a scam?" (clotr-pages/scam-check/scam-check.html). Builds on popup/popup.css's tokens and clotr-pages/vault/vault.css's page column. No green and
-   no tick anywhere: a message with no signs gets neutral ink, because no list knows every scam. */
+/* "Is this a scam?" (clotr-pages/scam-check/scam-check.html). Builds on popup/popup.css's tokens and
+   clotr-pages/vault/vault.css's page column. No green and no tick anywhere: a message with no signs gets
+   neutral ink, because no list knows every scam. */
 body.check-page {
   max-width: 760px;
   padding: 16px 16px 40px;

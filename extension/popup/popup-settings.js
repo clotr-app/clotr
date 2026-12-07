@@ -66,8 +66,8 @@ async function removeUserSite(pattern) {
 }
 
 // ---------- Helping someone: larger warnings, stricter personal details, PIN lock ----------
-// Shared with the guided setup page (clotr-pages/set-up-for-someone/set-up-for-someone.html) through sites-and-policy/helping-someone.js: the PIN is kept only as a salted
-// PBKDF2 hash, and unlocking lasts 10 minutes across Clotr's pages.
+// Shared with the guided setup page (set-up-for-someone.html) through helping-someone.js. The PIN is kept
+// only as a salted PBKDF2 hash, and unlocking lasts 10 minutes across Clotr's pages.
 let unlockedUntil = 0;
 let wrongTries = 0;
 let retryAt = 0;
@@ -122,8 +122,8 @@ if ($("command-check-hint")) $("command-check-hint").hidden = !FEATURES.commandc
 
 // ---------- Clotr Antibody: the Overview row and Settings' section open its pages ----------
 // Each door opens a page in a new tab; none changes a setting, so the Overview row works while settings
-// are locked. The 30-day line opens the setup page with "After a scam" already chosen (clotr-pages/set-up-for-someone/set-up-for-someone.js reads
-// ?for=after_scam).
+// are locked. The 30-day line opens the setup page with "After a scam" already chosen
+// (set-up-for-someone.js reads ?for=after_scam).
 for (const [id, page] of [
   ["ss-row-check", "clotr-pages/scam-check/scam-check.html"],
   ["ss-row-practice", "clotr-pages/practice/practice.html"],
@@ -566,8 +566,8 @@ function renderResponses() {
   const openGroups = new Set(
     [...document.querySelectorAll(".resp-group details[open]")].map((details) => details.dataset.group),
   );
-  // The effective response per kind: writes still go
-  // to the raw stored map (setResponse), so nothing is lost when the policy or Tourniquet goes away.
+  // The effective response per kind. Writes still go to the raw stored map (setResponse), so nothing is
+  // lost when the policy or Tourniquet goes away.
   const kept = Sites.tourniquetPolicy(state.tourniquet)?.requiredResponses || {};
   const effResponses = Sites.applyPolicy({ responses: state.responses }, combinedPolicy()).responses;
   $("responses").replaceChildren(

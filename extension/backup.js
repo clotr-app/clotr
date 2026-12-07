@@ -141,8 +141,8 @@
   }
 
   // Tourniquet: exactly one of its two words and a time, or the 30 days after a scam with their end (up to
-  // 61 days after the start) before that end, or nothing. The same rule as cleanTourniquet in sites-and-policy/tourniquet-rules.js
-  // (the tests hold both).
+  // 61 days after the start) before that end, or nothing. The same rule as cleanTourniquet in
+  // sites-and-policy/tourniquet-rules.js (the tests hold both).
   function tourniquetOn(tourniquet, now) {
     if (!tourniquet || typeof tourniquet !== "object" || Array.isArray(tourniquet)) return null;
     if (!isTime(tourniquet.since)) return null;

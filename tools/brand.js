@@ -23,7 +23,7 @@ const PLASTER_COLORS = {
   ring: "#FF6700", // the C
   cap: "#F7F1FB", // the bandage's tape
   key: "#1A1221", // ink: outlines and body text next to the mark
-  pad: "#4A3560", // plum: headings next to the mark (the name "pad" is historical, from the mark's old bandage-only look)
+  pad: "#4A3560", // plum: headings next to the mark
   dot: "#E2C81C", // matches the popup's colour for a spotted site
 };
 

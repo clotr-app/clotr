@@ -1,6 +1,7 @@
 // Reads one of the extension's cut files as one text: its parts joined in the order they load, from the list in
-// extension/extension-files.js. A test that reads popup/popup.js, sites-and-policy/protected-sites.js or background.js as text reads it this way,
-// so it keeps reading all of it once the file is cut into parts. Before a cut, the one part is the file itself.
+// extension/extension-files.js. A test that reads popup/popup.js, sites-and-policy/protected-sites.js or
+// background.js as text reads it this way, so it keeps reading all of it once the file is cut into parts.
+// Before a cut, the one part is the file itself.
 "use strict";
 
 const fs = require("fs");
@@ -38,7 +39,8 @@ function loadSource(name) {
     .join("\n");
 }
 
-// Loads a cut file's parts into this process, the way require("../extension/sites-and-policy/protected-sites.js") loaded the whole file.
+// Loads a cut file's parts into this process, the way
+// require("../extension/sites-and-policy/protected-sites.js") loaded the whole file.
 function requireParts(name) {
   for (const part of loadOrder(name)) require(path.join(EXT, part));
 }

@@ -76,7 +76,8 @@ function code(file) {
   return withoutComments(fs.readFileSync(path.join(EXT, extensionFile(file)), "utf8"));
 }
 
-// The same for a file that may be cut into parts (popup/popup.js, sites-and-policy/protected-sites.js, background.js): all its parts, in load order.
+// The same for a file that may be cut into parts (popup.js, protected-sites.js, background.js), with all its
+// parts in load order.
 function wholeCode(file) {
   return withoutComments(extensionSource(file));
 }
@@ -175,7 +176,7 @@ test("scope: the broad https://*/* origin is built in exactly one place and regi
 // The shape fallback (isChatComposer) that lets a built-in site survive a redesign must never spread past
 // built-in sites: that stays behind "Everywhere I type" and the once-only check, as written.
 // findChatBox calls isChatComposer exactly twice: once inside qualifyingEditor (gated on the everywhere flag,
-// already rule-checked elsewhere by its own tests), and once as the fallback, which this checks is gated on
+// already checked elsewhere by its own tests), and once as the fallback, which this checks is gated on
 // builtInSite and nothing broader.
 test("scope: the built-in shape fallback in on-websites/content.js never runs outside a built-in site", () => {
   const src = code("on-websites/content.js");
@@ -282,16 +283,17 @@ test("scope: search and support sites are specific https hosts and never built i
   }
 });
 
-// Clotr only ever asks the browser for a new permission in its explicit click handlers. requestEverydayApps and requestMoreSites
-// in sites-and-policy/protected-sites.js ask for listed email/chat apps or listed search/support sites by name, so they can only request
-// addresses already on those lists. requestEverywhere, also in sites-and-policy/protected-sites.js, asks for the one broad origin the
-// manifest already lists as optional, for "Everywhere I type". protectSite in popup/popup-this-site.js asks for the single site
-// the popup is open on. allowBuiltInHere, also in popup/popup-this-site.js, asks for a built-in site the browser withheld
-// access to, scoped to the host_permissions pattern(s) covering that one page. askForAiChats in clotr-pages/vault/vault.js, on
-// the welcome page's card, asks for every built-in AI chat the browser hasn't granted yet, and ignores anything
-// not on the manifest's own list. startCheck in clotr-pages/extension-check/extension-check.js asks for the optional management permission, reads
-// it once, and hands it straight back; a test below checks it's never kept or used to change an extension. Any
-// other ask, anywhere, fails here.
+// Clotr only ever asks the browser for a new permission in its explicit click handlers. requestEverydayApps
+// and requestMoreSites in protected-sites.js ask for listed email/chat apps or listed search/support sites by
+// name, so they can only request addresses already on those lists. requestEverywhere, also in
+// protected-sites.js, asks for the one broad origin the manifest already lists as optional, for "Everywhere I
+// type". protectSite in popup-this-site.js asks for the single site the popup is open on. allowBuiltInHere,
+// also in popup-this-site.js, asks for a built-in site the browser withheld access to, scoped to the
+// host_permissions pattern(s) covering that one page. askForAiChats in vault.js, on the welcome page's card,
+// asks for every built-in AI chat the browser hasn't granted yet, and ignores anything not on the manifest's
+// own list. startCheck in extension-check.js asks for the optional management permission, reads it once, and
+// hands it straight back; a test below checks it's never kept or used to change an extension. Any other ask,
+// anywhere, fails here.
 const ASK_ALLOWED = {
   "sites-and-policy/protected-sites.js": ["requestEverydayApps", "requestMoreSites", "requestEverywhere"],
   "popup/popup-this-site.js": ["protectSite", "allowBuiltInHere"],
@@ -466,7 +468,7 @@ test("scope: the management permission is optional only, and Clotr never changes
   assert.deepEqual(offenders(DESTRUCTIVE), []);
   // Plants each forbidden call in a throwaway script and checks it gets caught. The file's name is unique to this
   // process and run, rather than a fixed name, because two test runs over the same checkout at once could
-  // otherwise race and read back each other's planted line, which has happened before.
+  // otherwise race and read back each other's planted line.
   const plantedName = `zz-rule-check-planted-${process.pid}-${Date.now()}.js`;
   const planted = path.join(EXT, plantedName);
   try {
@@ -543,9 +545,9 @@ test("100% local: no network calls, no remote code", () => {
   assert.deepEqual(offenders(/\beval\s*\(|\bnew\s+Function\s*\(|\bset(Timeout|Interval)\(\s*["'`]/), []);
 });
 
-// Each planted case is the kind of one-line change that would pass the test above before this file reached
-// further: a remote image load, a remote CSS source, a silent page jump and a message aimed outside the
-// extension. Unique temp file names avoid two test runs over the same checkout colliding on one file.
+// Each planted case is the kind of one-line change the test above has to catch: a remote image load, a remote
+// CSS source, a silent page jump and a message aimed outside the extension. Unique temp file names avoid two
+// test runs over the same checkout colliding on one file.
 test("100% local: the widened check catches what it's meant to", () => {
   const pid = `${process.pid}-${Date.now()}`;
   const plantedJs = path.join(EXT, `zz-rule-check-planted-${pid}.js`);
@@ -702,7 +704,8 @@ test("chrome.action.setIcon always passes a tabId", () => {
 });
 
 test("user-added sites get the same scripts as built-in ones", () => {
-  // sites-and-policy/protected-sites.js builds CONTENT_JS from the engine's list, so it's read from the loaded file, not its text.
+  // protected-sites.js builds CONTENT_JS from the engine's list, so it's read from the loaded file, not its
+  // text.
   require("../extension/engine/files.js");
   requireParts("sites-and-policy/protected-sites.js");
   assert.deepEqual([...globalThis.ClotrSites.CONTENT_JS], manifest.content_scripts[0].js);
@@ -861,7 +864,7 @@ test("release notes keep UTF-8 text intact", () => {
 // self-update check fetching manifest.json, fail on one.
 test("extension JSON files have no byte-order mark", () => {
   const files = ownFiles(/\.json$/);
-  // Before the files moved into folders, all 5 sat in the top folder. Fewer means the scan lost one.
+  // The extension has at least 5 JSON files. Fewer means the scan lost one.
   assert.ok(files.length >= 5, `only ${files.length} JSON files found`);
   for (const file of files) {
     assert.notEqual(fs.readFileSync(path.join(EXT, file))[0], 0xef, `${file} starts with a BOM`);
@@ -913,7 +916,7 @@ test("background works in Safari: what Safari lacks is guarded", () => {
 // differently from what it actually does, an attack known as Trojan Source, so write them as \u escapes instead.
 test("no invisible or bidi-control characters in shipped files", () => {
   const own = ownFiles(/\.(js|html|css|json)$/);
-  // Before the files moved into folders, 80 sat in the top folder. Fewer means the scan lost a folder.
+  // The extension has at least 80 of its own files. Fewer means the scan lost a folder.
   assert.ok(own.length >= 80, `only ${own.length} of the extension's own files found`);
   const bad = [];
   for (const f of [...own, ...engineScripts]) {
@@ -1089,8 +1092,8 @@ test("phones: every Clotr page is as wide as the phone and keeps its text size, 
 
 // A custom property that's ever defined as the literal `none` (like --lift, an elevation shadow not yet
 // designed) is a valid box-shadow value on its own, but dropped into a comma-separated list it makes the whole
-// declaration invalid, so the browser discards every shadow in the list, not just that one entry. That silently
-// erased a card's 1px rim and its red --critical edge across several pages before anyone noticed.
+// declaration invalid, so the browser discards every shadow in the list, not just that one entry, like a card's
+// 1px rim and its red --critical edge.
 test("a box-shadow list never includes a custom property that can resolve to none", () => {
   const read = (f) => fs.readFileSync(path.join(EXT, f), "utf8");
 
@@ -1181,8 +1184,8 @@ test("Clotr starts at document_start (built-in and user-added sites)", () => {
 // They're invisible, and silently change what regexes and strings actually mean.
 test("no control characters in source files (extension, tests, tools)", () => {
   const source = /\.(js|html|css|json|ps1|sh)$/;
-  // The extension's files sit in folders, so they come from the walk. Before they moved, 80 sat in the top
-  // folder, and fewer means the scan lost a folder. Tests and tools are read from their top folders.
+  // The extension's files sit in folders, so they come from the walk. It has at least 80, and fewer means the
+  // scan lost a folder. Tests and tools are read from their top folders.
   const own = ownFiles(source);
   assert.ok(own.length >= 80, `only ${own.length} of the extension's own files found`);
   const files = [...own, ...engineScripts].map((file) => path.join(EXT, file));
@@ -1212,9 +1215,7 @@ test("content scripts never touch storage directly; the background locks it to C
   );
 });
 
-// Nothing Clotr knows goes into the page's own storage, where the site could read it or fake it back. An
-// earlier draft of the Firefox wake-delay fix once cached Bandage's state in sessionStorage and got rejected for
-// exactly this reason.
+// Nothing Clotr knows goes into the page's own storage, where the site could read it or fake it back.
 test("content scripts never write to the page's own storage: sessionStorage, localStorage or cookies", () => {
   const contentFiles = manifest.content_scripts.flatMap((c) => c.js);
   assert.deepEqual(
@@ -1238,7 +1239,7 @@ test("only the background writes event history or response overrides to storage 
   );
 });
 
-// The welcome page's note is the author's own words (revised 25 Oct 2026), so a copy edit elsewhere must never change it.
+// The welcome page's note is the author's own words, so a copy edit elsewhere must never change it.
 test("welcome page: the note is the author's own words", () => {
   const html = fs.readFileSync(path.join(EXT, "clotr-pages/vault/vault.html"), "utf8");
   const copy = (key) => new RegExp(`data-i18n="${key}">([^<]*)<`).exec(html)?.[1] || "";
@@ -1325,7 +1326,7 @@ test("every data-i18n key in Clotr's pages, and every self-check message, has a 
   }
 });
 
-// The scam feature's words stay calm and honest. None of them calls a detail or a message "safe", "fine",
+// The scam feature's words stay calm and careful. None of them calls a detail or a message "safe", "fine",
 // "legit" or "not a scam", and none puts a number on it, whether in the code's own English strings, the pages,
 // or Spanish.
 test("the scam feature's words never call anything safe, fine or not a scam, and give no percentage", () => {
@@ -1383,7 +1384,7 @@ test("the printed card: six rows in both languages, each carrying its source", (
   // The box's advice stands on the FTC too. The name and number are blanks on paper, never actual form fields.
   assert.match(card, /<div class="card-box" data-source="https:\/\/consumer\.ftc\.gov\/articles\/how-avoid-scam">/);
   assert.doesNotMatch(card, /<(input|textarea|select)\b/);
-  // The second row is the card company's own words, now with the Georgia Attorney General's line behind it.
+  // The second row is the card company's own words, with the Georgia Attorney General's line behind it.
   assert.match(rows[1][1], /consumer\.georgia\.gov\/credit-card-scams/);
 });
 
@@ -1408,7 +1409,7 @@ test("Spanish: counts that can be 1 aren't written before a plural word", () => 
   }
 });
 
-// The public repo lives at clotr-app/clotr now. Its old address only keeps forwarding there as long as no new
+// The public repo lives at clotr-app/clotr. Its old address only keeps forwarding there as long as no new
 // repository takes the old name, so new links never use that old address. History files keep whatever they
 // already said.
 test("links point to the public repo's home, clotr-app/clotr, never its old address", () => {
@@ -1459,8 +1460,8 @@ test("CHANGELOG.md's newest section is the manifest's version, or Unreleased for
 });
 
 // The public versioning standard has to exist, name the three kinds of release, and be linked from the public
-// README; its numbering is the one the checks above enforce. It lives in docs/project/ in both repos, and the
-// exporter writes the README's link to it.
+// README; its numbering is the one the checks above enforce. It lives in docs/project/, and the exporter
+// writes the README's link to it.
 test("the public versioning standard is there and linked", () => {
   const root = path.join(__dirname, "..");
   const std = fs.readFileSync(path.join(root, "docs", "project", "VERSIONING.md"), "utf8");
@@ -1681,7 +1682,7 @@ test("Tourniquet's presets hold only requiredResponses, largeText and apps", () 
 });
 
 // Tourniquet's presets are "for a child" and "for a grown-up," and the word "elder" is never said to anyone. The
-// seed-phrase word list in patterns.js is exempt, since that's a list of words Clotr looks for, not words it
+// seed-phrase word list in crypto-wallets.js is exempt, since that's a list of words Clotr looks for, not words it
 // says to people.
 test('no words to people say "elder": messages, Clotr\'s pages, the website, the English in the code', () => {
   const hits = [];
@@ -1706,7 +1707,7 @@ test('no words to people say "elder": messages, Clotr\'s pages, the website, the
   assert.deepEqual(hits, []);
 });
 
-// Voice: no warning or card title says "Heads up", or opens with the same empty-greeting shape in Spanish
+// No warning or card title says "Heads up", or opens with the same empty-greeting shape in Spanish
 // ("Atención:", "Aviso:"). Name what was found instead.
 test('no warning or card title says "Heads up" or opens with a Spanish "Atención:"/"Aviso:" greeting', () => {
   const hits = [];
@@ -2690,13 +2691,13 @@ test("apps: no HTML or script built from strings in any web view", () => {
   );
 });
 
-// The "Is this a scam?" page, clotr-pages/scam-check/scam-check.html, never tells anyone a message is fine. No string of the page (sc_), of
-// Scam Shield's shared words (ss_), or of the command check (cg_), in English or Spanish, says "safe", "fine",
-// "legit", "not a scam", "100%", or gives a percentage, except the one footnote that says what the page never
-// does (sc_never), which has to say it as a "never".
+// The "Is this a scam?" page, scam-check.html, never tells anyone a message is fine. No string of the page
+// (sc_), of Scam Shield's shared words (ss_), or of the command check (cg_), in English or Spanish, says
+// "safe", "fine", "legit", "not a scam", "100%", or gives a percentage, except the one footnote that says what
+// the page never does (sc_never), which has to say it as a "never".
 const UNSAID =
   /\b(?:safe|safely|fine|legit|legitimate)\b|not\s+a\s+scam|100\s?%|%|(?<![\p{L}])(?:seguro|segura|est[aá]\s+bien|no\s+es\s+una\s+estafa)(?![\p{L}])/iu;
-// Look back and Extension check (lb_, ec_) share the same honesty, but with one word allowed back in: "fine" is
+// Look back and Extension check (lb_, ec_) follow the same rule, but with one word allowed back in: "fine" is
 // fine there, since ec_noLead says "That's fine" about the permission being declined, not about a chat's safety.
 // "Safe" and the rest of UNSAID still never describe a result, and neither page ever calls an extension "spying"
 // or gives it a score: no word of either page, in either language, says "spy", "spying", "malicious", "spyware",
@@ -2743,8 +2744,8 @@ test("Is this a scam?: no word says a message is fine, in English or Spanish", (
   assert.deepEqual(honestWordsOffenders({ sc_x: "Security code" }, { sc_x: { message: "Seguridad Social" } }), []);
 });
 
-// Look back and Extension check, in lb_ and ec_, extension/clotr-pages/look-back/scan-words.js, share the same honesty with their own
-// word list. "Fine" stays allowed there, since ec_noLead means "That's fine" about the permission being
+// Look back and Extension check, in lb_ and ec_ and look-back/scan-words.js, follow the same rule with their
+// own word list. "Fine" stays allowed there, since ec_noLead means "That's fine" about the permission being
 // declined, not about a result, but "safe" and the rest still never describe what Clotr found, and neither page
 // ever calls an extension "spying" or "malicious" or gives it a score.
 test("Look back and Extension check: every word exists in both languages, and the honest-words rule covers them too", () => {
@@ -2787,7 +2788,7 @@ test("Is this a scam?: the page loads only Clotr's own scripts, and keeps, sends
   // The box turns off autofill and spell check, since the browser's spell check could send words away.
   assert.match(html, /<textarea\b[^>]*\bautocomplete="off"/);
   assert.match(html, /<textarea\b[^>]*\bspellcheck="false"/);
-  // clotr-pages/scam-check/scam-check.js reads the salt and the vault's fingerprints, and never writes, sends, fetches or logs.
+  // scam-check.js reads the salt and the vault's fingerprints, and never writes, sends, fetches or logs.
   const src = code("clotr-pages/scam-check/scam-check.js");
   for (const [re, what] of [
     [/storage\.\w+\.(?:set|remove|clear)\b/, "a storage write"],
@@ -2854,10 +2855,9 @@ test("Is this a scam?: every sign has its name, its meaning and a source, in Eng
   }
 });
 
-// A rival's own security review found raw secrets reachable from the chat page itself, because an open shadow
-// root let the page read into a lookup Clotr meant to keep to itself. Every shadow root Bandage's hotspots and
-// peek bubble sit in has to stay closed, or the real detail behind a label would be one `.shadowRoot` read away
-// from the site's own script.
+// An open shadow root would let the chat page itself read into a lookup Clotr keeps to itself. Every shadow
+// root Bandage's hotspots and peek bubble sit in has to stay closed, or the real detail behind a label would be
+// one `.shadowRoot` read away from the site's own script.
 test("every shadow root Clotr makes is closed, so a site's own script can never read into it", () => {
   const calls = scripts.flatMap((f) =>
     code(f)
@@ -2872,10 +2872,10 @@ test("every shadow root Clotr makes is closed, so a site's own script can never 
   );
 });
 
-// A rival's "restore on copy" feature patched the page's own Clipboard methods to catch the site's native Copy
-// button, and needed two bugfixes in three weeks for it (a double-paste bug and a NotAllowedError). Bandage's
-// "Copy with real names" never takes that risk: it's Clotr's own button, calling the clipboard directly, once,
-// from its own click. Patching Clipboard.prototype or reassigning navigator.clipboard would reopen that bug class.
+// Patching the page's own Clipboard methods to catch a site's native Copy button invites double pastes and
+// NotAllowedError. Bandage's "Copy with real names" never takes that risk: it's Clotr's own button, calling
+// the clipboard directly, once, from its own click. Patching Clipboard.prototype or reassigning
+// navigator.clipboard would open that bug class.
 test("nothing patches the page's clipboard: Bandage calls navigator.clipboard directly, never intercepts it", () => {
   assert.deepEqual(offenders(/Clipboard\.prototype|navigator\.clipboard\s*\.\s*(?:writeText|write)\s*=(?!=)/), []);
 });

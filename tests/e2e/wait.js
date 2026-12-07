@@ -18,7 +18,7 @@ async function waitFor(fn, timeout, interval = 100, patience = () => 1) {
   const budget = Math.max(0, timeout * patience());
   const end = Date.now() + budget;
   // A call still running at the deadline gets a fixed few seconds to answer (a slow hover or evaluate on a busy CI
-  // runner); only a call that is truly stuck past that throws. 500 ms was too short on CI.
+  // runner); only a call that is truly stuck past that throws.
   const finalCallWindow = waitFor.finalCallMs;
   for (;;) {
     const remaining = end - Date.now();

@@ -3,8 +3,8 @@
 //
 // A key that stands for several lines shown together, like a list of steps, holds them as one string joined
 // by "\n", so you split on "\n" to show each as its own line. `lb_where`'s five lines are always in the same
-// fixed order, since clotr-pages/look-back/chat-export-reader.js picks one by its index rather than matching text, so a translation can
-// never break the lookup.
+// fixed order, since clotr-pages/look-back/chat-export-reader.js picks one by its index rather than matching
+// text, so a translation can never break the lookup.
 (() => {
   "use strict";
 

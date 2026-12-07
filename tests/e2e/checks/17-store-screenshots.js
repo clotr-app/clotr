@@ -334,10 +334,10 @@ module.exports = async function (env) {
     },
   );
 
-  // Clotr Antibody, Look back, and Extension check are three new pieces in 1.2.0 that didn't have a store picture
-  // yet. Each one needs an English and a Spanish version, with the UI itself in Spanish rather than just the
-  // caption, the same way LK11 proves Look back's Spanish screens. Spanish pictures go in docs/store/es/, since
-  // today's upload tooling (tools/store-folder.js) only splits the listing text by language, not the pictures.
+  // Clotr Antibody, Look back, and Extension check each get a store picture, in an English and a Spanish
+  // version, with the UI itself in Spanish rather than just the caption, the same way LK11 proves Look back's
+  // Spanish screens. Spanish pictures go in docs/store/es/, since the upload tooling (tools/store-folder.js)
+  // only splits the listing text by language, not the pictures.
   await check(
     "SS2",
     "Store pictures for the big update: Clotr Antibody, Look back, Extension check, English and Spanish",

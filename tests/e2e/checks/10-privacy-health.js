@@ -157,7 +157,8 @@ module.exports = async function (env) {
     "Phone-sized screen (360×740, Firefox for Android): the warning fits and doesn't cover the chat box",
     () =>
       withSite(ctx, "demo", async (page) => {
-        await page.setViewport({ width: 360, height: 740 }); // isMobile would reload the page mid-test, so it's left off.
+        // isMobile would reload the page mid-test, so it's left off.
+        await page.setViewport({ width: 360, height: 740 });
         await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
         await resetState(ctx, {});
         await typeText(page, "call me at 555-555-0123 or jane.doe@gmail.com");
@@ -195,7 +196,8 @@ module.exports = async function (env) {
       }),
   );
 
-  // These are the two common phone widths. Each opens as a phone, with touch and a mobile viewport, before the page loads.
+  // These are the two common phone widths. Each opens as a phone, with touch and a mobile viewport, before the
+  // page loads.
   const PHONES = [360, 390];
   const phone = (width) => ({ viewport: { width, height: 800, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } });
   // Runs inside the warning's or dialog's shadow root. It measures where the box sits, every button and summary on
@@ -450,7 +452,8 @@ module.exports = async function (env) {
     if (pinned !== undefined) await stubPinned(page, pinned);
     await page.setViewport(phone(width).viewport);
     await page.goto(`chrome-extension://${new URL(ctx.swTarget.url()).host}/${file}`);
-    await page.evaluate(() => document.fonts.ready); // Clotr's own font is wider than the fallback, so this waits for it to load.
+    // Clotr's own font is wider than the fallback, so this waits for it to load.
+    await page.evaluate(() => document.fonts.ready);
     await sleep(600);
     return page;
   }
@@ -937,8 +940,8 @@ module.exports = async function (env) {
       const pages = [];
       const popup = await openPopup(ctx);
       pages.push(["popup", popup]);
-      // clotr-pages/scam-check/scam-check.html and clotr-pages/practice/practice.html drop out here when their features are held back and this build doesn't
-      // ship them.
+      // scam-check.html and practice.html drop out here when their features are held back and this build
+      // doesn't ship them.
       for (const f of [
         "clotr-pages/vault/vault.html?welcome=1",
         "clotr-pages/vault/vault.html",

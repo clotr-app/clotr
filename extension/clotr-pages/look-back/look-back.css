@@ -1,4 +1,5 @@
-/* Look back's page. It builds on popup/popup.css's tokens and clotr-pages/vault/vault.css's page column, the same way clotr-pages/extension-check/extension-check.css does.
+/* Look back's page. It builds on popup/popup.css's tokens and clotr-pages/vault/vault.css's page column, the same
+   way clotr-pages/extension-check/extension-check.css does.
    Three tag colours carry across every card: red for a key or an ID number, amber for a password, a card or a
    code, and blue for the rest of a personal detail. These reuse the same --high/--medium/--low tokens the popup
    already uses for severity. */
@@ -316,7 +317,8 @@
   overflow: hidden;
 }
 /* A chat holding a key or an ID number gets the same red edge every risky item in the extension uses
-   (--critical: clotr-pages/exposure-report/exposure-report.css's .moment, popup/popup.css's .digest-todo.urgent); every other chat stays plain. */
+   (--critical: clotr-pages/exposure-report/exposure-report.css's .moment, popup/popup.css's .digest-todo.urgent);
+   every other chat stays plain. */
 .lb-card-item.serious {
   box-shadow:
     inset 3px 0 0 var(--critical),
@@ -457,7 +459,8 @@
 }
 
 /* The deletion letter's panel: a fieldset of chat checkboxes, a fieldset of place radios, and the
-   letter itself in an editable box, the same shape as the report's summary box (popup/popup.css's .report-sum-text). */
+   letter itself in an editable box, the same shape as the report's summary box
+   (popup/popup.css's .report-sum-text). */
 .lb-which,
 .lb-places {
   margin: 0;

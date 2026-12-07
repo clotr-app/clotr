@@ -409,7 +409,7 @@ module.exports = async function (env) {
         hostileChecks[0] === false && hostileChecks[1] === false && hostileChecks[2] === true,
         `chatLinkOk on this page: ${JSON.stringify(hostileChecks)}`,
       );
-      // A key or an ID number gets the page's red edge (design 4.3); a chat with neither doesn't, so the
+      // A key or an ID number gets the page's red edge; a chat with neither doesn't, so the
       // edge actually marks something rather than decorating every card the same way.
       expect(
         r.cards.some((c) => c.serious) && r.cards.some((c) => !c.serious),
@@ -563,11 +563,11 @@ module.exports = async function (env) {
     },
   );
 
-  // ---------- LK9: the Gemini memory fix ----------
+  // ---------- LK9: Gemini's memory use ----------
 
-  // Gemini used to hold every record in memory before grouping by day, which peaked near 400 MB on a 300 MB
-  // export against the 200 MB budget. It now reads one prompt record at a time and keeps only records with
-  // findings, so the reader doesn't retain the whole export or every ordinary prompt. Forty prompts a day is
+  // Holding every Gemini record in memory before grouping by day would peak near 400 MB on a 300 MB export,
+  // against the 200 MB budget. So the reader takes one prompt record at a time and keeps only records with
+  // findings, never the whole export or every ordinary prompt. Forty prompts a day is
   // already a heavy Gemini habit, but it still gives enough records at this size to check the memory budget.
   function geminiStress(approxBytes) {
     const filler = "lorem ipsum dolor sit amet consectetur adipiscing elit ".repeat(40); // ~2.3 KB per record

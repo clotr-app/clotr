@@ -59,17 +59,20 @@ document.addEventListener("pointermove", (e) => {
   if (!yes.disabled && (e.movementX || e.movementY)) moved = true;
 });
 
+// What the background said about the answer, in the page's words.
+function outcomeLine(reply) {
+  if (reply?.gone) return msg("cf_gone", "This question was already answered, or it's too old. Nothing changed.");
+  if (reply?.changed) return msg("cf_done", "Done. You can change it back in Settings.");
+  return msg("cf_kept", "Nothing changed.");
+}
+
 async function answer(choice) {
   if (!asked) return;
   asked = null;
   doze();
   no.disabled = true;
-  const r = await chrome.runtime.sendMessage({ type: "clotr:askedAnswer", token, yes: choice }).catch(() => null);
-  outcome.textContent = r?.gone
-    ? msg("cf_gone", "This question was already answered, or it's too old. Nothing changed.")
-    : r?.changed
-      ? msg("cf_done", "Done. You can change it back in Settings.")
-      : msg("cf_kept", "Nothing changed.");
+  const reply = await chrome.runtime.sendMessage({ type: "clotr:askedAnswer", token, yes: choice }).catch(() => null);
+  outcome.textContent = outcomeLine(reply);
   // The background has brought the chat back to the front; this page closes itself, or stays to say what happened.
   try {
     const tab = await chrome.tabs.getCurrent();

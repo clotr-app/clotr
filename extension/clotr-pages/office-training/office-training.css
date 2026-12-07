@@ -1,7 +1,7 @@
-/* The office training walkthrough reuses clotr-pages/practice/practice.css's column, chat bubbles and answer buttons, and adds what's
-   new here: step text, the flagged-answer exercise, the quiz and the printable completion page. Text sits at
-   15-16px and every target is at least 40px tall, and motion only plays when prefers-reduced-motion allows it,
-   the same as clotr-pages/practice/practice.css. */
+/* The office training walkthrough reuses clotr-pages/practice/practice.css's column, chat bubbles and answer
+   buttons, and adds what's new here: step text, the flagged-answer exercise, the quiz and the printable
+   completion page. Text sits at 15-16px and every target is at least 40px tall, and motion only plays when
+   prefers-reduced-motion allows it, the same as clotr-pages/practice/practice.css. */
 body.training-page {
   max-width: 760px;
   font-size: 15px;
@@ -141,7 +141,8 @@ body.training-page {
   box-shadow: inset 0 0 0 2px var(--high-fg);
 }
 
-/* Step 8: completion. A quiet card, printable (clotr-pages/policy-applied/policy-applied.css's pattern), never "certified". */
+/* Step 8: completion. A quiet card, printable (clotr-pages/policy-applied/policy-applied.css's pattern),
+   never "certified". */
 .tw-done-card {
   margin: 10px 0 0;
   padding: 18px 20px 20px;

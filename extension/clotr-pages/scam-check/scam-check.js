@@ -1,6 +1,7 @@
-// The "Is this a scam?" page. You paste a message you got, and Clotr marks the warning signs clotr-pages/scam-check/scam-signs.js
-// knows, each with what it means and where that advice comes from. It reads the salt and the vault's
-// fingerprints to notice your own details, but never writes to storage, sends anything, or logs anything.
+// The "Is this a scam?" page. You paste a message you got, and Clotr marks the warning signs
+// clotr-pages/scam-check/scam-signs.js knows, each with what it means and where that advice comes from. It reads
+// the salt and the vault's fingerprints to notice your own details, but never writes to storage, sends anything,
+// or logs anything.
 // The pasted text lives in the page until it's closed or cleared.
 "use strict";
 
@@ -280,7 +281,7 @@
   let cut = false;
 
   // Whether one found value is one the vault keeps, by its fingerprint.
-  // Each scheme once per match: the stronger one is slow on purpose.
+  // Each scheme once per match, since the stronger one is slow.
   function isOwnValue(kindId, match, values) {
     if (VAULT_WORDS.has(kindId)) return true;
     const byScheme = new Map();

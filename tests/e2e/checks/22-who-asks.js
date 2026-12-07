@@ -508,7 +508,7 @@ module.exports = async function (env) {
         expect(n?.text.includes("Card Security Code (•••)"), `no warning: ${n?.text}`);
         expect(!ANY_LINE.test(n.text), `a line anyway: ${n.text}`);
       } finally {
-        ctx.problems.length = before; // broken on purpose
+        ctx.problems.length = before; // broken deliberately
       }
     }),
   );

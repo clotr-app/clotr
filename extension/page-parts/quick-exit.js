@@ -1,8 +1,8 @@
 // Quick exit: one press closes every open Clotr page. This piece only closes tabs, nothing else, and never
 // claims to clear anything it doesn't own.
-// A classic script (no import/export): shares code through
-// globalThis.Clotr, loaded on every standalone page (clotr-pages/vault/vault.html, clotr-pages/look-back/look-back.html, clotr-pages/office-training/office-training.html, clotr-pages/practice/practice.html,
-// clotr-pages/policy-applied/policy-applied.html, clotr-pages/set-up-for-someone/set-up-for-someone.html, clotr-pages/how-ads-follow-you/how-ads-follow-you.html) so each one can close itself, and on the popup, where the only
+// A classic script (no import/export) that shares code through globalThis.Clotr. It's loaded on every
+// standalone page in clotr-pages/ (vault, look-back, office-training, practice, policy-applied,
+// set-up-for-someone and how-ads-follow-you), so each one can close itself, and on the popup, where the only
 // visible button lives.
 "use strict";
 

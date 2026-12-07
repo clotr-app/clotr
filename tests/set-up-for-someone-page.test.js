@@ -1,5 +1,6 @@
-// The guided setup page (clotr-pages/set-up-for-someone/set-up-for-someone.html) with a PIN set: once the 10 minutes after the PIN run out, an open page locks
-// again, and its buttons check the time themselves, so Tourniquet can't be turned off or the PIN changed without it.
+// The guided setup page (clotr-pages/set-up-for-someone/set-up-for-someone.html) with a PIN set: once the 10
+// minutes after the PIN run out, an open page locks again, and its buttons check the time themselves, so
+// Tourniquet can't be turned off or the PIN changed without it.
 // Run from the repo root: node --test tests/set-up-for-someone-page.test.js
 "use strict";
 

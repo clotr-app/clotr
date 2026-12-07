@@ -1,8 +1,8 @@
 // Guided setup for helping someone, with Tourniquet. The first step asks who it's for: a child or teen and
 // a grown-up get Tourniquet's steps (turn it on, their details, their email and chat apps, a PIN), and
 // "choose each setting yourself" gets the four steps from before. Same storage and the same PIN rules
-// (sites-and-policy/helping-someone.js): when a PIN is set and not unlocked in the last 10 minutes, or an organization manages
-// Clotr, the steps stay hidden.
+// (sites-and-policy/helping-someone.js): when a PIN is set and not unlocked in the last 10 minutes, or an
+// organization manages Clotr, the steps stay hidden.
 // Turning Tourniquet on writes one record, `tourniquet: { for, since }`, and nothing else of the person's
 // settings. The third choice, someone who was just scammed (Scam Shield), is the grown-up's steps for 30
 // days: the record carries its end (`until`), step 2 shows a 30-day track and What to do now, and the
@@ -115,8 +115,8 @@ const MAP = {
     },
   ],
 };
-// Row heights in the list (clotr-pages/set-up-for-someone/set-up-for-someone.css keeps them fixed while the drawing shows), so the lines can be drawn
-// from the numbers alone, in any language.
+// Row heights in the list (set-up-for-someone.css keeps them fixed while the drawing shows), so the lines
+// can be drawn from the numbers alone, in any language.
 const ROW = 28;
 const HEAD = 24;
 const GAP = 14;
@@ -451,7 +451,8 @@ $("tq-on")?.addEventListener("click", async () => {
   if (!isPreset(who)) return;
   disarmOff();
   if (!(await stillUnlocked())) return;
-  // After a scam: 30 days from now, the end in the record (the background ends it: sites-and-policy/tourniquet-rules.js tourniquetStep).
+  // After a scam: 30 days from now, the end in the record (the background ends it, through
+  // tourniquetStep in sites-and-policy/tourniquet-rules.js).
   const record = who === "after_scam" ? Sites.afterScam(Date.now()) : { for: who, since: Date.now() };
   await chrome.storage.local.set({ tourniquet: record });
   await chrome.storage.local.remove("guided");
@@ -574,8 +575,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 (async () => {
-  // From a link that already knows the answer (clotr-pages/set-up-for-someone/set-up-for-someone.html?for=after_scam, from Is this a scam? or the
-  // popup): that choice is made, so the person lands on its steps.
+  // From a link that already knows the answer (set-up-for-someone.html?for=after_scam, from Is this a scam?
+  // or the popup): that choice is made, so the person lands on its steps.
   const asked = new URLSearchParams(location.search).get("for");
   const tile = asked === "after_scam" && document.querySelector('#who input[value="after_scam"]');
   if (tile) {
@@ -583,11 +584,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
     showFor("after_scam");
   }
   await render();
-  // The apps step: the shared card, its ask in the click's own turn (page-parts/email-and-chat-offer.js), the preset's apps
-  // ticked.
+  // The apps step: the shared card, its ask in the click's own turn (page-parts/email-and-chat-offer.js),
+  // the preset's apps ticked.
   offer = await globalThis.ClotrEverydayOffer.mount($("step-apps")).catch(() => null);
   if (isPreset(chosen())) offer?.tick(Sites.TOURNIQUET[chosen()].apps);
-  // From the welcome page's line (clotr-pages/set-up-for-someone/set-up-for-someone.html#who): straight to the question.
+  // From the welcome page's line (set-up-for-someone.html#who): straight to the question.
   if (location.hash === "#who") {
     $("who").scrollIntoView({ block: "start" });
     (

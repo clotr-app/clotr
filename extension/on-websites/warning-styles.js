@@ -274,8 +274,8 @@
   `;
 
   // Bandage step 2: the invisible hotspots Clotr lays over each label in the AI's answer (the page itself is
-  // never changed). A dotted plum underline says "point here"; a clear ring shows keyboard focus. A label from before
-  // a reload, whose detail Clotr didn't keep, gets a grey one.
+  // never changed). A dotted plum underline says "point here"; a clear ring shows keyboard focus. A label
+  // from before a reload, whose detail Clotr didn't keep, gets a grey one.
   const spots = `
     :host { all: initial; }
     .layer { position: fixed; inset: 0; pointer-events: none; z-index: 2147483646; }

@@ -51,10 +51,11 @@
   // ---------- Which site this is ----------
 
   // Whether this page is one of the AI sites Clotr ships with, from the manifest's own static match list, not
-  // a dynamic one registered for a site you added yourself or "Everywhere I type". sites-and-policy/protected-sites.js already has this
-  // exact check (matchPatternToRegExp/urlMatchesAny), but that file isn't shipped as a content script (its
-  // own comment says why), so this is a small, self-contained copy. Used only to let the shape fallback below
-  // run here without Everywhere I type, never for a permission or a message leaving this page.
+  // a dynamic one registered for a site you added yourself or "Everywhere I type".
+  // sites-and-policy/protected-sites.js already has this exact check (matchPatternToRegExp/urlMatchesAny),
+  // but that file isn't shipped as a content script (its own comment says why), so this is a small,
+  // self-contained copy. Used only to let the shape fallback below run here without Everywhere I type, never
+  // for a permission or a message leaving this page.
   function isBuiltInSite() {
     const matches = chrome.runtime.getManifest().content_scripts?.[0]?.matches || [];
     return matches.some((pattern) => {
@@ -82,7 +83,8 @@
 
   const builtInSite = isBuiltInSite();
 
-  // Page frames do not load sites-and-policy/protected-sites.js, so keep its fixed opt-in hosts available at startup here.
+  // Page frames do not load sites-and-policy/protected-sites.js, so keep its fixed opt-in hosts available
+  // at startup here.
   const LISTED_SITE_HOSTS = new Set([
     "mail.google.com",
     "outlook.live.com",
@@ -222,8 +224,8 @@
     realText: bandageRealText,
   });
 
-  // One of Clotr's own boxes vanished without Clotr removing it, so the page itself removed it: maybe on
-  // purpose, maybe because a framework like React rebuilt around it. Messages stop being held there so
+  // One of Clotr's own boxes vanished without Clotr removing it, so the page itself removed it: maybe
+  // deliberately, maybe because a framework like React rebuilt around it. Messages stop being held there so
   // nobody gets stuck, and the log says what happened.
   function removedByPage(node) {
     if (!health.uiRemoved && !retired) {
@@ -673,7 +675,7 @@
 
   getSalt().catch((err) => console.warn(LOG, "could not load salt", err));
 
-  // The strong fingerprint is slow on purpose (about 15 ms each), so a warning with hundreds of details
+  // The strong fingerprint is deliberately slow (about 15 ms each), so a warning with hundreds of details
   // would hold the tab for seconds if they were all worked out in one go. This hands the page its turn every
   // few of them. A message-channel task waits its turn behind whatever the page already has queued (a timer,
   // a streamed reply), and unlike a timer it isn't slowed to once a second in a background tab.
@@ -739,7 +741,7 @@
     truncatedNoted = false;
   }
   let activeEditor = null; // the chat input the user last typed in
-  const pastedEditors = new WeakMap(); // text actually pasted or dropped into an editor, used for honest wording
+  const pastedEditors = new WeakMap(); // text actually pasted or dropped into an editor, used for accurate wording
   let pending = []; // "block" detections the user hasn't answered yet
   let warnings = []; // "warn" detections shown in the notice, not yet answered
   let fileWarnings = []; // detections in attached files, not yet acknowledged
@@ -1768,9 +1770,9 @@
 
   // ---------- "Remove the place, keep the photo" ----------
 
-  // Rebuilding the file is on-websites/attached-pictures.js's job (a pure function over bytes). Getting the result to the site
-  // before the original is this part's. Sites upload an attachment from their own handler for the pick, drop
-  // or paste, the moment it fires. Clotr's listeners run first, but reading a file never finishes inside the
+  // Rebuilding the file is on-websites/attached-pictures.js's job (a pure function over bytes). Getting the
+  // result to the site before the original is this part's. Sites upload an attachment from their own handler
+  // for the pick, drop or paste, the moment it fires. Clotr's listeners run first, but reading a file never finishes inside the
   // event, so for a JPEG or PNG the event stops at Clotr instead. Each picture is read, any place in it taken
   // out, and the page gets the same event again with those files a few milliseconds later. That is the only
   // case where Clotr says the site never saw the place. Everything else, a hold that runs long, or anything
@@ -2997,8 +2999,8 @@
 
   // The AI's page itself never gets changed, since rewriting a reply's text under a site's own framework,
   // React and the like, can break the chat outright. Instead, content.js finds each known label with a live
-  // Range, and on-websites/warning-ui.js lays its own invisible, focusable hotspot over it, with a small bubble that
-  // shows the real detail on hover. The label-to-detail map is just the in-memory one built in step 1,
+  // Range, and on-websites/warning-ui.js lays its own invisible, focusable hotspot over it, with a small
+  // bubble that shows the real detail on hover. The label-to-detail map is just the in-memory one built in step 1,
   // bandageChat().byLabel, so nothing new gets stored here.
   const LABEL_RE = /\[[^[\]]{1,60}\]/g;
 
@@ -3620,7 +3622,7 @@
   // that gap without holding up a genuine send. The box must also still hold what it held at that moment. A
   // page could otherwise swap its own guesses in right after a real key or click, submit, and put the text
   // back, testing them against the vault. When the text changed in between, or nobody acted at all, the
-  // submit goes through unchecked. That's on purpose: the text is the page's own by then, and the person's
+  // submit goes through unchecked. That's intended: the text is the page's own by then, and the person's
   // was already checked at their Enter or click.
   function trustedSubmit() {
     if (Date.now() - armedAt >= TRUSTED_SUBMIT_WINDOW_MS) return false;

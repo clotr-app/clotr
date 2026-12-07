@@ -42,7 +42,8 @@ const CORPORA = {
   "scam-lookalikes-es.txt": { min: 75, scam: false },
 };
 
-// A corpus file has comment lines first, then messages separated by lines of "---", each starting with its own label line.
+// A corpus file has comment lines first, then messages separated by lines of "---", each starting with its own
+// label line.
 function readFile(file) {
   return fs.readFileSync(path.join(__dirname, "corpus", file), "utf8");
 }
@@ -264,7 +265,7 @@ test("the phone hint counts toll-free numbers, the ones scam texts give you to c
 });
 
 // A real pressure-sell email that landed in spam: paid, fake Chrome Web Store reviews, sold with an invented
-// closing window. "Congrats on launching" used to trip prob_prize on the word "Congrats" alone, with no prize
+// closing window. "Congrats on launching" mustn't trip prob_prize on the word "Congrats" alone, with no prize
 // anywhere in the message; the real sign here is the made-up deadline.
 const EXTENSION_BOOSTER_EMAIL = `NEW RELEASE
 Congrats on launching Clotr: clot your data leaks
@@ -401,7 +402,7 @@ test("Clotr.askLabels: the scam rules' own labels, and what detect() finds after
     assert.ok(new RegExp(askLabels[label].source, "iu").test(asked), `${label} doesn't read: ${asked}`);
     assert.deepEqual(kindOf(told), [kind], told);
   }
-  // Each rule is built from its label, and that label's source is written only once, in patterns.js.
+  // Each rule is built from its label, and that label's source is written only once, in scam-requests.js.
   const src = require("./load-engine.js").source("rules");
   for (const name of [
     "LOGIN_NAMES",
@@ -454,7 +455,7 @@ test("hostile link and negation inputs grow with their length", () => {
   );
   assert.ok(!grewMoreThan(linkSmall, linkBig, 16), "hostile link text grew too fast");
 
-  // Keep this in one sentence: each candidate used to rescan all earlier words in the sentence.
+  // Keep this in one sentence, so a candidate that rescans all earlier words in it would show.
   const clause = "never ask for the 6-digit code we just texted you, ";
   const negationJunk = clause.repeat(1500);
   assert.deepEqual(scamSigns(negationJunk), []);

@@ -1,4 +1,4 @@
-// The vault's word on a found value takes that value's strong fingerprint (about 15 ms, slow on purpose), so a
+// The vault's word on a found value takes that value's strong fingerprint (about 15 ms, deliberately slow), so a
 // pasted list of hundreds of details once froze the chat tab for anyone who had saved a detail of that kind.
 // These hold the two fixes in decide.js: a value is only looked up when the vault could change its answer, and a
 // host's time budget per check leaves the rest for later, never quieter than the full answer would be.

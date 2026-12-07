@@ -23,7 +23,7 @@ const slowClass = /(?:[a-z]|[0-9]|[ -/]|[^\x00-\x7f])*$/; // linear, but several
 
 // Each plant runs the real detect() and then its own extra work. None of this is in the extension.
 const PLANTS = {
-  // Every word compared with every other in plain JS, as the overlap check once did.
+  // Every word compared with every other in plain JS.
   "a pairwise loop in JS": (t) => {
     const found = engine(t);
     const words = t.split(/\s+/);
@@ -31,7 +31,7 @@ const PLANTS = {
     for (const a of words) for (const b of words) if (a.length > b.length) n++;
     return n && found;
   },
-  // Each find makes its own pass over the whole text, as the old two-step sign-in key reader did.
+  // Each find makes its own pass over the whole text.
   "a pass over the text for every find": (t) => {
     const found = engine(t);
     let n = 0;
@@ -141,14 +141,14 @@ test("backtracking inside one regex call: neither count catches it, the clock gr
   const plant = PLANTS["backtracking inside one regex call"];
   assert.deepEqual(growthCatches(plant), []);
   assert.deepEqual(againstCatches(plant), []);
-  // The clock check as assertLinear runs it, on the shape that makes this pattern backtrack.
+  // Time only the regex, so detect() and other suite work can't hide its growth.
   const small = "a-".repeat(2000);
   const big = "a-".repeat(8000);
   const slow = grewEveryTime(
     () =>
       bestOfPair(
-        () => plant(small),
-        () => plant(big),
+        () => oldEmail.test(small),
+        () => oldEmail.test(big),
         4,
         3,
       ),

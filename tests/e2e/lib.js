@@ -6,8 +6,8 @@
 //   npm run test:e2e -- --only A2,F      run selected checks (ID prefixes)
 //   npm run test:e2e -- --browser "C:/path/to/chrome.exe"
 //
-// This also runs in a Linux container, so CI and cloud sessions fall back to the Playwright Chromium build and add
-// --no-sandbox when running as root.
+// This also runs in a Linux container, where it falls back to the Playwright Chromium build and adds --no-sandbox
+// when running as root.
 //
 // Nothing here touches the network. The browser gets a throwaway profile, never a real one, and every request is
 // either answered by a fake page in ./pages or blocked outright.
@@ -78,8 +78,8 @@ const coverage = COVERAGE_FILE ? require("./coverage.js") : null;
 const KEY = ["AKIA", "4HPQ7XZ2", "R6TWLJ3N"].join("");
 const KEY2 = ["AKIA", "Z7Q3M9WX", "2KD5HB8R"].join("");
 // Clotr's scan runs about 0.4 s after you stop typing, and while a new page's settings are still on the way it waits
-// for them up to 3 s more (on-websites/content.js, READY_WAIT_MS), so a warning can take about 3.4 s on a slow start. A wait
-// ends as soon as the warning shows, so passing runs don't get slower.
+// for them up to 3 s more (on-websites/content.js, READY_WAIT_MS), so a warning can take about 3.4 s on a slow
+// start. A wait ends as soon as the warning shows, so passing runs don't get slower.
 const DIALOG_WAIT = 4000;
 const QUIET_WAIT = 1200; // How long a check waits before it's confident no dialog is coming.
 
@@ -194,7 +194,8 @@ const SITES = {
     send: `document.querySelector("#send")`,
   },
   phone: {
-    // An AI chat on a phone. It sends on a tap, on Enter, or on the new-line key a phone keyboard shows in place of Enter.
+    // An AI chat on a phone. It sends on a tap, on Enter, or on the new-line key a phone keyboard shows in place
+    // of Enter.
     url: "https://lmarena.ai/",
     page: "phone-chat.html",
     editor: `document.querySelector("#msg")`,
@@ -221,7 +222,7 @@ const SITES = {
     send: `document.querySelector("#send")`,
   },
   // An AI chat showing two answers to the command check: a lure asking the person to paste a "verify you're human"
-  // command, and an honest installer beside it. The lure's command is defanged so it does nothing if it's ever run.
+  // command, and a real installer beside it. The lure's command is defanged so it does nothing if it's ever run.
   command: {
     url: "https://huggingface.co/chat/",
     page: "command-chat.html",
@@ -487,9 +488,11 @@ async function launchOnce(ext, extraArgs, extraEnv, protocolTimeout = 30000) {
       executablePath: BROWSER,
       headless: !HEADED,
       pipe: true,
-      enableExtensions: Array.isArray(ext) ? ext : [ext], // An array here lets Extension check load fake extensions beside Clotr.
+      // An array here lets Extension check load fake extensions beside Clotr.
+      enableExtensions: Array.isArray(ext) ? ext : [ext],
       userDataDir: profile,
-      ...(extraEnv ? { env: { ...process.env, ...extraEnv } } : {}), // Linux Chrome reads its UI language from LANGUAGE.
+      // Linux Chrome reads its UI language from LANGUAGE.
+      ...(extraEnv ? { env: { ...process.env, ...extraEnv } } : {}),
       defaultViewport: { width: 1000, height: 700 },
       timeout: 30000,
       protocolTimeout,
@@ -575,7 +578,8 @@ async function launchOnce(ext, extraArgs, extraEnv, protocolTimeout = 30000) {
 }
 
 async function launch(ext = EXT, extraArgs = [], extraEnv = null, { protocolTimeout = 30000 } = {}) {
-  // A busy runner can time out while the browser starts or its extension worker connects; retry once with a clean profile.
+  // A busy runner can time out while the browser starts or its extension worker connects, so retry once with a
+  // clean profile.
   try {
     return await launchOnce(ext, extraArgs, extraEnv, protocolTimeout);
   } catch (err) {
@@ -970,8 +974,9 @@ async function expectNoUI(page, why) {
 }
 
 // A choice in a warning that makes Clotr warn less on every site opens Clotr's own page beside the chat to ask
-// again (clotr-pages/warn-less/warn-less.html). This answers there the way a person would: once Yes has woken up, moving the mouse onto
-// it before clicking, then goes back to the chat page. Returns the question Clotr's page showed.
+// again (clotr-pages/warn-less/warn-less.html). This answers there the way a person would: once Yes has woken
+// up, moving the mouse onto it before clicking, then goes back to the chat page. Returns the question Clotr's
+// page showed.
 async function answerOnClotrPage(ctx, chat, yes = true) {
   const target = await ctx.browser.waitForTarget((t) => t.url().includes("/clotr-pages/warn-less/warn-less.html#"), {
     timeout: 5000 * patience(),
@@ -1079,7 +1084,8 @@ async function check(id, title, fn) {
   const line = `  ${id.padEnd(4)} ${title} … `;
   if (!QUIET) process.stdout.write(line);
   const started = Date.now();
-  const secs = () => ((Date.now() - started) / 1000).toFixed(1); // Shows up in the report, since this is where CI minutes go.
+  // Shows up in the report, since this is where CI minutes go.
+  const secs = () => ((Date.now() - started) / 1000).toFixed(1);
   try {
     const note = await fn();
     results.push({ id, title, ok: true, note: note || "", secs: secs() });
@@ -1165,7 +1171,7 @@ function writeReport(ctx) {
 }
 
 // ---------- Attached files: fixtures and helpers several sections share ----------
-// Here rather than in the section that first used them, so a CI shard that runs a later section on its own still has them.
+// They live here so a CI shard that runs a later section on its own still has them.
 // Office documents are really zip files full of XML, so this is a minimal zip writer for test fixtures.
 function makeZip(file, entries) {
   const zlib = require("zlib");

@@ -7,7 +7,7 @@
 //   npm run test:e2e -- --part 1/3       the first third of the sections (then 2/3, 3/3)
 //   npm run test:e2e -- --shard 1        the sections tests/e2e/shards.js assigns to CI's shard 1 (then 2, 3)
 //   npm run test:e2e -- --browser "C:/path/to/chrome.exe"
-//   npm run test:e2e:all-on              every held-back feature's own checks too, against an all-on build (sections.js)
+//   npm run test:e2e:all-on              every held-back feature's checks too, on an all-on build (sections.js)
 //   npm run test:e2e -- --coverage       also save which lines of extension/ ran (./coverage.js, npm run coverage:all)
 //
 // This also runs in a Linux container, so CI and cloud sessions fall back to the Playwright Chromium build and add
@@ -144,7 +144,6 @@ async function main() {
     });
   } finally {
     // The browser has to close no matter what happens above, since a browser left open keeps the whole run alive.
-    // A crash once hung it for 10 minutes before this was added.
     await ctx.browser.close().catch(() => {});
     fs.rmSync(ctx.profile, { recursive: true, force: true });
   }

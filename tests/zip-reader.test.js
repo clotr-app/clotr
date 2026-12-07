@@ -14,8 +14,8 @@ const { EXPORTS, zipOf } = require("./fixtures/exports/make-exports.js");
 // Each file is { name, data: Buffer, method = 8, encrypted = false, zip64 = { size, csize, at } }. Setting
 // zip64 forces those fields to the 0xFFFFFFFF sentinel in both headers and adds a ZIP64 extra field carrying
 // the real values, so the ZIP64 decode path can be tried without building an actual multi-gigabyte file. The
-// entryCount, cdOffset and cdSize options let a test deliberately lie about the end-of-central-directory
-// record's own fields, after the real bytes are already built.
+// entryCountOverride option lets a test lie about the end-of-central-directory record's entry count, after the
+// real bytes are already built.
 function buildZip(files, { entryCountOverride } = {}) {
   // A real zip can't claim more than 65,535 entries without a ZIP64 end record, since the plain field is only
   // 16 bits. So an override past that is written as a ZIP64 end record plus a locator, exactly like a
@@ -159,7 +159,8 @@ test("ZIP64 central-directory fields (size, csize, offset) are read, not the 32-
 
 test("a data descriptor zip's sizes come from the central directory, never the local header's zeros", async () => {
   // make-exports.js's "chatgpt" fixture is written with bit 3 set, meaning sizes follow the data. The
-  // fixture-roundtrip test above already covers it, and only passes if entry sizes are read from the central directory.
+  // fixture-roundtrip test above already covers it, and only passes if entry sizes are read from the central
+  // directory.
   const source = fromBytes(zipOf("chatgpt"));
   const { entries } = await openZip(source);
   const conv = entries.find((e) => e.name === "conversations.json");

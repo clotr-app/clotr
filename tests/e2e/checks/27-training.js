@@ -9,8 +9,9 @@ module.exports = async function (env) {
 
   const AXE = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 
-  // clotr-pages/office-training/office-training.html reads chrome.storage.managed itself, in its own page's JS realm, the same way clotr-pages/policy-applied/policy-applied.html does
-  // (PA1). The worker's managed-policy stub doesn't reach that realm, so this stubs it on the page before it navigates.
+  // clotr-pages/office-training/office-training.html reads chrome.storage.managed itself, in its own page's JS
+  // realm, the same way clotr-pages/policy-applied/policy-applied.html does (PA1). The worker's managed-policy
+  // stub doesn't reach that realm, so this stubs it on the page before it navigates.
   async function openTraining(c = ctx, { policy = null, search = "", width = 700, lang = null } = {}) {
     const page = await c.browser.newPage();
     page.on("pageerror", (err) =>
@@ -51,7 +52,8 @@ module.exports = async function (env) {
     await sleep(150);
   }
 
-  // A full-page picture at a width and theme, following clotr-pages/practice/practice.js's own pattern: 380 is the phone-width shot, 1280 the wide one.
+  // A full-page picture at a width and theme, following clotr-pages/practice/practice.js's own pattern: 380 is
+  // the phone-width shot, 1280 the wide one.
   async function shotFull(page, name, width, theme) {
     await page.bringToFront();
     await page.emulateMediaFeatures([
@@ -172,7 +174,8 @@ module.exports = async function (env) {
         s = await shellState(page);
         expect(/Before you send this/.test(s.resultText), `notice: ${s.resultText}`);
         expect(/2…9/.test(s.resultText) || /•{9,11}/.test(s.resultText), `masked SSN: ${s.resultText}`);
-        // The instructional bubble above always shows the made-up number, so it can be copied. Only the notice itself has to mask it.
+        // The instructional bubble above always shows the made-up number, so it can be copied. Only the notice
+        // itself has to mask it.
         expect(!s.resultText.includes("219-09-9999"), `the full number shown in the notice: ${s.resultText}`);
         await shots(page, "training-try-notice");
 
@@ -478,7 +481,8 @@ module.exports = async function (env) {
         expect(await page.$("#tw-body button"), "no print button"); // Print or save as PDF
         await shots(page, "training-completion");
         // Clearing the name happens on pagehide, which isn't tested here directly.
-        // The unit tests already hold clotr-pages/office-training/office-training.js to never writing storage, sending messages or fetching.
+        // The unit tests already hold clotr-pages/office-training/office-training.js to never writing storage,
+        // sending messages or fetching.
       } finally {
         await page.close();
       }

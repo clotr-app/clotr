@@ -1,8 +1,9 @@
-// Look back's page. It lets you pick an export, hands the picked files to clotr-pages/look-back/look-back-worker.js as File objects
-// (never a copy of their bytes), and shows the worker's progress and results, without ever reading a byte of
-// the export itself or writing anything to storage: results live in memory until you hit "Forget these
-// results" or close the page. The one exception is `chatLinkOk()`, loaded here from clotr-pages/look-back/chat-export-reader.js, which
-// is the only thing standing between a finding and "Open the chat" actually opening a tab.
+// Look back's page. It lets you pick an export, hands the picked files to
+// clotr-pages/look-back/look-back-worker.js as File objects (never a copy of their bytes), and shows the
+// worker's progress and results, without ever reading a byte of the export itself or writing anything to
+// storage: results live in memory until you hit "Forget these results" or close the page. The one exception
+// is `chatLinkOk()`, loaded here from clotr-pages/look-back/chat-export-reader.js, which is the only thing
+// standing between a finding and "Open the chat" actually opening a tab.
 "use strict";
 
 (() => {
@@ -106,8 +107,8 @@
     return el("span", { className: `lb-tag lb-tag-${tagColor(kindId)}`, textContent: countText || kindName(kindId) });
   }
 
-  // clotr-pages/look-back/chat-export-reader.js always sets find.where to one of these five fixed English strings, so it's matched by
-  // exact value here rather than translated or guessed from a locale.
+  // clotr-pages/look-back/chat-export-reader.js always sets find.where to one of these five fixed English
+  // strings, so it's matched by exact value here rather than translated or guessed from a locale.
   const WHERE_INDEX = {
     "your message": 0,
     "a message you later edited": 1,

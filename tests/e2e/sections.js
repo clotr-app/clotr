@@ -35,7 +35,7 @@ const SECTION_FLAGS_OFF = {
 
 // Sections that only register a check behind a CLI flag CI's plain `npm run test:e2e` never passes (--stress,
 // --store, --website): in every CI run they load and return without calling check() at all. tests/e2e/shards.js
-// leaves them out of every shard on purpose, since no shard assignment could make them run any checks in CI.
+// leaves them out of every shard, since no shard assignment could make them run any checks in CI.
 const FLAG_GATED = ["16-stress", "17-store-screenshots", "40-website-shots", "41-team-pack-shots"];
 
 function sections(dir = path.join(__dirname, "checks"), features = {}) {

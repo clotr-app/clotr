@@ -1,4 +1,5 @@
-/* "Share Clotr with someone" (clotr-pages/share-clotr/share-clotr.html): the page, and the one-page guide that prints on its own. */
+/* "Share Clotr with someone" (clotr-pages/share-clotr/share-clotr.html): the page, and the one-page guide that
+   prints on its own. */
 .share-page h2 {
   text-transform: none;
   letter-spacing: normal;
@@ -183,7 +184,7 @@
   }
 }
 @media print {
-  /* One sheet at a time: the card when "Print the card" asked for it, otherwise the guide (as before). */
+  /* One sheet at a time: the card when "Print the card" asked for it, otherwise the guide. */
   body[data-print="card"] .guide,
   body:not([data-print="card"]) .card-sheet {
     display: none !important;

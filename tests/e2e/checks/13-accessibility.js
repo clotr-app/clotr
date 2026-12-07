@@ -1,4 +1,5 @@
-// E2E checks: Accessibility: axe-core on every Clotr page, light and dark. Run in order by ../run.js with one shared env (helpers from ../lib.js).
+// E2E checks: Accessibility. axe-core on every Clotr page, light and dark. Run in order by ../run.js with one
+// shared env (helpers from ../lib.js).
 "use strict";
 
 module.exports = async function (env) {
@@ -36,7 +37,8 @@ module.exports = async function (env) {
     "A11Y1",
     "No serious accessibility problems (axe-core) in the popup tabs and the welcome/vault page, light and dark",
     async () => {
-      const AXE = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8"); // Evaluated through DevTools, since extension pages' CSP blocks script tags.
+      // Evaluated through DevTools, since extension pages' CSP blocks script tags.
+      const AXE = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
       // One event is marked `via: "bandage"` so the dashboard's "What Bandage kept from each AI" section renders.
       await store.set(ctx, {
         events: [
@@ -107,8 +109,8 @@ module.exports = async function (env) {
       } finally {
         await popup.close();
       }
-      // clotr-pages/scam-check/scam-check.html, clotr-pages/practice/practice.html and clotr-pages/extension-check/extension-check.html drop out here when their features are held back and this
-      // build doesn't ship them.
+      // scam-check.html, practice.html and extension-check.html drop out here when their features are held back
+      // and this build doesn't ship them.
       for (const file of [
         "clotr-pages/vault/vault.html?welcome=1",
         "clotr-pages/vault/vault.html",
@@ -181,7 +183,8 @@ module.exports = async function (env) {
         });
         await resetState(ctx);
       }
-      // The command check's own note is held back with it. CG10 in 23-command-check.js audits it against an all-on build.
+      // The command check's own note is held back with it. CG10 in 23-command-check.js audits it against an
+      // all-on build.
       await store.set(ctx, { events: [] });
       expect(!problems.length, problems.slice(0, 8).join(" | "));
     },

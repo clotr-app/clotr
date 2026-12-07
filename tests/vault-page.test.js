@@ -1,4 +1,5 @@
-// The "What should I protect?" page (clotr-pages/vault/vault.html): what Save, Remove and OK to share do, and when they're refused.
+// The "What should I protect?" page (clotr-pages/vault/vault.html): what Save, Remove and OK to share do, and
+// when they're refused.
 // Run from the repo root: node --test tests/vault-page.test.js
 "use strict";
 
@@ -93,9 +94,10 @@ test("vault page: the unlock window ending in session storage locks an open page
 test("vault page: an open page locks itself when the 10 minutes run out", async () => {
   const page = await openVault({
     local: { lock: FAKE_LOCK, vault: [ENTRY] },
-    session: { unlockedUntil: Date.now() + 80 },
+    session: { unlockedUntil: Date.now() + 60_000 },
   });
   assert.equal(page.$("vault-form").hidden, false);
+  await page.session.set({ unlockedUntil: Date.now() + 80 });
   await new Promise((r) => setTimeout(r, 250));
   await settle();
   assert.equal(page.$("vault-locked").hidden, false);

@@ -96,8 +96,8 @@ module.exports = async function (env) {
     }),
   );
 
-  // The strong fingerprint is intentionally slower than the original hash. It is handled one value at a time, so
-  // a large contact list must still use work that grows with the number of details.
+  // The strong fingerprint is a slow hash. It is handled one value at a time, so a large contact list must still
+  // use work that grows with the number of details.
   await check("PERF3", "A 500-row contact list warns; detection grows with its 600 details", () =>
     withSite(ctx, "chatgpt", async (page) => {
       await resetState(ctx, {});
@@ -113,8 +113,8 @@ module.exports = async function (env) {
         `(size) => Array.from({ length: size * 125 }, (_, i) => "row " + i + ", jane.doe" + i + "@corp-mail.com, 555-555-" + String(1000 + i)).join("\\n")`,
       );
       expect(growth.ratio < 16, `detection grew ${growth.ratio.toFixed(1)}× for 4× the text`);
-      // Sending records one event per detail, each with its strong fingerprint: that has to leave the page free
-      // to respond, so the longest wait for a timer over the next three seconds stays short.
+      // Sending records one event per detail, each with its strong fingerprint, and the message still has to go
+      // out.
       await pressEnter(page);
       expect(await waitFor(async () => (await sentMessages(page)).length === 1, 8000, 20), "the message didn't send");
       await resetState(ctx, {});

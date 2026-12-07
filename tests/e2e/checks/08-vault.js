@@ -1,4 +1,5 @@
-// E2E checks: V. Your vault ("What should I protect?"). Run in order by ../run.js with one shared env (helpers from ../lib.js).
+// E2E checks: V. Your vault ("What should I protect?"). Run in order by ../run.js with one shared env (helpers
+// from ../lib.js).
 "use strict";
 
 module.exports = async function (env) {
@@ -355,8 +356,8 @@ module.exports = async function (env) {
   await check("V3", 'Vault → "OK to share" makes your own item quiet; Remove forgets it', async () => {
     await store.set(ctx, { responses: {} });
     // Runs standalone too, so it can't rely on V1 having already saved a phone number: seed one here if it's
-    // not there yet (same fingerprint V1's clotr-pages/vault/vault.js save would make, so running after V1 just finds it
-    // already present).
+    // not there yet (same fingerprint V1's clotr-pages/vault/vault.js save would make, so running after V1 just
+    // finds it already present).
     const fp = await ctx.worker.evaluate(async () => {
       const salt = await ensureSalt();
       return globalThis.Clotr.fingerprintStrong(salt, "phone_number", "(555) 555-5636");
@@ -709,7 +710,8 @@ module.exports = async function (env) {
               box.addEventListener("input", () => (box.value = value), { once: true });
             }, own);
           }
-          // A one-letter, non-sensitive marker exercises the mixed page/user edit without confusing the privacy check below.
+          // A one-letter, non-sensitive marker exercises the mixed page/user edit without confusing the privacy
+          // check below.
           await page.evaluate(`${page.site.editor}.focus()`);
           await page.keyboard.sendCharacter("x");
           await sleep(650);

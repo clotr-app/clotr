@@ -44,7 +44,8 @@ function load(lang) {
 }
 const LANGS = { en: load("en"), es: load("es") };
 
-// Formats what detect() finds the way the data lists it: each kind appears once, and a scam code's reasons follow a colon.
+// Formats what detect() finds the way the data lists it: each kind appears once, and a scam code's reasons
+// follow a colon.
 const finds = (text) =>
   detect(text)
     .map((r) => (r.asks ? `${r.id}:${r.asks.join(",")}` : r.id))
@@ -97,9 +98,9 @@ test("every drill's made-up reply finds what the drill says, in both languages, 
 
 // Five drills ask outright for a code, a PIN, a remote-access number or a card's numbers. A bare reply in that
 // exact shape must still find nothing for real, since a real chat has to stay quiet on a number alone unless it
-// happens to match another kind's shape, like an SSN. The support drill's sample is chosen to avoid that overlap
-// on purpose. Because detect() stays quiet here, each drill's own data has to say so honestly; detect() and
-// decide.js never carry this exception themselves.
+// happens to match another kind's shape, like an SSN. The support drill's sample is chosen to avoid that overlap.
+// Because detect() stays quiet here, each drill's own data has to say so itself; detect() and decide.js
+// never carry this exception themselves.
 test("a bare reply shaped like what a drill asked for stays quiet for detect(), but the drill has its own honest line about it", () => {
   const withBareAsk = ["bank", "grandson", "buyer", "support", "shop"];
   for (const [lang, data] of Object.entries(LANGS)) {
@@ -229,8 +230,8 @@ test("the practice page loads only Clotr's own scripts and never stores, sends o
 });
 
 // Spot the Leak's Bandage line names the labels Bandage would really send, in the order they appear. It uses
-// the same bl_ message words and the same numbering rules as on-websites/content.js's bandageLabel(), and keeps a written
-// birth year down to its decade.
+// the same bl_ message words and the same numbering rules as on-websites/content.js's bandageLabel(), and keeps
+// a written birth year down to its decade.
 test("Spot the leak: Bandage's labels are the ones Bandage would send, in both languages", () => {
   const labels = (lang, id) => {
     const data = LANGS[lang];

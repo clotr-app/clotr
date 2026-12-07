@@ -34,8 +34,9 @@ function readTourniquet(raw) {
 }
 
 // Walks the 30 days after a scam forward: sets the end alarm, records the end, and catches the clock being
-// turned back. sites-and-policy/tourniquet-rules.js's tourniquetStep decides what to do, and this just applies it. Runs at startup, on
-// the alarm, and on every settings change, so if it ever fails, Tourniquet just stays on rather than lapsing.
+// turned back. sites-and-policy/tourniquet-rules.js's tourniquetStep decides what to do, and this just applies
+// it. Runs at startup, on the alarm, and on every settings change, so if it ever fails, Tourniquet just stays on
+// rather than lapsing.
 const TOURNIQUET_END = "tourniquet-end";
 async function stepTourniquet() {
   const stored = await chrome.storage.local.get(["tourniquet", "tourniquetEnded", "tourniquetSeen"]);

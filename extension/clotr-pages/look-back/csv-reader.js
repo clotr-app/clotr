@@ -1,7 +1,7 @@
 // A small, quote-aware CSV reader. It's a classic script with no DOM and no chrome.* calls, so it runs in the
-// extension's worker and in Node for the tests, the same as clotr-pages/look-back/zip-reader.js beside it. It reads a whole decoded text
-// string at once rather than streaming, since every export this reads today (Copilot's activity history) is
-// small enough for Look back's existing per-file size cap to cover.
+// extension's worker and in Node for the tests, the same as zip-reader.js beside it. It reads a whole decoded
+// text string at once rather than streaming, since every export this reads today (Copilot's activity history)
+// is small enough for Look back's per-file size cap to cover.
 (() => {
   "use strict";
 

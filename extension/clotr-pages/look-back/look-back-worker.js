@@ -1,7 +1,8 @@
 // Look back's dedicated worker. The page posts the picked File objects here, never a copy of their bytes, and
 // this file does every byte of the reading: opening the zip or folder, finding the export's shape, walking it
-// with clotr-pages/look-back/chat-export-reader.js, and posting progress back as it goes. Stop just means the page calls
-// `worker.terminate()`, so this file never needs its own stop flag, and it never writes anything to storage.
+// with clotr-pages/look-back/chat-export-reader.js, and posting progress back as it goes. Stop just means the
+// page calls `worker.terminate()`, so this file never needs its own stop flag, and it never writes anything
+// to storage.
 "use strict";
 
 // The engine's files come from its list, so the worker loads the list first.

@@ -1,6 +1,22 @@
 # Changelog
 
-What changed in each version of Clotr. How the version numbers work is in [VERSIONING.md](VERSIONING.md).
+What changed in each version of Clotr. How the version numbers work is in [VERSIONING.md](docs/project/VERSIONING.md).
+
+## 1.6.5 (2026-12-06)
+
+Known issues: a few short values 1.6.4 warns on under a camelCase setting are quiet now, like `apiKey: ~/sunshine` or `licenseKey: SYZ0033-OX8-TNF23`, and an algorithm's or a product's name there can warn as a password, like `passwordEncoder: Argon2` or `authToken=SENTRY-Staging-Token`. A link with `token=` in it, like an unsubscribe link, warns as a password, as in 1.6.4. A password asked about with "to use" after the word, like `is Ember4410 a good password to use for work?`, isn't found yet. As in 1.6.4, a plain number right after a login code and "and" is hidden as a second code, and a phone number said with `nought` as its first or last zero gets no warning unless words like "call me on" come before it.
+
+- A password named in a plain sentence is found, like `Can you check if Harbor159 is a strong password?` or "I forgot my password, it was Maple268". A product name asked about the same way, like `Is Windows11 a good password?`, stays quiet.
+- The password in `aws secretsmanager get-secret-value` output is found, and Hide it covers it. So is a Secrets Manager password in XML, in Go or Java code, or after `--secret-string`.
+- More passwords and keys under a camelCase setting are found, in a sentence, in inline code, on a `.env` line and in XML, like `<DbPassword>Maple268</DbPassword>`. A value that only points at a secret stays quiet, like `apiKey: user_id` or `authToken: /run/secrets/db_password`, where 1.6.4 warned.
+- A password under a ref name is found however the name is written, like `db-password-ref:` or `db.password.ref=`. A vault path there, like `password_ref: prod/db/main`, stays quiet.
+- More UK and Australian phone numbers are found after words like "ring me on" or "my number is", like one typed with no spaces, a UK 0800 number with its spaces, or one said aloud with "nought" for a zero.
+- The code in a sign-in, verify or reset link is found and hidden, under `?code=` or at the end of the path. A link password is covered whole when the link's scheme name is long or the password is five or six words.
+- In inline code, a password under a dotted name is found, like `` `db.password.value='myMonkey'` ``. A variable's name there, like `PG_PASS_1`, stays quiet.
+- Backup and recovery codes are found in more places, like one 6-digit code after its label. "The backup codes page shows error code 404" stays quiet, where 1.6.4 warned.
+- A login code in backticks, a `<code>` tag or quotes before its name is found, in English and Spanish, and so is a second code in its own HTML tag right after the first.
+
+Every change in detail is in `docs/extension/1.6.5-details.md` in the repo.
 
 ## 1.6.4 (2026-11-28)
 

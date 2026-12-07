@@ -1,4 +1,4 @@
-// report.md, 20 Oct 2026; seconds/shard: 01-protection=81.9/3 02-toolbar=14.9/3 03-popup-dashboard=43.5/2
+// Timings from one full e2e run, seconds/shard: 01-protection=81.9/3 02-toolbar=14.9/3 03-popup-dashboard=43.5/2
 // 04-scope=47.0/1 05-chat-styles=7.9/3 06-disguised-details=32.6/1 07-responses=381.5/2 08-vault=67.3/2
 // 09-updates=36.6/2 10-privacy-health=198.0/2 11-report-and-map=409.0/1 12-first-time-tips=31.4/3
 // 13-accessibility=60.4/1 14-fail-open=45.7/3 15-performance=68.1/3 18-bandage=193.6/3 19-report-button=40.1/3

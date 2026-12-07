@@ -1,4 +1,5 @@
-// The "What Clotr stores" page (clotr-pages/what-clotr-stores/what-clotr-stores.html): what it says Clotr can reach, and what its raw data shows.
+// The "What Clotr stores" page (clotr-pages/what-clotr-stores/what-clotr-stores.html): what it says Clotr can
+// reach, and what its raw data shows.
 // Run from the repo root: node --test tests/what-clotr-stores-page.test.js
 "use strict";
 

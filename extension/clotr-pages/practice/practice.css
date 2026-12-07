@@ -1,6 +1,6 @@
-/* The practice page is one 760px column on Clotr's tokens from popup/popup.css, with the warning's look from clotr-pages/vault/vault.css.
-   Text sits at 15-16px and every target is at least 40px tall. The only motion is the reveal's fade, and reduced
-   motion turns even that off. */
+/* The practice page is one 760px column on Clotr's tokens from popup/popup.css, with the warning's look
+   from clotr-pages/vault/vault.css. Text sits at 15-16px and every target is at least 40px tall. The only
+   motion is the reveal's fade, and reduced motion turns even that off. */
 body.practice-page {
   max-width: 760px;
   font-size: 15px;

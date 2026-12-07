@@ -1,4 +1,5 @@
-// Tests extension/clotr-pages/look-back/csv-reader.js, the small quote-aware CSV reader Look back's Copilot export uses.
+// Tests extension/clotr-pages/look-back/csv-reader.js, the small quote-aware CSV reader Look back's Copilot
+// export uses.
 "use strict";
 
 const test = require("node:test");

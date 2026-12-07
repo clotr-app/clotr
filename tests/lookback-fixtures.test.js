@@ -1,9 +1,9 @@
 // Tests for the made-up export fixtures in tests/fixtures/exports/ (built by make-exports.js), which stand in for
-// real ChatGPT, Claude and Gemini exports before any export reader exists. They check that each export's zip
-// (built by zipOf(), never committed) holds exactly its folder's files, that every value in the fixtures is made
-// up, and that expected.json matches what today's detector actually finds when it walks only what the person wrote
-// or sent. The values expected.json calls "not theirs" should instead show up in the AI's answers, a tool's output
-// or the account files. The walk functions below are a plain, code-only version of that logic, not the product's
+// real ChatGPT, Claude and Gemini exports. They check that each export's zip (built by zipOf(), never
+// committed) holds exactly its folder's files, that every value in the fixtures is made up, and that
+// expected.json matches what today's detector finds when it walks only what the person wrote or sent. The
+// values expected.json calls "not theirs" should instead show up in the AI's answers, a tool's output or the
+// account files. The walk functions below are a plain, code-only version of that logic, not the product's
 // real reader: they read whole files at once and take shortcuts a reader of multi-hundred-MB exports can't afford.
 "use strict";
 

@@ -8,9 +8,9 @@
 
   const C = (globalThis.Clotr = globalThis.Clotr || {});
 
-  // One phrase per sign in extension/clotr-pages/scam-check/scam-signs.js' SCAM_SIGNS, first person so it reads as the note's own
-  // voice ("a message that asked me for..."), English and Spanish side by side. New sign ids need a line here;
-  // an id with none is left out of the note rather than guessed at.
+  // One phrase per sign in clotr-pages/scam-check/scam-signs.js' SCAM_SIGNS, first person so it reads as the
+  // note's own voice ("a message that asked me for..."), English and Spanish side by side. New sign ids need a
+  // line here. An id with none is left out of the note.
   const SIGN_PHRASE = {
     asks_code: { en: "asked me for a one-time code", es: "me pidió un código de un solo uso" },
     asks_card_code: {
@@ -48,7 +48,8 @@
   };
 
   // Joins a list as "a, b and c" (or "a, b y c" in Spanish); one item is just itself, and no items gives "".
-  // Matches extension/clotr-pages/look-back/deletion-letter.js's own helper, kept separate since the two files load independently.
+  // Matches clotr-pages/look-back/deletion-letter.js's own helper, kept separate since the two files load
+  // independently.
   function joinList(items, lang) {
     const list = (items || []).filter(Boolean);
     if (!list.length) return "";

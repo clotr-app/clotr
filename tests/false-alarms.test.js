@@ -293,8 +293,8 @@ test("a card is still caught however it's typed: in fours, with dashes, in one r
   }
 });
 
-// An IBAN printed in groups of four has a run of digits that can pass a card check, which used to make 1 in
-// 10 IBANs raise two warnings instead of one.
+// An IBAN printed in groups of four has a run of digits that can pass a card check, which would make 1 in 10
+// IBANs raise two warnings instead of one.
 test("the digits inside an IBAN aren't a card", () => {
   for (const text of [
     `Wire it to ${printed(iban("IL", "0782703740572779206"))} today`,
@@ -411,8 +411,8 @@ test("a real international number after 00 is still caught, in pieces or near a 
 
 // Checks how often a random code passes as a phone number this way, with a seeded generator so the count is
 // the same every run. A code shaped "00", a digit 2-9, then 7 or more digits happens about 1 in 120 by chance,
-// and almost every one used to pass. The bound here is loose, so a rule that gets removed by accident still
-// shows up as a failure.
+// and without this rule almost every one would pass. The bound here is loose, so a rule that gets removed by
+// accident still shows up as a failure.
 test("phone: random codes shaped 00-and-a-digit almost never pass", () => {
   const random = seeded(20261009);
   let hits = 0;
@@ -461,8 +461,8 @@ test("NINO: random bare codes of the right shape almost never pass without a lab
 // ---------- Labels stuck to other letters or digits ----------
 
 // A label's letters inside a code aren't its label. "4PW" can turn up in an IBAN's group, "MRN" at the start
-// of a code, or "CCV" right in front of a code whose digits run on into letters. Random codes used to warn for
-// a password about 1 list in 1,250.
+// of a code, or "CCV" right in front of a code whose digits run on into letters. Without this, random codes would
+// warn for a password about 1 list in 1,250.
 test("a label's letters inside a code aren't a label", () => {
   for (const text of [
     "U4PW 7VRN LKZC",

@@ -276,7 +276,7 @@ module.exports = async function (env) {
   );
 
   // Reads the scam check's whole Settings section at once: a closed <details> titled Scam help, holding
-  // everything that used to sit in the open.
+  // all of its buttons and its switch.
   const readSection = (popup) =>
     popup.evaluate(() => {
       const sec = document.getElementById("ss-settings");
@@ -355,7 +355,7 @@ module.exports = async function (env) {
         expect(at >= 0 && s.h2s[at + 1] === "More options", `not right after Bandage: ${s.h2s.join(" / ")}`);
         expect(!s.contentShown, "the closed section's switch is still in reach");
         expect(!s.wide, "the popup scrolls sideways");
-        // Open it: everything that used to be spread out is in here now.
+        // Open it: the buttons and the switch are all in here.
         await popup.$eval("#ss-help", (d) => (d.open = true));
         s = await readSection(popup);
         expect(s.open === true, "Scam help didn't open");
@@ -952,7 +952,7 @@ module.exports = async function (env) {
           await popup.close();
           await setTourniquet(es, null);
         }
-        // Checks the welcome page: the old card is gone, and the setup cards follow Try it.
+        // Checks the welcome page: no scam check card, and the setup cards follow Try it.
         const welcome = await openPage(es, "clotr-pages/vault/vault.html?welcome=1");
         try {
           expect(!(await welcome.$("#ss-welcome")), "the old scam check card is still on the welcome page");
@@ -1034,7 +1034,8 @@ module.exports = async function (env) {
       guide: getComputedStyle(document.querySelector(".guide")).display !== "none",
       card: getComputedStyle(document.querySelector(".card-sheet")).display !== "none",
     }));
-  // Clicks "Print the card" from a script, since the button itself is hidden in print media, with window.print stubbed out.
+  // Clicks "Print the card" from a script, since the button itself is hidden in print media, with
+  // window.print stubbed out.
   const asCard = (page) => page.evaluate(() => document.getElementById("print-card").click());
   // Counts the pages in a PDF of the card at the given paper size. Making a PDF triggers the browser's own
   // afterprint event, which resets the page back to the guide, so I ask for the card again each time.

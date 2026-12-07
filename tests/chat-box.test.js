@@ -1,6 +1,6 @@
-// This tests isChatComposer in extension/on-websites/chat-box.js: the pure decision "Everywhere I type" uses to tell a chat
-// box from an ordinary form field on a page with no dedicated setup of its own. composerInfo (the DOM-reading
-// half) is covered by the e2e suite, where a real page exists to read from.
+// This tests isChatComposer in extension/on-websites/chat-box.js: the pure decision "Everywhere I type" uses
+// to tell a chat box from an ordinary form field on a page with no dedicated setup of its own. composerInfo
+// (the DOM-reading half) is covered by the e2e suite, where a real page exists to read from.
 // Run from the repo root: npm test
 "use strict";
 
@@ -147,8 +147,8 @@ test("email Cover it leaves an identical phone in the Outlook quote untouched", 
   });
 });
 
-// Bandage kept calling with the old { pairs, excluded } shape after the scopes came in, and got "nothing changed" back,
-// so a typed number in a Gmail reply stayed (EV18). A wrong shape is Clotr's own bug and has to be loud.
+// A caller still using the old { pairs, excluded } shape got "nothing changed" back, so a typed number in a
+// Gmail reply stayed. A wrong shape is Clotr's own bug and has to be loud.
 test("in-place covering refuses anything but a list of scopes", async () => {
   const editor = { isContentEditable: true };
   await assert.rejects(

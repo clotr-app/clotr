@@ -2,7 +2,7 @@
 
 // push(...list) passes every value as its own argument, and a long enough list (about 120,000 values) overflows the
 // stack, which stops every warning in that paste. The code that handles what a page or a paste controls appends in
-// a loop instead (1.5.0 security review, F1 and L4).
+// a loop instead.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

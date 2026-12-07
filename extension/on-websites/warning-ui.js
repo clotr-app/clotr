@@ -178,7 +178,7 @@
     // On a phone the on-screen keyboard shrinks the visible part of the page and can scroll it, so a box
     // fixed to the top of the page can end up out of sight. The browser's visualViewport API reports what's
     // actually visible, and Clotr's boxes read it through two CSS variables to stay just below the visible
-    // top and follow it as it moves. Without visualViewport, the CSS just places them the old way.
+    // top and follow it as it moves. Without visualViewport, the CSS places them on its own.
     const fitted = new Set(); // the corner warning's box and the dialogs' overlays
     function fitToVisible(node = null) {
       const view = window.visualViewport;
@@ -310,9 +310,9 @@
       };
     }
 
-    // A picture has no lines of text to count, so this just says plainly what kind of thing was found in it,
-    // never the value itself, not even masked. It's also honest that Clotr can't actually read the words in
-    // a picture, so the person has to look it over themselves. file.picture is "photo", or "scan" for a PDF
+    // A picture has no lines of text to count, so this just says what kind of thing was found in it, never
+    // the value itself, not even masked. It also says that Clotr can't actually read the words in a
+    // picture, so the person has to look it over themselves. file.picture is "photo", or "scan" for a PDF
     // with no text, whenever one of the attached files turned out to be an image; null otherwise.
     function pictureLines(results, file) {
       if (!file?.picture) return null;
@@ -350,7 +350,7 @@
       };
     }
 
-    // ---------- The choices, in plain words ----------
+    // ---------- The choices ----------
     // Every warning offers a choice for right now, clot this leak or leave it alone, plus an optional
     // lasting one: remember this one item, or stop warning about this whole kind of data.
 
@@ -1356,9 +1356,9 @@
       return reportBtn;
     }
 
-    // A button, not a link: this is a content script running on the chat page, not Clotr's own page, so
-    // opening clotr-pages/how-ads-follow-you/how-ads-follow-you.html goes through the background (app.openTracking()) the same way "Get a second
-    // opinion" reaches clotr-pages/scam-check/scam-check.html, instead of a raw chrome-extension:// href the chat page can't navigate to.
+    // A button, because this content script runs on the chat page. Opening how-ads-follow-you.html goes
+    // through the background (app.openTracking()) the same way "Get a second opinion" reaches
+    // scam-check.html, since the chat page can't navigate to a raw chrome-extension:// href.
     function learnMoreButton(linkOnly) {
       if (!linkOnly) return null;
       const learnMoreLink = el("button", {

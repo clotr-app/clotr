@@ -240,7 +240,7 @@ module.exports = async function (env) {
       }),
   );
 
-  // When the dialog has already stopped a send, like after a settings reset before the page even opens (UB1),
+  // When the dialog has already stopped a send, like after a settings reset before the page even opens,
   // "Leave it and send" sends the message exactly once, unchanged, however it was originally sent: the site's
   // own send button, or Enter.
   const leaveAndSend = (site, send, value) => async (page) => {
@@ -284,8 +284,7 @@ module.exports = async function (env) {
       expect(before?.aws_access_key === "block", `changed from the chat page alone: ${JSON.stringify(before)}`);
       const asked = await answerOnClotrPage(ctx, page);
       expect(/AWS Access Key/.test(asked), `Clotr's page asked: ${asked}`);
-      // Storage writes are asynchronous, so I wait for one instead of reading just once. Without the wait, A5
-      // flaked about 1 run in 3.
+      // Storage writes are asynchronous, so I wait for one instead of reading just once.
       const responses = await waitFor(
         async () => ((await store.get(ctx, "responses")).responses?.aws_access_key === "log" ? true : null),
         2000,

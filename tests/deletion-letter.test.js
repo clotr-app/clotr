@@ -1,6 +1,6 @@
-// Tests extension/clotr-pages/look-back/deletion-letter.js's letterFor(), the deletion letter builder. It's pure, so this file proves it two
-// ways: plain cases that check the law table, the joining words and the blank count, and then the real thing,
-// turning each export fixture's own scan result into a letter that never carries a raw value.
+// Tests letterFor() in extension/clotr-pages/look-back/deletion-letter.js, the deletion letter builder. It's
+// pure, so this file checks it two ways: plain cases for the law table, the joining words and the blank count,
+// then each export fixture's own scan result turned into a letter that never carries a raw value.
 "use strict";
 
 const test = require("node:test");
@@ -168,8 +168,8 @@ for (const name of ["chatgpt", "claude", "gemini"]) {
         assert.ok(text.includes(c.date), "names the day instead of the one shared link");
       }
     }
-    // None of the fixtures' own decoy values or real matched secrets, listed in expected.json's notTheirs plus
-    // the values the "found" rows match on, should ever show up verbatim in a letter built only from names and links.
+    // No decoy value from expected.json's notTheirs, and no value a "found" row matches on, may show up in a
+    // letter built only from names and links.
     const neverRaw = [
       ...(expected[name].notTheirs || []),
       "AKIA4HPQ7XZ2R6TWLJ3N",

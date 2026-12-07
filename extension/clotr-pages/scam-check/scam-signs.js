@@ -548,7 +548,7 @@
       // A delivery notice framed as something pending or arriving, not failing, is the bait a smishing
       // campaign (like Flubot) actually sends: a courier's name next to an order, a package waiting to be
       // picked up, or an arrival announced for "today". Plain phrases like "out for delivery" or "should
-      // arrive Thursday" are left alone on purpose, since real couriers say those too.
+      // arrive Thursday" are left alone, since real couriers say those too.
       String.raw`pending\s+package|delivery\s+time\s+for\s+(?:your|ur)\s+parcel|order\s+will\s+be\s+delivered\s+by\s+(?:dhl|ups|fedex|usps|royal\s+mail)|(?:arrival|arriving)\s+today`,
     ].join("|"),
   );

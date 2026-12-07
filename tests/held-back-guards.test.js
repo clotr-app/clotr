@@ -90,8 +90,7 @@ function insideFeatureBlock(source, feature, index) {
   return false;
 }
 
-// Before the pages moved into folders, all 14 sat in the top folder. Fewer than that means the checks
-// below stopped finding them.
+// Clotr has at least 14 pages. Fewer than that means the checks below stopped finding them.
 test("the held-back checks read every Clotr page", () => {
   assert.ok(pages.length >= 14, `only ${pages.length} pages found`);
 });

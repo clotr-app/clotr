@@ -1,6 +1,6 @@
 // Extension check's core logic: does an extension installed in this browser reach your AI chats? This is pure,
-// with no DOM, no chrome.* calls, and nothing network-facing, so clotr-pages/extension-check/extension-check.js and other hosts can all give the
-// same answer from the same record.
+// with no DOM, no chrome.* calls, and nothing network-facing, so clotr-pages/extension-check/extension-check.js
+// and other hosts can all give the same answer from the same record.
 //
 // A record is the shape a host builds from what it can see: `{ id, name, browser, profile, enabled,
 // installType, hosts, scripts, warnings, self }`. `hosts` is the host access granted right now. `scripts` is

@@ -1,6 +1,6 @@
-// Tests extension/clotr-pages/look-back/chat-export-reader.js, the reader behind Look Back. It runs the real reader over the same
-// fixtures tests/lookback-fixtures.test.js walks by hand, both from a picked folder and from the company's own
-// zip, and checks that both ways land on exactly what expected.json promises.
+// Tests extension/clotr-pages/look-back/chat-export-reader.js, the reader behind Look Back. It runs the real
+// reader over the same fixtures tests/lookback-fixtures.test.js walks by hand, both from a picked folder and from
+// the company's own zip, and checks that both ways land on exactly what expected.json promises.
 "use strict";
 
 const test = require("node:test");

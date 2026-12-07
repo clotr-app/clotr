@@ -118,9 +118,7 @@ const nameIntroduced = (text) => [...text.matchAll(INTRODUCED_NAME)].some((m) =>
 // A quiet message that still wrongly warns today, while its fix waits, is listed here by the start of its text, the
 // kinds it warns as, and an issue number ("#0" until one is opened). As with the everyday ratchet in
 // tests/patterns.test.js, this list may only shrink: an entry whose message stops warning, or starts warning as
-// different kinds, fails the test. The three messages that were wrongly flagged here (an NDC drug code read as a
-// phone number, and two appointment times read as a street address) were fixed in 1.3.0, with regression tests in
-// tests/patterns.test.js.
+// different kinds, fails the test.
 const ACCEPTED = {
   "health-quiet.txt": [],
   "health-quiet-es.txt": [],
