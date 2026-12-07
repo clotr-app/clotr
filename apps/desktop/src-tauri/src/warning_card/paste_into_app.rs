@@ -1,10 +1,10 @@
 //! Whatever already has the keyboard when the card appears, and giving it a real paste.
 //!
-//! The card never takes the keyboard (card_placement.rs's `make_quiet`): the AI app's text box keeps Windows' real focus the
-//! whole time the card is up. So a paste never needs to bring anything to the front -- it only needs to know
-//! whether the box that had the keyboard when the card first showed is still the one that has it now. UI
+//! The card never takes the keyboard (card_placement.rs's `make_quiet`), so the AI app's text box keeps Windows'
+//! real focus the whole time the card is up. A paste doesn't need to bring anything to the front. It only needs to
+//! know whether the box that had the keyboard when the card first showed is still the one that has it now. UI
 //! Automation's RuntimeId is its own per-element identity, present even for the web-rendered inputs common in the
-//! Chromium-based AI apps this is for (which often have no name or automation id to compare instead).
+//! Chromium-based AI apps this is for, which often have no name or automation id to compare instead.
 
 use windows::core::BOOL;
 use windows::Win32::System::Com::{
@@ -20,7 +20,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 /// Whatever has the keyboard right now, as UI Automation's own id for it. `None` when nothing is focused, or
-/// Windows won't say -- the card then never pastes (the safe side).
+/// Windows won't say. The card then doesn't paste, which is the safe side.
 pub fn capture_focus() -> Option<Vec<i32>> {
     unsafe {
         // UI Automation is a COM client; this may run on whichever thread Tauri happens to give the command.
@@ -168,8 +168,8 @@ mod tests {
     }
 
     // Whatever app is in front answers UI Automation for its own text box, so its RuntimeId is that program's to
-    // shape: an empty one comes back as "no focus to compare" (the card then never pastes), never a read through
-    // a pointer an empty array doesn't have to fill in.
+    // shape. An empty one comes back as "no focus to compare", so the card doesn't paste and nothing is read
+    // through a pointer an empty array doesn't have to fill in.
     #[test]
     fn an_empty_runtime_id_is_no_focus_never_a_read_through_an_empty_array() {
         let empty = unsafe { SafeArrayCreateVector(VT_I4, 0, 0) };

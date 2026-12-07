@@ -35,9 +35,9 @@ pub(crate) fn is_online_only(attributes: u32) -> bool {
     attributes & ONLINE_ONLY != 0
 }
 
-// ---------- Known folders (4.2) ----------
+// ---------- Known folders ----------
 
-/// Wherever Windows points it (a `KNOWNFOLDERID`), including a redirected, OneDrive-backed folder.
+/// Wherever Windows points a `KNOWNFOLDERID`, including a redirected, OneDrive-backed folder.
 fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
     unsafe {
         let pwstr = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
@@ -68,8 +68,8 @@ pub fn home() -> Option<PathBuf> {
     known_folder(&FOLDERID_Profile)
 }
 
-/// The places a person keeps their own files: the user folder and its known folders. Never taken for an installed
-/// program, even with a setup's .exe and a few .dll files sitting loose in Downloads.
+/// The places a person keeps their own files, the user folder and its known folders. They're never taken for an
+/// installed program, even with a setup's .exe and a few .dll files sitting loose in Downloads.
 pub fn personal_places() -> Vec<PathBuf> {
     [
         known_folder(&FOLDERID_Profile),
@@ -85,7 +85,7 @@ pub fn personal_places() -> Vec<PathBuf> {
     .collect()
 }
 
-// ---------- What Clotr knows how to read, and each format's cap (4.2) ----------
+// ---------- What Clotr knows how to read, and each format's cap ----------
 
 const TEXT_EXTS: &[&str] = &[
     "txt", "csv", "tsv", "md", "json", "jsonl", "log", "env", "ini", "conf", "cfg", "toml", "yaml", "yml", "xml",
@@ -94,9 +94,8 @@ const TEXT_EXTS: &[&str] = &[
 const DOC_EXTS: &[&str] = &["docx", "docm", "xlsx", "xlsm", "pptx", "pptm", "odt", "ods", "odp", "pdf"];
 const PICTURE_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp", "heic"];
 
-// A key or sign-in file: no picture or document reader applies, but it's still plain text the engine's own
-// private-key and token patterns can read. Named by their extension (a VPN profile, an npm or netrc login) or,
-// for the ones a key generator leaves with no extension at all, by their exact name.
+// Key and sign-in files are plain text the engine's private-key and token patterns can read. They're named by
+// extension, like a VPN profile or an npm or netrc login, or by exact name when a key generator leaves none.
 const KEY_FILE_EXTS: &[&str] = &["pem", "key", "ppk", "ovpn", "npmrc", "netrc"];
 const KEY_FILE_NAMES: &[&str] = &["id_rsa", "id_ed25519", "credentials"];
 
@@ -104,16 +103,15 @@ pub(crate) const TEXT_CAP: u64 = 2 * 1024 * 1024;
 pub(crate) const DOC_CAP: u64 = 20 * 1024 * 1024;
 pub(crate) const PICTURE_CAP: u64 = 20 * 1024 * 1024;
 
-// Zip budget (4.8): the most a single scan will ever unpack out of every .zip it meets, combined. A real export
-// (Google Takeout, a backup, an AI chat export) rarely holds more than a few hundred megabytes once you look at
-// what Clotr would actually read from it (text, documents, pictures, each already capped above); a zip bomb's
-// whole point is a tiny file ballooning far past that once unpacked. 256 MiB is roomy enough for a real export
-// and still a hard ceiling against a crafted one, applied once across the whole scan rather than per zip.
+// The most a single scan will unpack out of every .zip it meets, combined. A real export, like Google Takeout,
+// a backup or an AI chat export, rarely holds more than a few hundred megabytes of what Clotr reads from it,
+// with text, documents and pictures each capped above. A zip bomb is a tiny file that balloons far past that.
+// 256 MiB is roomy for a real export and still a hard ceiling against a crafted one, across the whole scan.
 pub(crate) const ZIP_BUDGET: u64 = 256 * 1024 * 1024;
 
-/// What a file's extension reads as ("text", "doc" or "picture") and the size past which it's "too big to read",
-/// or `None` for a format Clotr doesn't know how to read (not counted at all: it was never something Clotr could
-/// find a detail in).
+/// What a file's extension reads as ("text", "doc" or "picture") and the size past which it's "too big to read".
+/// It's `None` for a format Clotr doesn't know how to read. Those aren't counted at all, since Clotr couldn't find
+/// a detail in them anyway.
 pub(crate) fn category(ext: &str) -> Option<(&'static str, u64)> {
     let lower = ext.to_ascii_lowercase();
     let ext = lower.as_str();
@@ -129,9 +127,9 @@ pub(crate) fn category(ext: &str) -> Option<(&'static str, u64)> {
     None
 }
 
-/// A `.env` file itself, or one of its variants (`.env.local`, `.env.production`): Rust's own `extension()` reads
-/// the part after a later dot as the extension (so `.env.local`'s is "local", not "env"), which is why this checks
-/// the name directly instead of going through `category()`.
+/// A `.env` file itself, or one of its variants like `.env.local` or `.env.production`. Rust's `extension()` reads
+/// the part after a later dot as the extension, so `.env.local`'s is "local". That's why this checks the name
+/// directly instead of going through `category()`.
 fn is_env_variant(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower == ".env" || lower.starts_with(".env.")
@@ -151,10 +149,10 @@ pub(crate) fn category_for(name: &str, ext: &str) -> Option<(&'static str, u64)>
     category(ext)
 }
 
-// ---------- Folders a scan never opens (4.0, 4.2) ----------
+// ---------- Folders a scan never opens ----------
 
-// Build tools' own folders (`node_modules`, `.git`, Cargo's `target`) are `skiplist.rs`'s now, for every scan kind,
-// and counted for Results; this list is only what Windows itself owns.
+// Build tools' own folders, like `node_modules`, `.git` and Cargo's `target`, live in `skiplist.rs` for every scan
+// kind and are counted for Results. This list is only what Windows itself owns.
 const SKIP_DIR_NAMES: &[&str] = &[
     "windows",
     "program files",
@@ -169,7 +167,7 @@ pub(crate) fn skip_dir_name(name: &str) -> bool {
     SKIP_DIR_NAMES.contains(&name.to_ascii_lowercase().as_str())
 }
 
-/// A Full scan's own, much shorter list: only the folders Windows itself owns at a drive's root -- the system,
+/// A Full scan's own, much shorter list of the folders Windows itself owns at a drive's root. That's the system,
 /// the installed programs, the Recycle Bin, restore points, recovery and update leftovers. Everything else on a
 /// fixed drive is opened, AppData and project folders included, the way an antivirus scan reaches.
 pub(crate) const DRIVE_ROOT_SKIPS: &[&str] = &[
@@ -192,15 +190,15 @@ pub(crate) const DRIVE_ROOT_SKIPS: &[&str] = &[
 pub(crate) const DRIVE_ANYWHERE_SKIPS: &[&str] = &["$recycle.bin", "system volume information"];
 
 /// The page, swap and hibernation files, at a drive's root. They're hidden system files in a format Clotr doesn't
-/// read anyway; named here so a Full scan never opens one even on a PC where those attributes were changed.
+/// read anyway. They're named here so a Full scan never opens one, even on a PC where those attributes changed.
 pub(crate) const DRIVE_ROOT_FILE_SKIPS: &[&str] = &["pagefile.sys", "hiberfil.sys", "swapfile.sys"];
 
-// ---------- Caps (4.2): depth 12, at most 50,000 files a scan ----------
+// ---------- Caps: depth 12, at most 50,000 files a scan ----------
 
 pub const MAX_DEPTH: usize = 12;
 pub const MAX_FILES: usize = 50_000;
-/// A Full scan's depth: deeper than any real folder tree, still a stop for a pathological one. It has no file cap:
-/// the walk streams, so memory stays the same however many files a drive holds.
+/// A Full scan's depth, deeper than any real folder tree but still a stop for a pathological one. It has no file
+/// cap, since the walk streams and memory stays the same however many files a drive holds.
 pub const MAX_DEPTH_FULL: usize = 64;
 
 #[derive(Clone, Copy)]
@@ -220,14 +218,14 @@ impl Default for WalkLimits {
 
 // ---------- What the walker hands over, and what it counts ----------
 
-/// How much of a JPEG the check reads: its place (EXIF) sits in the first segments, so the rest of the photo is
-/// never carried to the page. A name that says it's an ID needs no bytes at all.
+/// How much of a JPEG the check reads. Its place, in EXIF, sits in the first segments, so the rest of the photo
+/// isn't carried to the page. A name that says it's an ID needs no bytes at all.
 pub(crate) const JPEG_HEAD: u64 = 256 * 1024;
 
-/// A file the walker found and will hand over to the reader: never a path outside this module. `folder` is the top
-/// place a person would look in: a known folder's key ("downloads", "desktop", "documents", "pictures"), the first
-/// folder below the home folder ("AppData"), a drive with its first folder ("D: › Games"), or the chosen folder's
-/// own name. `place` is the folders between that and the file, shortened (`place_of`).
+/// A file the walker found and will hand over to the reader. Its path never leaves this module.
+/// `folder` is the top place a person would look in. That's a known folder's key like "downloads", the first
+/// folder below the home folder like "AppData", a drive with its first folder like "D: › Games", or the chosen
+/// folder's own name. `place` is the folders between that and the file, shortened by `place_of`.
 pub struct Candidate {
     pub path: PathBuf,
     pub name: String,
@@ -238,25 +236,25 @@ pub struct Candidate {
     pub ext: String,
     pub size: u64,
     pub kind: &'static str,
-    /// Some(entry name) for a file read out of a .zip at `path` instead of `path` itself (4.8); `read()` branches
-    /// on this alone, so a zip's own entries need no other place in the walker to be treated differently.
+    /// Some(entry name) for a file read out of a .zip at `path` instead of `path` itself. `read()` branches on
+    /// this alone, so a zip's own entries need no other place in the walker to be treated differently.
     pub zip_entry: Option<String>,
-    /// It sits inside a code project (a chosen folder reads them, and Quick and Full with the developer switch on;
-    /// Results gives them their own heading).
+    /// It sits inside a code project. A chosen folder reads them, and so do Quick and Full with the developer
+    /// switch on. Results gives them their own heading.
     pub project: bool,
-    /// A file made to hold a key or a password (`.env`, a private key, a sign-in file), read only where code projects
-    /// are: under the same heading.
+    /// A file made to hold a key or a password, like `.env`, a private key or a sign-in file. It's read only where
+    /// code projects are, under the same heading.
     pub secret: bool,
-    /// A secret file an app keeps its own sign-in in (`skiplist::app_signin`): Results says to leave it and sign out
+    /// A secret file an app keeps its own sign-in in (`skiplist::app_signin`). Results says to leave it and sign out
     /// of the app, rather than to delete or move it.
     pub app_signin: bool,
-    /// The real file's own size on disk at scan time (the zip's, for an entry inside one, never the entry's own
-    /// declared size): paired with `modified` so *Move it somewhere private* and *Move to the Recycle Bin* can
-    /// refuse a file that changed since the scan looked at it, the same way Quick's own baseline does.
+    /// The real file's size on disk at scan time. For an entry inside a zip it's the zip's size, not the entry's
+    /// declared one. With `modified` it lets *Move it somewhere private* and *Move to the Recycle Bin* refuse a file
+    /// that changed since the scan looked at it, the same way Quick's own baseline does.
     pub on_disk_size: u64,
     pub modified: u64,
-    /// A Full scan only: this file hasn't changed since the last one, but its record said it had something worth
-    /// a look, so it's being read again anyway rather than skipped, and Results shows it like any other.
+    /// In a Full scan, this file hasn't changed since the last one, but its record said it had something worth
+    /// a look. So it's read again rather than skipped, and Results shows it like any other.
     pub earlier: bool,
 }
 
@@ -290,7 +288,7 @@ pub struct Counts {
     pub vaults: usize,
     /// Folders, files and file types the person chose to leave out.
     pub excluded: usize,
-    /// Code projects left out: a folder holding `.git` or a build or package file (skiplist::project_marker).
+    /// Code projects left out, each a folder holding `.git` or a build or package file (skiplist::project_marker).
     pub code_projects: usize,
     /// Files inside code projects that a scan leaving projects out would otherwise have read.
     pub project_files: usize,
@@ -301,7 +299,7 @@ pub struct Counts {
     /// Folders and files an app keeps for itself (caches, logs, temp files, a browser's page storage, an AI coding
     /// tool's history), never opened.
     pub app_data: usize,
-    /// Folders inside AppData left out as a whole, the developer switch off: apps' own storage, not what a person
-    /// writes or saves.
+    /// Folders inside AppData left out as a whole while the developer switch is off. They're apps' own storage,
+    /// not what a person writes or saves.
     pub app_storage: usize,
 }

@@ -9,9 +9,9 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 /// Every way the flyout stops being shown goes through here. It closes the window rather than hiding it,
 /// because a web view's browser process keeps costing processor time for as long as any window built on it
-/// still exists, hidden or not (measured, tests/cpu.rs: a few tenths of a core, forever, for a flyout merely
-/// kept around between opens). toggle_flyout already rebuilds it from nothing on the next open, which the
-/// shared, already-warm environment (offline_web_view.rs) makes cheap.
+/// still exists, hidden or not. tests/cpu.rs measured a few tenths of a core, forever, for a flyout merely
+/// kept around between opens. toggle_flyout already rebuilds it from nothing on the next open, and the shared,
+/// already-warm environment in offline_web_view.rs makes that cheap.
 pub(crate) fn hide_flyout(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("flyout") {
         let _ = window.close();
@@ -65,8 +65,8 @@ pub(crate) async fn flyout_scan(window: WebviewWindow, app: AppHandle) -> Result
 }
 
 /// "Pause for an hour" / "Resume now": toggles, rather than always pausing, so the same button undoes a
-/// pause it just started. Doesn't hide the flyout itself -- flyout.js shows a brief confirmation first, in the
-/// window already open, never a new one, and closes it a moment later.
+/// pause it just started. It doesn't hide the flyout itself. flyout.js shows a brief confirmation in the window
+/// already open and closes it a moment later.
 #[tauri::command]
 pub(crate) async fn flyout_pause(
     window: WebviewWindow,

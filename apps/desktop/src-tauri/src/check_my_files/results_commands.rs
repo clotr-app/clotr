@@ -22,10 +22,10 @@ pub(crate) fn scan_for_generation(clotr: &Clotr, generation: u64) -> Result<Arc<
 
 // ---------- Open the folder, Ignore and Save a copy ----------
 
-/// *Open the folder*: File Explorer, with the file selected, from the scan's own list. The page names an index,
-/// never a path; the one path this command is allowed to read goes straight to the shell, through
-/// `SHOpenFolderAndSelectItems`, so Clotr never starts `explorer.exe` as a process (the Store's certification kit
-/// blocks a reference to that, with arguments, as a launched executable).
+/// *Open the folder* opens File Explorer with the file selected, from the scan's own list. The page names an
+/// index, not a path. The one path this command reads goes straight to the shell through
+/// `SHOpenFolderAndSelectItems`, so Clotr doesn't start `explorer.exe` as a process. The Store's certification
+/// kit blocks a reference to that, with arguments, as a launched executable.
 #[tauri::command]
 pub(crate) async fn scan_reveal(
     window: WebviewWindow,
@@ -42,11 +42,11 @@ pub(crate) async fn scan_reveal(
     Ok(true)
 }
 
-/// Selects `path` in its parent folder's open Explorer window (or opens one), without starting any process:
-/// `ILCreateFromPathW` turns the path into a PIDL and `SHOpenFolderAndSelectItems` hands that straight to the
-/// shell. Needs COM on the calling thread, which Tauri's async commands can run on any of, so it's opened here
-/// the same careful way `offline_web_view.rs` and `start_with_windows.rs` already do (ignoring a changed-mode result: COM already
-/// being up on this thread, just not by this call, is still fine for a plain shell call like this one).
+/// Selects `path` in its parent folder's open Explorer window, or opens one, without starting any process.
+/// `ILCreateFromPathW` turns the path into a PIDL and `SHOpenFolderAndSelectItems` hands that to the shell.
+/// It needs COM on the calling thread, and Tauri's async commands can run on any thread, so COM is opened here
+/// the same careful way `offline_web_view.rs` and `start_with_windows.rs` do. A changed-mode result is ignored,
+/// since COM already up on this thread is still fine for a plain shell call like this one.
 fn reveal_in_explorer(path: &Path) -> windows::core::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
@@ -66,7 +66,7 @@ fn reveal_in_explorer(path: &Path) -> windows::core::Result<()> {
     }
 }
 
-/// *Ignore*: Clotr won't bring this file up again (a salted fingerprint, never the path itself).
+/// *Ignore* means Clotr won't bring this file up again. It keeps a salted fingerprint, never the path itself.
 #[tauri::command]
 pub(crate) async fn scan_ignore(
     window: WebviewWindow,
@@ -89,10 +89,10 @@ pub(crate) async fn scan_ignore(
     Ok(true)
 }
 
-/// *Save a copy with them hidden* and *Save a copy without the place*: `bytes` is already redacted or redrawn (the
-/// engine, in the scan worker); this only places it through Windows' own Save dialog and refuses the
-/// original's own path (`scan_run::write_copy`). `{ "saved": false }` when the person closes the dialog without
-/// choosing anywhere, never an error.
+/// *Save a copy with them hidden* and *Save a copy without the place*. The engine in the scan worker has already
+/// redacted or redrawn `bytes`. This only places it through Windows' own Save dialog and refuses the original's
+/// own path in `scan_run::write_copy`. It answers `{ "saved": false }`, not an error, when the person closes the
+/// dialog without choosing anywhere.
 #[tauri::command]
 pub(crate) async fn scan_save_copy(
     window: WebviewWindow,
@@ -118,10 +118,10 @@ pub(crate) async fn scan_save_copy(
 
 // ---------- The Recycle Bin and a private folder, each with its Undo ----------
 
-/// *Move to the Recycle Bin* (4-10; every kind, not only a text file's own password, code or key find).
-/// The scan stays read-only up to this one button; refuses once the scan is cancelled, since a stopped run's list
-/// might not match what's really there anymore, unlike Reveal or Ignore, and refuses a file that changed size or
-/// modified time since the scan recorded it (`recycle_bin::recycle`'s own guard).
+/// *Move to the Recycle Bin*, for every kind of find. The scan stays read-only up to this one button.
+/// Unlike Reveal or Ignore, it refuses once the scan is cancelled, since a stopped run's list might not match
+/// what's really there anymore. `recycle_bin::recycle` also refuses a file that changed size or modified time
+/// since the scan recorded it.
 #[tauri::command]
 pub(crate) async fn scan_recycle(
     window: WebviewWindow,
@@ -161,7 +161,7 @@ pub(crate) async fn scan_unrecycle(
     Ok(true)
 }
 
-/// *Move it somewhere private*'s own folder picker: Windows' own dialog, opened on OneDrive's Personal Vault
+/// *Move it somewhere private*'s folder picker, Windows' own dialog, opened on OneDrive's Personal Vault
 /// when this PC has one. Only the chosen folder's own name goes back to the page; its path stays here, kept for
 /// `scan_move`, the same shape `scan_pick_folders` already uses for "Folders I choose".
 #[tauri::command]
@@ -187,9 +187,9 @@ pub(crate) async fn move_pick_folder(
     Ok(Some(name))
 }
 
-/// *Move it somewhere private*: moves every index in `indices` into the folder `move_pick_folder` already
-/// chose, one call for a whole bundle, each file tried and reported on its own so one refusal never stops the
-/// rest. Never a path back to the page, only whether each one moved and, if not, why.
+/// *Move it somewhere private* moves every index in `indices` into the folder `move_pick_folder` chose, in one
+/// call for a whole bundle. Each file is tried and reported on its own, so one refusal doesn't stop the rest.
+/// The page gets back whether each one moved and, if not, why, but no path.
 #[tauri::command]
 pub(crate) async fn scan_move(
     window: WebviewWindow,
@@ -241,9 +241,9 @@ pub(crate) async fn scan_unmove(
 
 // ---------- A saved summary, an accuracy export and an email ----------
 
-/// *Save a summary*: `html` is already built in the web view (summary.js's `summaryPage`, folders, kind names
-/// and counts only, never a value); this only places it through Windows' own Save dialog, a plain page with no
-/// original to refuse. `{ "saved": false }` when the person closes the dialog without choosing anywhere.
+/// *Save a summary*. `summaryPage` in summary.js already built `html` in the web view, with folders, kind names
+/// and counts only, never a value. This only places it through Windows' own Save dialog, a plain page with no
+/// original to refuse. It answers `{ "saved": false }` when the person closes the dialog without choosing.
 #[tauri::command]
 pub(crate) async fn save_summary(window: WebviewWindow, app: AppHandle, html: String) -> Result<Value, String> {
     only(&window, "main")?;
@@ -260,8 +260,8 @@ pub(crate) async fn save_summary(window: WebviewWindow, app: AppHandle, html: St
     Ok(json!({ "saved": true }))
 }
 
-/// Settings' Accuracy answers *Export*: the page already built the text (settings.js's own
-/// `accuracyExportRows`, kind/tier/yes/no only); this only asks where to put it.
+/// Settings' Accuracy answers *Export*. The page already built the text with `accuracyExportRows` in
+/// settings.js, holding only kind, tier and yes or no. This only asks where to put it.
 #[tauri::command]
 pub(crate) async fn save_accuracy_export(window: WebviewWindow, app: AppHandle, text: String) -> Result<Value, String> {
     only(&window, "main")?;
@@ -278,12 +278,12 @@ pub(crate) async fn save_accuracy_export(window: WebviewWindow, app: AppHandle, 
     Ok(json!({ "saved": true }))
 }
 
-/// "Email it" (the note for your helper) and "Report a problem"
-/// (Settings, and Results near "Was this right?"): a `mailto:` built only in results-note.js, from fixed words
-/// (Report a problem) or the note's own subject and body (Email it), never anything a page could shape into
-/// another scheme. The address is either none at all (Email it, so it goes wherever the person already mails
-/// their helper) or this app's own fixed support address (Report a problem): never an address a page chose. The
-/// query may hold only `subject` and `body`, once each: nothing else gets a door out.
+/// Checks the `mailto:` link behind "Email it", the note for your helper, and "Report a problem", in Settings
+/// and in Results near "Was this right?". results-note.js builds it from fixed words for Report a problem, or
+/// from the note's own subject and body for Email it, so a page can't shape it into another scheme.
+/// Email it carries no address, so it goes wherever the person already mails their helper. Report a problem
+/// carries this app's fixed support address. A page can't choose an address.
+/// The query may hold only `subject` and `body`, once each.
 pub fn mailto_ok(url: &str) -> bool {
     let Some(query) = url
         .strip_prefix("mailto:?")

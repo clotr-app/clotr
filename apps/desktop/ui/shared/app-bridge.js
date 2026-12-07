@@ -1,16 +1,15 @@
-// The one way Clotr's pages talk to Clotr for Windows: Tauri's commands (each window may call only its own, see
-// src-tauri/capabilities/) and its events. Nothing here goes online: commands and events stay inside the app.
+// The one way Clotr's pages talk to Clotr for Windows, through Tauri's commands and events. Each window may
+// call only its own commands (see src-tauri/capabilities/), and nothing here goes online.
 (() => {
   "use strict";
   const T = window.__TAURI__;
   let slowWaySaid = false;
   globalThis.ClotrApp = {
     call: (command, args = {}) => T.core.invoke(command, args),
-    // A command that hands back a file's raw bytes (scan_next). Tauri sends those as an ArrayBuffer over its own
-    // IPC protocol, which the CSP lets in (connect-src ipc: http://ipc.localhost) and nothing else. If that
-    // protocol ever fails, Tauri falls back to postMessage, where the bytes arrive as a script holding a plain
-    // array of numbers: about four times the file in text, for the web view to build and run per file, and an
-    // array a worker's transfer list refuses (DataCloneError). Either way, this hands back an ArrayBuffer.
+    // A command that hands back a file's raw bytes (scan_next). Tauri sends those as an ArrayBuffer over its
+    // own IPC protocol, the only one the CSP lets in (connect-src ipc: http://ipc.localhost). If that ever
+    // fails, Tauri falls back to postMessage, where the bytes arrive as a plain array of numbers, about four
+    // times the file in text, which a worker's transfer list refuses. Either way this returns an ArrayBuffer.
     bytes: async (command, args = {}) => {
       const got = await T.core.invoke(command, args);
       if (got instanceof ArrayBuffer) return got;
@@ -22,12 +21,12 @@
       }
       return Uint8Array.from(got ?? []).buffer;
     },
-    on: (event, fn) => T.event.listen(event, (e) => fn(e.payload)),
+    on: (event, fn) => T.event.listen(event, (message) => fn(message.payload)),
   };
   // A page of Clotr's own, not a browser: no right-click menu.
-  document.addEventListener("contextmenu", (e) => e.preventDefault());
-  // Rust's own "visible" event (main.rs): false the moment this window is minimized or hidden, so theme.css can
-  // stop every animation rather than let it run, unseen, for as long as the window stays that way.
+  document.addEventListener("contextmenu", (event) => event.preventDefault());
+  // Rust's "visible" event (main.rs) turns false the moment this window is minimized or hidden, so theme.css
+  // can stop every animation while nobody can see it.
   globalThis.ClotrApp.on("visible", (visible) => {
     if (visible) {
       document.documentElement.removeAttribute("data-visible");

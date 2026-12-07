@@ -1,5 +1,5 @@
-//! The clipboard, read only while an AI app is in front (windows_events.rs decides when) and never kept: a read hands the
-//! text straight to the engine page and keeps no copy.
+//! The clipboard, read only while an AI app is in front (windows_events.rs decides when) and never kept. A read
+//! hands the text straight to the engine page and keeps no copy.
 //!
 //! What a password manager marks private (ExcludeClipboardContentFromMonitorProcessing, or the older "Clipboard
 //! Viewer Ignore") is never read at all: Clotr only learns that it's there.
@@ -132,8 +132,8 @@ fn exe_of(hwnd: HWND) -> Option<String> {
     crate::ai_apps::window_program::info(hwnd).map(|info| info.exe_path)
 }
 
-/// The program that put the current content on the clipboard, read the same way window_program.rs reads any other window's
-/// program -- never the content itself.
+/// The program that put the current content on the clipboard, read the same way window_program.rs reads any other
+/// window's program. The content itself isn't read here.
 pub fn owner_info() -> Option<crate::ai_apps::window_program::Info> {
     let owner = unsafe { GetClipboardOwner() }.unwrap_or(HWND(std::ptr::null_mut()));
     if owner.0.is_null() {
@@ -171,8 +171,8 @@ mod tests {
     use super::*;
     use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
 
-    // A plain window of this test's own process, never shown and never touching the real clipboard: exe_of only
-    // needs a window handle to resolve, so the clipboard itself stays untouched by this test.
+    // A plain window of this test's own process, never shown. exe_of only needs a window handle to resolve, so
+    // the real clipboard stays untouched by this test.
     struct TestWindow(HWND);
     impl TestWindow {
         fn new() -> Self {

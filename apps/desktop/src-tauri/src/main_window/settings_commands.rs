@@ -34,8 +34,8 @@ pub(crate) fn now_ms() -> i64 {
 
 // ---------- A timed pause, and Home's status ----------
 
-/// A timed pause's deadline, taken once its hour is up: true for exactly one caller, which then lifts the pause in
-/// the store, the brain and the tray together (set_paused_all_and_notify), never in the store alone.
+/// A timed pause's deadline, taken once its hour is up. True for exactly one caller, which then lifts the
+/// pause in the store, the brain and the tray together with set_paused_all_and_notify, not the store alone.
 fn take_expired_pause(paused_until: &Mutex<Option<i64>>, now: i64) -> bool {
     let mut until = lock(paused_until);
     if matches!(*until, Some(deadline) if now >= deadline) {
@@ -46,18 +46,19 @@ fn take_expired_pause(paused_until: &Mutex<Option<i64>>, now: i64) -> bool {
     }
 }
 
-/// A timed pause lifts itself once its hour is up, the moment Home or the flyout next asks Clotr for its state (the
-/// one-shot timer in pause_for_hour does the same the moment it wakes; this is the fallback if the PC was asleep).
-/// Lifted the way the timer lifts it, so the brain checks again and the tray says so, not just the saved flag.
+/// A timed pause lifts itself once its hour is up, the moment Home or the flyout next asks for Clotr's state.
+/// The one-shot timer in pause_for_hour does the same when it wakes, and this is the fallback if the PC slept.
+/// It's lifted the way the timer lifts it, so the brain checks again and the tray says so, not just the saved
+/// flag.
 fn expire_pause(app: &AppHandle, clotr: &Clotr) {
     if take_expired_pause(&clotr.paused_until, now_ms()) {
         set_paused_all_and_notify(app, false);
     }
 }
 
-/// Home's status (home_status.rs), given whether Clotr is paused right now: the one place that turns the Clotr struct's
-/// own bits (running, worth_a_look) plus the store's paused flag into the word Home, the flyout and the tray agree
-/// on.
+/// Home's status (home_status.rs), given whether Clotr is paused right now. The one place that turns the
+/// Clotr struct's bits (running, worth_a_look) and the store's paused flag into the word Home, the flyout and
+/// the tray agree on.
 fn current_status(clotr: &Clotr, paused: bool) -> home_status::Status {
     home_status::status(home_status::StatusInput {
         watching: clotr.running.load(Ordering::SeqCst),
@@ -74,8 +75,9 @@ fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-/// Windows' own "ProductName" plus "DisplayVersion" (e.g. "Windows 11 Pro, 23H2"), pure so a build without a
-/// display version, or without either, is still worded sensibly -- the registry read itself is windows_version_string.
+/// Windows' own "ProductName" plus "DisplayVersion", like "Windows 11 Pro, 23H2". Kept pure so a build
+/// without a display version, or without either, is still worded sensibly. windows_version_string does the
+/// registry read.
 fn format_windows_version(product: Option<String>, display: Option<String>) -> String {
     let product = product.unwrap_or_else(|| "Windows".to_string());
     match display {
@@ -185,8 +187,8 @@ pub(crate) async fn flyout_hello(window: WebviewWindow, clotr: State<'_, Arc<Clo
         "checked": checked,
         "covered": covered.len(),
         "paused": paused,
-        // Only a timed pause (this flyout's own button) has a when; Home's plain "Turn it back on" doesn't --
-        // the flyout still says "Resume now" either way, just without the "until" words.
+        // Only a timed pause, from this flyout's own button, has an end time. Home's plain "Turn it back on"
+        // doesn't, and the flyout still says "Resume now" either way, just without the "until" words.
         "pausedUntil": *lock(&clotr.paused_until),
         "typingBlind": blind_names(&clotr),
     }))
@@ -244,8 +246,8 @@ pub(crate) async fn save_settings(
     mut settings: Value,
 ) -> Result<Value, String> {
     only(&window, "main")?;
-    // Settings asked Windows to start Clotr with it or not; what actually happens is what gets stored, since
-    // Task Manager or a policy can hold the task off no matter what was asked (start_with_windows::request's own doc).
+    // Settings asked Windows to start Clotr with it or not. What gets stored is what actually happens, since
+    // Task Manager or a policy can hold the task off whatever was asked (see start_with_windows::request).
     if let Some(ask) = settings.get("startWithWindows").and_then(Value::as_bool) {
         let real = start_with_windows::request(ask).enabled();
         settings["startWithWindows"] = json!(real);
@@ -385,9 +387,9 @@ mod tests {
         assert_eq!(format_windows_version(None, None), "Windows");
     }
 
-    /// A timed pause past its hour is handed over exactly once, so the one caller that takes it lifts the pause in
-    /// the store, the brain and the tray together. It used to clear only the store's flag, leaving the brain paused
-    /// while Home and the flyout said Clotr was on.
+    /// A timed pause past its hour is handed over exactly once, so the one caller that takes it lifts the pause
+    /// in the store, the brain and the tray together. Clearing only the store's flag would leave the brain
+    /// paused while Home and the flyout said Clotr was on.
     #[test]
     fn a_timed_pause_past_its_hour_is_handed_over_once_to_be_lifted_everywhere() {
         let until = Mutex::new(Some(1_000));

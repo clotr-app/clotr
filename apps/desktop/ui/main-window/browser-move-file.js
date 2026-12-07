@@ -1,8 +1,7 @@
-// Bringing settings from the browser: the extension's move file (.clotr, made on its "What Clotr stores" page),
-// opened here with its password by the extension's own code (backup.js in the engine bundle: PBKDF2 and AES-GCM
-// with the web view's Web Crypto, nothing sent anywhere), then cleaned by the engine's guards. What comes back is
-// only what Clotr for Windows keeps: settings, the salt (so the vault's fingerprints still match) and the vault's
-// fingerprints and formats. Never history. Clotr for Windows checks it all again before writing it.
+// Brings settings over from the extension's .clotr move file. The engine bundle's backup.js opens it with
+// its password through Web Crypto on this PC, and the engine's guards clean it. Only the settings, the
+// vault's fingerprints and formats, and the salt that keeps them matching come back. History stays behind,
+// and Clotr for Windows checks everything again before writing it.
 (() => {
   "use strict";
   const C = globalThis.Clotr;
@@ -15,7 +14,8 @@
   async function open(text, password) {
     const settings = await C.Backup.open(String(text), String(password));
     const clean = Host.clean(settings);
-    return Object.fromEntries(KEEP.filter((k) => clean[k] !== undefined).map((k) => [k, clean[k]]));
+    const kept = KEEP.filter((key) => clean[key] !== undefined);
+    return Object.fromEntries(kept.map((key) => [key, clean[key]]));
   }
 
   globalThis.ClotrMoveFile = { open, KEEP };

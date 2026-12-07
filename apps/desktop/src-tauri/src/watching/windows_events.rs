@@ -1,6 +1,6 @@
-//! Listening, not polling: Windows tells Clotr when another window comes to the front (SetWinEventHook) and when the
-//! clipboard changes (AddClipboardFormatListener). With no AI app in front, that's all that happens: no reading,
-//! no timer, no work.
+//! Windows tells Clotr when another window comes to the front (SetWinEventHook) and when the clipboard changes
+//! (AddClipboardFormatListener), so nothing polls. With no AI app in front, that's all that happens. Nothing is
+//! read and no timer runs.
 //!
 //! Everything here runs on one thread with a hidden message-only window. It also owns the card's keyboard shortcut
 //! (Alt+Shift+C, held only while the card is showing) and, while the card shows, follows the AI app's window.

@@ -11,10 +11,10 @@ use tauri::{AppHandle, Emitter, Manager};
 
 // ---------- What's in front ----------
 
-/// CLOTR_TRACE_FRONT (dk-test-app only, never shipped): one line to stderr each time the window in front changes,
-/// with exactly what `find` was given and settled on -- so a real app's own matching can be read without a
-/// debugger. Asks the signer itself, past what `find`'s lazy closure needed, so the line is the same whether or not
-/// a package family already decided it.
+/// CLOTR_TRACE_FRONT prints one line to stderr each time the window in front changes, in the dk-test-app build
+/// only. The line holds exactly what `find` was given and settled on, so a real app's own matching can be read
+/// without a debugger. It asks the signer itself, past what `find`'s lazy closure needed, so the line is the same
+/// whether or not a package family already decided it.
 #[cfg(feature = "dk-test-app")]
 fn trace_front(info: &window_program::Info, matched: Option<&str>) {
     use std::sync::OnceLock;
@@ -33,7 +33,8 @@ fn trace_front(info: &window_program::Info, matched: Option<&str>) {
 }
 
 /// An AI app Clotr just recognised in front counts as covered from now on, even with no Store package to find
-/// (`ai_app_list::covered`). The main window hears about it the first time only, with the same view settings_hello gives.
+/// (`ai_app_list::covered`). The main window hears about it the first time only, with the same view
+/// settings_hello gives.
 fn note_seen(app: &AppHandle, clotr: &Clotr, id: &str) {
     let new = lock(&clotr.store).note_app_seen(id).unwrap_or(false);
     if new {
@@ -60,9 +61,9 @@ fn front_of(app: &AppHandle, clotr: &Clotr, raw_hwnd: isize) -> clipboard_check_
         package_family: info.package_family.as_deref(),
     };
     let found = ai_app_list::find(&clotr.apps, &program, &mut || window_program::signer(&info.exe_path));
-    // The safety net: a program signed by a known AI maker that matched no app, named on Home so this would have
-    // said so about Codex on day one. With every built-in maker already claimed by an app, this mostly can't fire
-    // for OpenAI or Anthropic any more -- it's here for a future maker entry added ahead of its product.
+    // The safety net: a program signed by a known AI maker that matched no app is named on Home. With every
+    // built-in maker already claimed by an app, this mostly can't fire for OpenAI or Anthropic. It's here for a
+    // future maker entry added ahead of its product.
     *lock(&clotr.unmatched_maker) = if found.is_none() {
         ai_app_list::unmatched_maker_name(&clotr.makers, &program, &mut || window_program::signer(&info.exe_path))
     } else {
@@ -147,7 +148,8 @@ pub(crate) fn hear(app: &AppHandle, clotr: &Arc<Clotr>, heard: windows_events::H
     act(app, clotr, todo);
 }
 
-/// Alt+Shift+C (held only while the card shows): the card takes the keyboard, on purpose. Esc gives it back.
+/// Alt+Shift+C (held only while the card shows): the card takes the keyboard because the person asked it to.
+/// Esc gives it back.
 fn reach_card(app: &AppHandle, clotr: &Clotr) {
     if lock(&clotr.brain).showing().is_none() {
         return;
@@ -163,9 +165,9 @@ fn reach_card(app: &AppHandle, clotr: &Clotr) {
     let _ = app.emit_to("card", "reach", ());
 }
 
-/// Tells one window's page whether anyone can actually see it right now (tauri.js, theme.css): minimized or
-/// hidden, a page's own CSS animations are the opposite of free, since AWAKE_ARGS keeps the whole web view
-/// rendering at full rate no matter what Windows thinks of the window.
+/// Tells one window's page whether anyone can see it right now (tauri.js, theme.css). A minimized or hidden
+/// page's own CSS animations still cost processor time, since AWAKE_ARGS keeps the whole web view rendering at
+/// full rate whatever Windows thinks of the window.
 pub(crate) fn set_visible(app: &AppHandle, label: &str, visible: bool) {
     let _ = app.emit_to(label, "visible", visible);
 }

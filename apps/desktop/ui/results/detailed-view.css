@@ -1,6 +1,6 @@
-/* Clotr for Windows -- Detailed results (detailed-view.js): a left rail of filters, a middle list
-   grouped by kind then place, and a right pane that's always open on the selected file. Built entirely on
-   theme.css's own tokens and parts (.btn, .tag, .dot, .switch, .small, .muted): no colour of its own. */
+/* Detailed results in Clotr for Windows (detailed-view.js). A left rail of filters, a middle list grouped
+   by kind then place, and a right pane that's always open on the selected file. It's built on theme.css's
+   tokens and parts, like .btn, .tag, .dot and .switch, and adds no colour of its own. */
 
 .wb {
   display: grid;
@@ -8,6 +8,7 @@
   align-items: start;
   gap: var(--sp-4);
 }
+
 /* ---------- The rail: one card per filter type, a checkbox row per value ---------- */
 .wb-rail {
   position: sticky;
@@ -194,7 +195,8 @@
   padding: var(--sp-4) 0;
 }
 
-/* ---------- The pane: Next up, then the selected file -- what it is, why it matters, what to do ---------- */
+/* ---------- The pane: Next up, then the selected file ---------- */
+/* The file card says what it is, why it matters and what to do. */
 .wb-pane {
   position: sticky;
   top: var(--sp-5);
@@ -268,14 +270,15 @@
   transition: none;
 }
 
-/* ---------- The tiers: wide, medium and narrow. Last in the file on purpose: each overrides a base rule above
-   (the rail's and the pane's `position: sticky`), and with the same specificity only the later rule wins. When
-   these sat first, the folded Filters stayed sticky and slid over the top of the list. ---------- */
-/* Wide only: the summary that folds the rail stays hidden, so nothing can close what's already open. */
+/* ---------- The tiers: wide, medium and narrow ---------- */
+/* These stay last in the file. Each overrides a base rule above, the rail's and the pane's
+   `position: sticky`, and with the same specificity only the later rule wins. Placed first, the folded
+   Filters would stay sticky and slide over the top of the list. */
+/* Wide only. The summary that folds the rail stays hidden, so nothing can close what's already open. */
 .wb-rail-toggle {
   display: none;
 }
-/* Medium: the rail folds into a "Filters" bar across the top instead of its own column (list + pane keep theirs). */
+/* Medium. The rail folds into a "Filters" bar across the top, and the list and pane keep their columns. */
 @media (max-width: 1180px) {
   .wb {
     grid-template-columns: minmax(260px, 1fr) 300px;
@@ -321,7 +324,7 @@
     margin-top: var(--sp-3);
   }
 }
-/* Narrow: one column, the pane under the list (the rail's own fold from the tier above still applies). */
+/* Narrow. One column with the pane under the list, and the rail's fold from the tier above still applies. */
 @media (max-width: 760px) {
   .wb {
     grid-template-columns: minmax(0, 1fr);

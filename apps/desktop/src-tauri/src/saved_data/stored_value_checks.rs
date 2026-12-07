@@ -168,11 +168,11 @@ pub(super) const RECORD_HEADER_BYTES: usize = 24;
 /// One file's key, stamp and bit.
 const RECORD_ENTRY_BYTES: usize = 17;
 
-/// What a Full scan leaves for the next Quick or Full one: per file, a salted key of its path, a stamp of its size
-/// and when it last changed, and whether it had something worth a look -- never the path, its name, its kind or
-/// anything in it. A later scan reads a file only when its key is missing (new since), its stamp differs (changed
-/// since), or (a Full scan only) the bit is set, so Results can still show whatever it finds there today.
-/// Kept sorted by key, so a lookup is a binary search.
+/// What a Full scan leaves for the next Quick or Full one. Per file, it keeps a salted key of its path, a stamp of
+/// its size and when it last changed, and whether it had something worth a look. The path, its name, its kind and
+/// anything in it stay out. A later scan reads a file only when its key is missing or its stamp differs, since
+/// either means it's new or changed. A Full scan also reads it when the bit is set, so Results can still show
+/// whatever it finds there today. Kept sorted by key, so a lookup is a binary search.
 pub struct Baseline {
     pub at: u64,
     entries: Vec<(u64, u64, bool)>,
@@ -390,7 +390,7 @@ const TOURNIQUET_LONGEST_MS: f64 = 61.0 * 86_400_000.0;
 /// Tourniquet's own record, the same shape sites.js's cleanTourniquet keeps on the stored settings: exactly
 /// `{ for: "child" | "adult", since }`, or `{ for: "after_scam", since, until }` with until after since and no
 /// more than 61 days later. Whether it's still on (the stored since/until against the clock) is for the pages
-/// to work out, the same as the extension does; this only keeps the shape honest on the way to disk.
+/// to work out, the same as the extension does. This only checks the shape on the way to disk.
 pub(super) fn clean_tourniquet(raw: Option<&Value>) -> Option<Value> {
     let record = raw?.as_object()?;
     let since = record.get("since")?.as_f64().filter(|since| is_non_negative(*since))?;
@@ -409,8 +409,8 @@ pub(super) fn clean_tourniquet(raw: Option<&Value>) -> Option<Value> {
 
 // ---------- Was this right? ----------
 
-/// "Was this right?": one row a kind-and-tier pair, with how many times it was answered yes and how many
-/// no. Never a file, its name, its place or the value -- only one of the fixed kinds and one of the four tiers.
+/// One "Was this right?" row a kind-and-tier pair, with how many times it was answered yes and how many no.
+/// A row holds one of the fixed kinds and one of the four tiers, and nothing about a file, a place or a value.
 pub(super) fn clean_accuracy_row(row: &Value) -> Option<Value> {
     let kind = row.get("kind")?.as_str().filter(|kind| ACCURACY_KINDS.contains(kind))?;
     let tier = row.get("tier")?.as_str().filter(|tier| ACCURACY_TIERS.contains(tier))?;
@@ -531,7 +531,7 @@ pub fn clean_settings(raw: &Value, with_salt: bool) -> Map<String, Value> {
     if let Some(list) = raw.get("planTicked").and_then(Value::as_array) {
         out.insert("planTicked".into(), Value::Array(clean_plan_ticked(list)));
     }
-    // Guided or Detailed results (design/later/results-modes.design.md, section 6): a named choice, same as `look`.
+    // Guided or Detailed results, a named choice like `look`.
     keep_choice(raw, "resultsMode", &["guided", "detailed"], &mut out);
     // "My helper", for the note's heading once it's built: the person's own words, trimmed and capped, never
     // read by anything but the apps that show it back to them.
@@ -658,10 +658,9 @@ fn clean_scan_seen(list: &[Value]) -> Vec<Value> {
 
 // ---------- What a move file brought ----------
 
-/// What a move file actually changed, in counts and names only, never the values themselves: the settings
-/// page's "Brought over" line compares the store's own settings from just before and just after the import, so a
-/// field only shows when it's genuinely different, never just carried along unchanged. Never the salt or `guided`
-/// (an internal counter): neither means anything to the person reading this.
+/// What a move file changed, in counts and names only. The settings page's "Brought over" line compares the
+/// store's own settings from just before and just after the import, so a field shows only when it differs.
+/// The salt and `guided`, an internal counter, are left out, since neither means anything to the person.
 pub fn brought_summary(before: &Value, after: &Value) -> Value {
     let mut parts = Map::new();
     let responses = field_or_null(after, "responses");

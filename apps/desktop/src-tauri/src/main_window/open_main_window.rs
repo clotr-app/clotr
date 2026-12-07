@@ -13,8 +13,8 @@ use tauri_plugin_notification::NotificationExt;
 pub(crate) const MAIN_SIZE: (f64, f64) = (1280.0, 800.0);
 pub(crate) const MAIN_MIN: (f64, f64) = (900.0, 600.0);
 
-/// The main window's size on a screen with `room` for windows (the taskbar aside, logical pixels): MAIN_SIZE when
-/// it fits with the window's frame, smaller when it doesn't, never below MAIN_MIN.
+/// The main window's size on a screen with `room` for windows, in logical pixels with the taskbar aside.
+/// MAIN_SIZE when it fits with the window's frame, smaller when it doesn't, never below MAIN_MIN.
 fn main_size(room: (f64, f64)) -> (f64, f64) {
     let (frame_w, frame_h) = (16.0, 48.0); // the borders and Windows' title bar, with a little room
     (
@@ -24,9 +24,9 @@ fn main_size(room: (f64, f64)) -> (f64, f64) {
 }
 
 /// The main window: Home, Scan, Results, Protection, History and Settings. Opened from the tray or the
-/// flyout; closing it leaves Clotr by the clock. `screen` is where it should land: a freshly built window starts
-/// there (`main.html#<screen>`), one already open is sent there through the same "go" event main.js already
-/// listens on for its own navigation.
+/// flyout, and closing it leaves Clotr by the clock. `screen` is where it lands. A freshly built window starts
+/// there (`main.html#<screen>`), and one already open is sent there through the "go" event main.js listens on
+/// for its own navigation.
 pub(crate) fn open_main_to(app: &AppHandle, screen: &str) {
     if let Some(window) = app.get_webview_window("main") {
         dress_main(app, &window);
@@ -90,9 +90,10 @@ fn watch_main(app: &AppHandle, window: &WebviewWindow) {
     });
 }
 
-/// The weekly check's hidden window (start_weekly_check), about to be seen: given everything a main window
-/// open_main_to builds has -- title bar and close button, a taskbar button, its size, centred, and its minimize and
-/// close handling. A window that already has its title bar is a real main window and is left as it is.
+/// The weekly check's hidden window (start_weekly_check), about to be seen. It gets everything a main window
+/// from open_main_to has, so a title bar and close button, a taskbar button, its size, centred, and its
+/// minimize and close handling. A window that already has its title bar is a real main window and is left as
+/// it is.
 pub(crate) fn dress_main(app: &AppHandle, window: &WebviewWindow) {
     if window.is_decorated().unwrap_or(true) {
         return;
@@ -113,14 +114,14 @@ pub(crate) fn open_main(app: &AppHandle) {
 
 // ---------- The first close's toast ----------
 
-/// Whether closing the main window should bring the one toast saying Clotr is still on by the clock: only a window
-/// the person could see (the weekly check's hidden one closes itself), and only the first time ever.
+/// Whether closing the main window should bring the one toast saying Clotr is still on by the clock. Only a
+/// window the person could see, since the weekly check's hidden one closes itself, and only the first time.
 fn close_toast_due(visible: bool, shown_before: bool) -> bool {
     visible && !shown_before
 }
 
-/// Closing the window keeps Clotr running by the clock, and Windows 11 tucks a new tray icon under ^, so the first
-/// close says where it went. Once only (store_file::Once::CloseToast), never a window of its own.
+/// Closing the window keeps Clotr running by the clock, and Windows 11 tucks a new tray icon under ^, so the
+/// first close says where it went. Once only (store_file::Once::CloseToast), never a window of its own.
 fn first_close_toast(app: &AppHandle, visible: bool) {
     let clotr = app.state::<Arc<Clotr>>().inner().clone();
     if !close_toast_due(visible, lock(&clotr.store).once(store_file::Once::CloseToast)) {

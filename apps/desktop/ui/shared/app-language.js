@@ -1,6 +1,6 @@
-// The words only the apps use (apps/locales/*.json, as ClotrAppWords from ui/dist/app-words.js), in the language
-// Clotr for Windows was given at start (the system's own), or Settings' Language when the person picked one.
-// English when a word or a language is missing.
+// The words only the apps use (apps/locales/*.json, as ClotrAppWords from ui/dist/app-words.js), in the
+// language Clotr for Windows was given at start (the system's own), or Settings' Language when the person
+// picked one. English when a word or a language is missing.
 (() => {
   "use strict";
   const books = globalThis.ClotrAppWords || {};
@@ -19,8 +19,8 @@
     document.documentElement.lang = lang;
     return lang;
   }
-  // Settings' Language when it's English or Spanish, the system's own otherwise ("Like Windows", or nothing saved
-  // yet). tray_words.rs's effective_locale picks the same way for the tray and the toasts.
+  // Settings' Language when it's English or Spanish, the system's own otherwise ("Like Windows", or nothing
+  // saved yet). tray_words.rs's effective_locale picks the same way for the tray and the toasts.
   function pick(language, system) {
     return language === "en" || language === "es" ? language : system;
   }

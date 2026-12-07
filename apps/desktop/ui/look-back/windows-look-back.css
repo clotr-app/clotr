@@ -1,7 +1,7 @@
-/* Clotr for Windows — Look back: the Scan screen's third pick (tool
-   tabs, the dropzone, reading progress, the live feed) and its results and deletion-letter panel, which render
-   inside the Results screen (results-screen.js's own cards share the kit's .card/.btn/.tag; this file only holds what
-   those don't already cover). Built on the shared suite tokens, the same ones scan-screen.css reads. */
+/* Look back in Clotr for Windows, the Scan screen's third pick. It covers the tool tabs, the dropzone,
+   the reading progress and the live feed, plus the results and the deletion-letter panel, which render
+   inside the Results screen. Those cards already share the kit's .card, .btn and .tag, so this file holds
+   only what they don't cover. It's built on the shared suite tokens, the same ones scan-screen.css reads. */
 
 .lb-card {
   display: flex;

@@ -2,6 +2,8 @@ use serde_json::json;
 use std::io;
 use std::path::{Path, PathBuf};
 
+// ---------- Each browser's host manifest ----------
+
 const HOST: &str = "app.clotr.bridge";
 const CHROMIUM_IDS: [&str; 2] = ["gkgpgejhhmmhklaghdnbjbalkmpjnmab", "hbangnmofjeaieaeamlncpcfmhbclbkj"];
 const FIREFOX_ID: &str = "clotr@billiambash";
@@ -59,6 +61,8 @@ fn manifest(exe: &Path, firefox: bool) -> serde_json::Value {
     value
 }
 
+// ---------- Registering and unregistering ----------
+
 trait RegistryWriter {
     fn set_default(&mut self, key: &str, value: &str) -> io::Result<()>;
     fn remove_default(&mut self, key: &str) -> io::Result<()>;
@@ -109,6 +113,8 @@ fn unregister(root: &Path, registry: &mut impl RegistryWriter) -> io::Result<()>
     }
     failure.map_or(Ok(()), Err)
 }
+
+// ---------- The current user's registry ----------
 
 #[cfg(windows)]
 pub fn register_for_current_user() {

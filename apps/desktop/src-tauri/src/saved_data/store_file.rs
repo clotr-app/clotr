@@ -1,11 +1,12 @@
-//! The one writer: everything Clotr for Windows keeps is one JSON file, store.json, in its own data folder
-//! (%LOCALAPPDATA%\Clotr\Desktop, local to this computer, never the roaming profile), written only here.
+//! The one writer. Everything Clotr for Windows keeps is one JSON file, store.json, written only here. It sits
+//! in Clotr's own data folder, %LOCALAPPDATA%\Clotr\Desktop, local to this computer and never the roaming
+//! profile.
 //!
-//! What's in it is the extension's schema with the apps' names: settings, the salt, the vault's
-//! fingerprints and formats, and history as event metadata ({ t, site: "app:<id>", type, name, severity, action,
-//! fp }). Never a detected value: the pages clean what they send with the engine's own guards (ClotrHost.clean and
-//! eventsFor), and everything is checked again here, field by field, before it's written. Anything that doesn't
-//! fit is dropped, never stored "just in case".
+//! It holds the extension's schema with the apps' names: settings, the salt, the vault's fingerprints and
+//! formats, and history as event metadata ({ t, site: "app:<id>", type, name, severity, action, fp }). A
+//! detected value is never stored. The pages clean what they send with the engine's own guards
+//! (ClotrHost.clean and eventsFor), and everything is checked again here, field by field, before it's
+//! written. Anything that doesn't fit is dropped, never stored "just in case".
 
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -20,16 +21,17 @@ pub use stored_value_checks::*;
 // ---------- What's kept, where, and how much ----------
 
 const FILE: &str = "store.json";
-/// The last Full scan's record, beside the store (its own file: it can hold a key per file on the PC, which the
-/// store's JSON, written whole on every change, shouldn't carry).
+/// The last Full scan's record, in its own file beside the store. It can hold a key per file on the PC, which
+/// the store's JSON, written whole on every change, shouldn't carry.
 const BASELINE_FILE: &str = "scan-baseline.bin";
-/// A key, a stamp and one bit a file ("this file had something worth a look", so a changes-only Full can re-read
-/// just those files and keep Results complete). v3 has v2's layout under a new magic: Clotr reads files the version
-/// that wrote a v1 or v2 record couldn't (UTF-16 text, sign-in files like .pgpass), so a file that record calls
-/// unchanged may never have been read. The magic moves on again whenever Clotr starts reading something new.
+/// A key, a stamp and one bit a file. The bit marks a file that had something worth a look, so a
+/// changes-only Full can re-read just those files and keep Results complete. v3 has v2's layout under a new
+/// magic. Clotr now reads files the version that wrote a v1 or v2 record couldn't, like UTF-16 text and
+/// sign-in files such as .pgpass, so a file that record calls unchanged may never have been read. The magic
+/// moves on again whenever Clotr starts reading something new.
 const BASELINE_MAGIC: &[u8; 8] = b"CLOTRBL3";
-/// Records an older version wrote. No scan goes by one (`Baseline::decode` refuses it), but its header still says
-/// when and how many for Settings, and lets the Scan screen say why this scan reads everything.
+/// Records an older version wrote. No scan goes by one (`Baseline::decode` refuses it), but its header still
+/// says when and how many for Settings, and lets the Scan screen say why this scan reads everything.
 const BASELINE_MAGICS_OLD: [&[u8; 8]; 2] = [b"CLOTRBL1", b"CLOTRBL2"];
 const DEFAULT_KEEP_DAYS: u64 = 365;
 const DAY_MS: u64 = 86_400_000;
@@ -38,10 +40,10 @@ const MAX_SCAN_IGNORED: usize = 5_000;
 const MAX_SCAN_SEEN: usize = 5_000;
 const MAX_SCAN_EXCLUDED: usize = 500;
 const MAX_SCAN_ROWS: usize = 500;
-// "Was this right?": findings.js's own nouns and the four place tiers Results already knows a file by
-// (`file.project`, `file.secret`; neither is "yours". "program" names a skipped-programs folder's own files, kept
-// here for the same four-way shape even though today's Results never shows one). One row a kind-tier pair, so the
-// most this can ever hold is their product.
+// "Was this right?" uses findings.js's own nouns and the four place tiers Results already knows a file by,
+// from `file.project` and `file.secret`, where neither is "yours". "program" names a skipped-programs
+// folder's files. Today's Results never shows one, but the tiers keep the four-way shape. One row a kind-tier
+// pair, so the most this can ever hold is their product.
 const ACCURACY_KINDS: [&str; 17] = [
     "key", "password", "code", "seed", "network", "id", "idPicture", "place", "card", "cardCode", "bank", "birth",
     "address", "phone", "email", "name", "other",
@@ -58,8 +60,8 @@ pub struct Store {
     data: Map<String, Value>,
 }
 
-/// A note Clotr shows once and then never again, kept as a `true` under its own key. Only Clotr itself writes these;
-/// a page's settings never carry one in.
+/// A note Clotr shows once and then never again, kept as a `true` under its own key. Only Clotr itself writes
+/// these, and a page's settings never carry one in.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Once {
     /// The first typed card's one-line note.
@@ -175,8 +177,8 @@ fn clean_seen_apps(raw: Option<&Value>) -> Vec<String> {
     seen
 }
 
-/// Each kind whose count in `to` is above its count in `from`, by how much: the kinds a scan added, or (the other
-/// way round) the ones gone since the last scan of its kind.
+/// Each kind whose count in `to` is above its count in `from`, by how much. That's the kinds a scan added, or,
+/// the other way round, the ones gone since the last scan of its kind.
 fn count_rises(from: Option<&Map<String, Value>>, to: Option<&Map<String, Value>>) -> Map<String, Value> {
     let mut rises = Map::new();
     let Some(to) = to else {
@@ -214,9 +216,9 @@ fn exclusion_for_settings(salt: &str, entry: &Value) -> Value {
 impl Store {
     // ---------- Opening ----------
 
-    /// The store in `dir`, as it was left. A missing or broken file starts fresh; whatever was there goes through
-    /// the same checks as anything new. A salt is made the first time (32 hex characters from the system's secure
-    /// random), so fingerprints work from the start.
+    /// The store in `dir`, as it was left. A missing or broken file starts fresh, and whatever was there goes
+    /// through the same checks as anything new. A salt is made the first time, 32 hex characters from the
+    /// system's secure random, so fingerprints work from the start.
     pub fn open(dir: &Path) -> io::Result<Store> {
         fs::create_dir_all(dir)?;
         let path = dir.join(FILE);
@@ -241,8 +243,8 @@ impl Store {
         let mut out = self.data.clone();
         out.remove("events");
         out.remove("scans");
-        // What's left out of scans holds full paths, so no page ever gets it: Settings reads `exclusions_view()`
-        // instead, by name and parent only.
+        // What's left out of scans holds full paths, so no page ever gets it. Settings reads
+        // `exclusions_view()` instead, by name and parent only.
         out.remove("scanExcluded");
         // Its own call (`accuracy_answers`) carries this; Export and the Settings summary read from there.
         out.remove("accuracy");
@@ -317,14 +319,14 @@ impl Store {
         self.write()
     }
 
-    /// The AI apps Clotr has recognised in front at least once, by id. Home counts these as covered even when no
-    /// Store package says they're installed (Claude's own installer leaves none).
+    /// The AI apps Clotr has recognised in front at least once, by id. Home counts these as covered even when
+    /// no Store package says they're installed (Claude's own installer leaves none).
     pub fn seen_apps(&self) -> Vec<String> {
         clean_seen_apps(self.data.get("seenApps"))
     }
 
-    /// Adds an app to `seen_apps`. True when it's new, so the caller can tell the main window once, not on every
-    /// switch to the app.
+    /// Adds an app to `seen_apps`. True when it's new, so the caller can tell the main window once, not on
+    /// every switch to the app.
     pub fn note_app_seen(&mut self, id: &str) -> io::Result<bool> {
         let mut seen = self.seen_apps();
         if !is_app_id(id) || seen.iter().any(|known| known == id) || seen.len() >= MAX_SEEN_APPS {
@@ -349,17 +351,16 @@ impl Store {
         self.write()
     }
 
-    /// Home's own words after a weekly check (4-4): how many of its worth-a-look files were new this time and
-    /// how many were already on the "seen" list from before -- two counts, read straight from settings(), never a
-    /// path or a kind.
+    /// Home's own words after a weekly check: how many of its worth-a-look files were new this time and how
+    /// many were already on the "seen" list. Two counts, read straight from settings(), never a path or a kind.
     pub fn set_weekly_find(&mut self, new_count: u64, still_count: u64) -> io::Result<()> {
         let find = json!({ "new": new_count, "still": still_count });
         self.data.insert("lastWeeklyFind".into(), find);
         self.write()
     }
 
-    /// Everything the last weekly check found that the person hasn't dealt with yet, new and still-here together
-    /// -- so a restart can tell Home there's something worth a look without re-running the check.
+    /// Everything the last weekly check found that the person hasn't dealt with yet, new and still-here
+    /// together, so a restart can tell Home there's something worth a look without re-running the check.
     pub fn weekly_find_total(&self) -> u64 {
         let find = self.data.get("lastWeeklyFind");
         let count = |key: &str| find.and_then(|counts| counts.get(key)).and_then(Value::as_u64).unwrap_or(0);
@@ -416,8 +417,8 @@ impl Store {
         Ok(true)
     }
 
-    /// Clear history, in Settings: every record of what was found and what was scanned, the last Full scan's own
-    /// record included (the next Quick scan reads its floor only, until a Full scan runs again).
+    /// Clear history, in Settings: every record of what was found and what was scanned, the last Full scan's
+    /// record included. The next Quick scan reads its floor only, until a Full scan runs again.
     pub fn clear_history(&mut self) -> io::Result<()> {
         self.data.insert("events".into(), json!([]));
         self.data.insert("scans".into(), json!([]));
@@ -425,8 +426,8 @@ impl Store {
         self.write()
     }
 
-    /// Old history goes after the person's keepDays (90, 365 or 730 days; a year if not set), and never more than
-    /// MAX_EVENTS records.
+    /// Old history goes after the person's keepDays, which is 90, 365 or 730 days and a year if not set. Never
+    /// more than MAX_EVENTS records.
     fn prune(&mut self, now: u64) {
         let days = self
             .data
@@ -498,8 +499,8 @@ impl Store {
         self.salt()
     }
 
-    /// *Ignore* on a file card, or (later) *Keep it* on an extension card: never the path or
-    /// the id itself, only its fingerprint, so a later scan can skip it again without Clotr keeping what it found.
+    /// *Ignore* on a file card, or, once it exists, *Keep it* on an extension card. Never the path or the id
+    /// itself, only its fingerprint, so a later scan can skip it again without Clotr keeping what it found.
     /// `kind` names the list the fingerprint belongs to ("file" or "ext"), not the kind of detail found.
     pub fn ignore_scan_item(&mut self, kind: &str, value: &str) -> io::Result<String> {
         let fp = scan_fingerprint(&self.salt(), kind, value);
@@ -552,11 +553,11 @@ impl Store {
         IgnoredFiles { salt: self.salt(), fps }
     }
 
-    /// Tell only what's new (4-4): a salted fingerprint of a file's path plus the kinds found in it, the same
-    /// mechanism and cap as Ignore, so the weekly check's own notice never fires twice for the same find -- and
-    /// a file whose kinds changed since (a password added where there was only an email before) reads as new
-    /// again, since its fingerprint changes with them. Returns whether this is the first time it's been seen;
-    /// a fingerprint already on the list, or a list already at its cap, answers false either way.
+    /// Tells only what's new. A salted fingerprint of a file's path plus the kinds found in it, with the same
+    /// mechanism and cap as Ignore, so the weekly check's notice never fires twice for the same find. A file
+    /// whose kinds changed since, like a password added where there was only an email, reads as new again,
+    /// since its fingerprint changes with them. Returns whether this is the first time it's been seen. A
+    /// fingerprint already on the list, or a list already at its cap, answers false either way.
     pub fn note_scan_find(&mut self, path: &str, kinds: &[String]) -> io::Result<bool> {
         let mut sorted: Vec<&str> = kinds.iter().map(String::as_str).collect();
         sorted.sort_unstable();
@@ -610,8 +611,8 @@ impl Store {
         self.data.get("accuracy").cloned().unwrap_or_else(|| json!([]))
     }
 
-    /// Settings' own *Clear* beside Accuracy answers: empties the counts, never tied to Clear history (it is
-    /// its own small, separate thing the person chooses to keep or not).
+    /// Settings' own *Clear* beside Accuracy answers. It empties the counts and isn't tied to Clear history,
+    /// since the person chooses separately whether to keep these.
     pub fn clear_accuracy_answers(&mut self) -> io::Result<()> {
         self.data.insert("accuracy".into(), json!([]));
         self.write()
@@ -619,9 +620,10 @@ impl Store {
 
     // ---------- Leave out of scans ----------
 
-    /// *Leave out of scans*: a folder or a file the person picked (its full path, kept because they chose it: it's
-    /// configuration, never something a scan found) or a file type (".log"). Returns the entry's id, or None for a
-    /// value that doesn't fit or a list already full. Clear history and Show them again leave this list alone.
+    /// *Leave out of scans*: a folder or a file the person picked, or a file type (".log"). A path is kept in
+    /// full because the person chose it, so it's configuration, never something a scan found. Returns the
+    /// entry's id, or None for a value that doesn't fit or a list already full. Clear history and Show them
+    /// again leave this list alone.
     pub fn add_exclusion(&mut self, kind: &str, value: &str) -> io::Result<Option<String>> {
         let Some(entry) = clean_exclusion(&json!({ "kind": kind, "value": value })) else {
             return Ok(None);
@@ -676,7 +678,8 @@ impl Store {
         exclusions
     }
 
-    /// The list for Settings: an id, the kind, and a folder's or file's own name with its parent's, never the path.
+    /// The list for Settings: an id, the kind, and a folder's or file's own name with its parent's, never the
+    /// path.
     pub fn exclusions_view(&self) -> Value {
         let salt = self.salt();
         let entries = self.items_of("scanExcluded");
@@ -690,8 +693,9 @@ impl Store {
         self.path.with_file_name(BASELINE_FILE)
     }
 
-    /// The last Full scan's record, or None before the first one (or once it's been cleared, if the file is damaged,
-    /// or if an older version wrote it: a scan then reads everything in its reach, the same as before any Full scan).
+    /// The last Full scan's record, or None before the first one, once it's been cleared, if the file is
+    /// damaged or if an older version wrote it. A scan then reads everything in its reach, the same as before
+    /// any Full scan.
     pub fn baseline(&self) -> Option<Baseline> {
         Baseline::decode(&fs::read(self.baseline_path()).ok()?)
     }
@@ -704,9 +708,9 @@ impl Store {
         Some(head)
     }
 
-    /// When the last Full scan finished and how many files it kept, from the record's header alone (for Settings
-    /// and the Scan screen, without reading every key). An older version's record answers too: Clotr keeps it until
-    /// the next Full scan that finishes writes over it.
+    /// When the last Full scan finished and how many files it kept, from the record's header alone, for
+    /// Settings and the Scan screen without reading every key. An older version's record answers too. Clotr
+    /// keeps it until the next Full scan that finishes writes over it.
     pub fn baseline_summary(&self) -> Option<(u64, u64)> {
         let head = self.baseline_head()?;
         let magic = &head[..8];

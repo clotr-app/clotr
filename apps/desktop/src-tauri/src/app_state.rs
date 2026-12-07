@@ -23,8 +23,8 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 pub struct Clotr {
     pub(crate) apps: Vec<ai_app_list::AiApp>,
-    /// Every maker the built-in list names, whether or not an app currently claims it -- the safety net
-    /// `front_of` checks once `ai_app_list::find` already came up empty.
+    /// Every maker the built-in list names, whether or not an app currently claims it. It's the safety net
+    /// `front_of` checks once `ai_app_list::find` came up empty.
     pub(crate) makers: Vec<ai_app_list::Maker>,
     pub(crate) terminals: Vec<ai_app_list::AiApp>,
     pub(crate) store: Mutex<store_file::Store>,
@@ -37,8 +37,8 @@ pub struct Clotr {
     pub(crate) size: Mutex<(f64, f64)>,
     pub(crate) chosen: Mutex<Vec<PathBuf>>,
     pub(crate) scan: Mutex<Option<Arc<check_my_files::scan_run::ScanRun>>>,
-    /// *Move to the Recycle Bin*'s own undo (4-10): the trash item for each index recycled by the scan now on
-    /// screen, cleared the moment a new one starts (the same index can't outlive the run it came from).
+    /// *Move to the Recycle Bin*'s own undo, the trash item for each index recycled by the scan now on screen.
+    /// It's cleared the moment a new scan starts, since an index can't outlive the run it came from.
     pub(crate) recycled: Mutex<std::collections::HashMap<usize, trash::TrashItem>>,
     /// *Move it somewhere private*'s own undo: where each moved index came from and where it landed, cleared
     /// the moment a new scan starts, the same as `recycled`.
@@ -46,8 +46,8 @@ pub struct Clotr {
     /// The folder *Move it somewhere private* picked last, by `move_pick_folder`, kept here rather than handed to
     /// the page: Results only ever sees the folder's own name, never its path.
     pub(crate) move_dest: Mutex<Option<PathBuf>>,
-    /// Home's status (home_status.rs): false only when Clotr's copy check can't run at all. Nothing in the trial flips
-    /// this yet; it's forced true for tests until a later piece wires a real trigger to it.
+    /// Home's status in home_status.rs, false only when Clotr's copy check can't run at all. Only a test build's
+    /// CLOTR_FORCE_STATUS sets it false so far.
     pub(crate) running: AtomicBool,
     /// True once something from the last weekly check still waits for the person (home_status.rs's "look"), set in
     /// weekly_check_done and carried over a restart through the store's own lastWeeklyFind.
@@ -71,9 +71,9 @@ pub struct Clotr {
     /// One weekly check at a time: set the moment the scheduler starts one (before its hidden window even
     /// exists), cleared by `weekly_check_done` or, if that never comes, the watchdog in `start_weekly_check`.
     pub(crate) weekly_running: AtomicBool,
-    /// The program in front right now, if it's signed by (or packaged under) a known AI maker but matched no app:
-    /// its own file name and the maker's name, never a path. `None` once the front changes to anything else.
-    /// Never written to disk -- it's read fresh on every foreground change.
+    /// The program in front right now, if it's signed by or packaged under a known AI maker but matched no app.
+    /// It holds the file name and the maker's name, never a path. `None` once the front changes to anything else.
+    /// It stays in memory and is read fresh on every foreground change.
     pub(crate) unmatched_maker: Mutex<Option<(String, String)>>,
     /// What the typing check just read, waiting for the card's page to take it (once): its check's number and the
     /// text. Replaced by the next read, emptied when the typing check stops. Never written anywhere.
@@ -83,10 +83,9 @@ pub struct Clotr {
     /// The AI apps whose message box Clotr couldn't read this run, by id: Home and the flyout say so. Cleared for
     /// an app once its box is read again.
     pub(crate) blind: Mutex<Vec<String>>,
-    /// The last moment `card_window` ran -- an AI app or terminal surface was in front, or a check needed the
-    /// card -- so the idle watchdog (CARD_IDLE_DESTROY) only ever gives the card's hidden window's memory back
-    /// once nothing has actually needed it for a good while, never mid-session just because it hasn't had to
-    /// show itself. None until the card has ever been built.
+    /// The last moment `card_window` ran, because an AI app or terminal was in front or a check needed the card.
+    /// The idle watchdog (CARD_IDLE_DESTROY) gives the hidden card's memory back only once nothing has needed it
+    /// for a good while, not mid-session just because it hasn't had to show. None until the card is first built.
     pub(crate) card_last_needed: Mutex<Option<std::time::Instant>>,
 }
 

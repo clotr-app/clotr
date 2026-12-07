@@ -1,13 +1,12 @@
 //! A static proof the shipped app carries no network capability, next to `dk.rs`'s dynamic one (a real run,
-//! its sockets watched). Source review can miss a dependency that quietly links a network function in; this
-//! reads the built `clotr.exe`'s own PE import table -- the exact list of functions Windows will resolve for
-//! it at load time -- and fails if any of them could open a connection, reach WinINet or WinHTTP, or resolve a
-//! name. A stripped release binary still carries this table: the loader needs it to run at all.
+//! its sockets watched). Source review can miss a dependency that quietly links a network function in. This
+//! reads the built `clotr.exe`'s own PE import table, the exact list of functions Windows will resolve for it
+//! at load time, and fails if any of them could open a connection, reach WinINet or WinHTTP, or resolve a
+//! name. A stripped release binary still carries this table, because the loader needs it to run at all.
 //!
-//! Run with the rest of apps/desktop's cargo tests (`npm test` here, or `cargo test`); no feature flag, no
-//! built app required first beyond whatever `cargo build`/`cargo test` already produced -- it reads whichever
-//! of `target/release/clotr.exe` or `target/debug/clotr.exe` exists, preferring release, and skips with a
-//! plain message if neither does yet.
+//! It runs with the rest of apps/desktop's cargo tests (`npm test` here, or `cargo test`) and needs no feature
+//! flag. It reads whichever of `target/release/clotr.exe` or `target/debug/clotr.exe` exists, preferring
+//! release, and skips with a message if neither does yet.
 
 use object::read::pe::{PeFile32, PeFile64};
 use object::{NameOrOrdinal, Object};
@@ -97,10 +96,9 @@ fn clotr_exe_imports_no_network_function() {
     );
 }
 
-/// The detector itself, proven against a DLL this PC already has that's known to import one of the flagged
-/// names -- WinINet's own InternetOpenA from wininet.dll, loaded straight off disk -- so a silent change to the
-/// scan (a typo in a DLL name, a parsing path that stops matching) fails loudly instead of the real check just
-/// going quiet.
+/// The detector itself, proven against a system binary this PC already has (curl.exe or ping.exe) that imports
+/// a flagged network function. A silent change to the scan, like a typo in a DLL name or a parsing path that
+/// stops matching, then fails loudly instead of the real check just going quiet.
 #[test]
 fn the_scan_itself_catches_a_real_network_import() {
     let system32 = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));

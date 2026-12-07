@@ -1,23 +1,22 @@
-// Clotr for Windows -- "What to do" (Results, Save a summary and the print page all read this): a short, numbered
-// plan built from a scan's own finds, grouped by the action it calls for rather than by file, worst first. Pure,
-// like finding-groups.js: no DOM, no Tauri call, only a file's own `{ index, name, folder, kind, found }`, and it never
-// hands back `found` itself -- only names, so a step's file list is safe to put on screen, in a saved summary or
-// on paper.
+// Clotr for Windows: "What to do", read by Results, Save a summary and the print page. It's a short numbered
+// plan built from a scan's finds, grouped by the action it calls for, worst first.
+// Pure, like finding-groups.js. It reads only a file's `{ index, name, folder, kind, found }` and hands back
+// names without `found`, so a step's file list is safe to show on screen, in a saved summary or on paper.
 "use strict";
 
 (() => {
   const F = () => globalThis.ClotrFindings;
 
-  // Everyday folders a Quick or Full scan already expects to find things in (finding-groups.js's own FOLDER_RANK): a
-  // credential or number sitting outside every one of these reads as someone's own project rather than a backup.
+  // Everyday folders a Quick or Full scan expects to find things in (finding-groups.js's FOLDER_RANK). A
+  // credential or number outside all of these reads as someone's own project rather than a backup.
   const EVERYDAY_FOLDERS = new Set(["desktop", "downloads", "documents", "pictures"]);
 
-  // The catalog, worst first (finding-groups.js's own group order: keys, ids, photos, money -- contact details never
-  // need a look, so there's no step for them). Each `match` picks the file entries the step speaks to; `words` are
-  // the three ws.* keys ("what to do", "why", "how") that saved-summary.js and results-screen.js both read, so a step's wording
-  // lives in exactly one place. "Leave these folders out" is its own step, last and cross-cutting: it can share
-  // files with "keys", "idDocs" or "money" above it, since leaving a folder out doesn't undo needing to change
-  // what's in it.
+  // The catalog, worst first, in finding-groups.js's group order: keys, ids, photos, money. Contact details
+  // don't need a look, so there's no step for them. Each `match` picks the file entries the step speaks to.
+  // `words` are the three ws.* keys ("what to do", "why", "how") that saved-summary.js and results-screen.js
+  // both read, so a step's wording lives in one place. "Leave these folders out" comes last and can share
+  // files with "keys", "idDocs" or "money", since leaving a folder out doesn't undo needing to change what's
+  // in it.
   const STEPS = [
     {
       id: "keys",
@@ -58,30 +57,30 @@
     return Boolean(file.found && Object.keys(file.found).length);
   }
 
-  // One step per catalog entry that actually matches something, each with every file it's about (copies folded,
-  // the same way Results and Save a summary read them), never that file's `found`. A scan of 965 files still
-  // hands back at most STEPS.length steps: the list below the plan's own cap, in render, is what keeps a step's
-  // own size from growing with the scan.
+  // One step per catalog entry that matches something, each with every file it's about but not that file's
+  // `found`. Copies are folded the same way Results and Save a summary read them. A scan of any size hands
+  // back at most STEPS.length steps. The cap on a step's file list, applied where it's drawn, keeps a step's
+  // size from growing with the scan.
   function buildPlan(files) {
     const entries = F().foldCopies((files || []).filter(hasFinds));
     const steps = [];
     for (const spec of STEPS) {
-      const matched = entries.filter((e) => spec.match(e.file));
+      const matched = entries.filter((entry) => spec.match(entry.file));
       if (!matched.length) continue;
       steps.push({
         id: spec.id,
         words: spec.words,
         count: matched.length,
-        // `kind` and `ext` ride along only so the photo place step's own fix button (results-screen.js's `canRedrawPicture`,
-        // `saveCopy`) knows whether and how to redraw the file: the same extension and file type already visible in
-        // the file's own name and icon, never a found value. `place` is the folders below `folder`, for saying where.
-        files: matched.map((e) => ({
-          index: e.file.index,
-          name: e.file.name,
-          folder: e.file.folder || "",
-          ...(e.file.place?.length ? { place: e.file.place } : {}),
-          kind: e.file.kind,
-          ext: e.file.ext || "",
+        // `kind` and `ext` ride along so the photo place step's fix button (results-screen.js's
+        // `canRedrawPicture`, `saveCopy`) knows whether and how to redraw the file. Both are already visible
+        // in the file's name and icon. `place` is the folders below `folder`, for saying where.
+        files: matched.map((entry) => ({
+          index: entry.file.index,
+          name: entry.file.name,
+          folder: entry.file.folder || "",
+          ...(entry.file.place?.length ? { place: entry.file.place } : {}),
+          kind: entry.file.kind,
+          ext: entry.file.ext || "",
         })),
       });
     }

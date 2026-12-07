@@ -1,9 +1,10 @@
-// Clotr for Windows' icons, all from one drawing: the C with the bandage from Clotr's mark
-// (icon-source/clotr-app-icon.svg). The app's icon (icon.ico and the sizes Windows and Tauri ask for, rendered
-// straight from the SVG at each size instead of scaled down from one big PNG), the tray's three icons (on: the
-// icon at full colour; off, paused: its colour drained; look, something worth a look: the icon with a lemon dot),
-// the sidebar's own copy (ui/app-icon.svg) and the Store package's tiles in msix/assets.
-// Run once after the brand changes: node tools/make-icons.js
+// Clotr for Windows' icons, all from one drawing, the C with the bandage from Clotr's mark
+// (icon-source/clotr-app-icon.svg). It writes the app's icon.ico and the sizes Windows and Tauri ask
+// for, each rendered straight from the SVG at its size instead of scaled down from one big PNG.
+// It also writes the tray's three icons, the sidebar's copy (ui/app-icon.svg) and the Store tiles in
+// msix/assets. The tray icon is in full colour when on, drained when paused, and carries a lemon dot
+// when something's worth a look.
+// Run it once after the brand changes, with `npm run icons` in apps/desktop.
 "use strict";
 
 const fs = require("fs");
@@ -15,17 +16,18 @@ const APP_SVG = fs.readFileSync(path.join(__dirname, "..", "icon-source", "clotr
 const at = (size, svg = APP_SVG) => svg.replace("<svg ", `<svg width="${size}" height="${size}" `);
 const UI_ICON = path.join(__dirname, "..", "ui", "app-icon.svg");
 const MSIX_ASSETS = path.join(__dirname, "..", "msix", "assets");
-// The three tiles AppxManifest.xml asks for: the package's logo and its small and medium Start tiles, each the
-// size that file already names. Windows adds its own rounding and padding on top of each.
+// The three tiles AppxManifest.xml asks for, the package's logo and its small and medium Start tiles,
+// each the size that file already names. Windows adds its own rounding and padding on top of each.
 const MSIX_SIZES = { StoreLogo: 50, Square44x44Logo: 44, Square150x150Logo: 150 };
-// Paused: the same icon with its colour drained and faded, so it reads as switched off at tray size.
-const drained = (svg) =>
-  svg
+// Paused is the same icon with its colour drained and faded, so it reads as switched off at tray size.
+function drained(svg) {
+  return svg
     .replace(
       /(<svg[^>]*>)/,
       '$1<defs><filter id="drain"><feColorMatrix type="saturate" values="0"/></filter></defs><g filter="url(#drain)" opacity="0.55">',
     )
     .replace("</svg>", "</g></svg>");
+}
 
 const ICONS = path.join(__dirname, "..", "src-tauri", "icons");
 
@@ -37,9 +39,9 @@ function withLookDot(svg) {
   );
 }
 
-// A Windows .ico, built by hand from PNGs instead of through Tauri's own `icon` command (which needs its CLI
-// installed): the ICO format accepts PNG-compressed entries directly, which every Windows version since Vista
-// reads, so no separate BMP encoder is needed. `sizes` lists the square icon each PNG square is.
+// A Windows .ico, built by hand from PNGs instead of through Tauri's own `icon` command, which needs its CLI
+// installed. The ICO format takes PNG-compressed entries directly, and every Windows version since Vista
+// reads them, so no BMP encoder is needed. Each entry is a square PNG and the size of its side.
 function buildIco(entries) {
   const header = Buffer.alloc(6);
   header.writeUInt16LE(1, 2); // type 1: icon

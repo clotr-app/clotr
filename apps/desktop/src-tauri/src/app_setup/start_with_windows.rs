@@ -1,14 +1,16 @@
-//! Start Clotr with Windows: the MSIX manifest's own `windows.startupTask` (TaskId "ClotrStartup"), read and
+//! Start Clotr with Windows. The MSIX manifest's `windows.startupTask`, TaskId "ClotrStartup", is read and
 //! flipped through `Windows.ApplicationModel.StartupTask`. That WinRT class only resolves once the running
-//! binary has a package identity (an MSIX install, Store or sideloaded). The unpackaged build has none, so it uses
-//! the per-user Run key instead (`HKCUSoftwareMicrosoftWindowsCurrentVersionRun`, value "Clotr"), which
-//! starts this same exe with `--startup` at sign-in; turning it off removes the value. Task Manager's Startup tab
-//! switches a Run entry off by marking it in `StartupApprovedRun`, and that mark is read back as "disabled by user".
+//! binary has a package identity, from an MSIX install, Store or sideloaded.
 //!
-//! No consent dialog is shown for a packaged desktop app's StartupTask (unlike a pure UWP app), so toggling it
-//! from Settings is a plain, immediate request; Windows itself is still the final word, through Task Manager's
-//! Startup tab or an administrator's policy, which is why the result is read back after every request instead
-//! of trusted from the click alone.
+//! The unpackaged build has none, so it uses the per-user Run key instead, value "Clotr" under
+//! `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. It starts this same exe with `--startup` at sign-in,
+//! and turning it off removes the value. Task Manager's Startup tab switches a Run entry off by marking it in
+//! `StartupApproved\Run`, and that mark is read back as "disabled by user".
+//!
+//! A packaged desktop app's StartupTask shows no consent dialog, unlike a pure UWP app, so toggling it from
+//! Settings is an immediate request. Windows still has the final word, through Task Manager's Startup tab or an
+//! administrator's policy. That's why the result is read back after every request instead of trusted from the
+//! click alone.
 
 use std::cell::Cell;
 use windows::ApplicationModel::Activation::ActivationKind;
@@ -18,13 +20,13 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 
 const TASK_ID: &str = "ClotrStartup";
 
-// RPC_E_CHANGED_MODE: COM is already up on this thread, just not opened by this call -- still fine, since
-// StartupTask's WinRT class is declared Agile (works from either apartment kind).
+// COM is already up on this thread, opened by someone else. That's fine, since StartupTask's WinRT class is
+// declared Agile and works from either apartment kind.
 const RPC_E_CHANGED_MODE: i32 = 0x8001_0106_u32 as i32;
 
-/// COM is per-thread, and Tauri's async commands can land on any thread in its pool, so this opens an apartment
-/// on whichever thread asks the first time it asks, then leaves it open (Clotr never calls `CoUninitialize`,
-/// the thread lives for the rest of the process anyway).
+/// COM is per-thread, and Tauri's async commands can land on any thread in its pool. So this opens an apartment
+/// on whichever thread asks, the first time it asks, and leaves it open. Clotr doesn't call `CoUninitialize`,
+/// since the thread lives for the rest of the process anyway.
 fn ensure_com() {
     thread_local! {
         static DONE: Cell<bool> = const { Cell::new(false) };
@@ -96,9 +98,9 @@ pub fn state() -> State {
     }
 }
 
-/// Asks Windows to turn Clotr's start at sign-in on or off and returns what it actually ended up as -- never just
-/// the ask, since the person may have already turned it off in Task Manager (DisabledByUser) or an administrator's
-/// policy may block it (DisabledByPolicy), and Settings must show the truth either way.
+/// Asks Windows to turn Clotr's start at sign-in on or off and returns what it actually ended up as. The person
+/// may have turned it off in Task Manager (DisabledByUser), or an administrator's policy may block it
+/// (DisabledByPolicy), and Settings must show the real state either way.
 pub fn request(enable: bool) -> State {
     match packaged_request(enable) {
         State::Unsupported => run_key::request(&run_key::REAL, enable),
@@ -162,9 +164,9 @@ pub mod run_key {
         format!("\"{}\" {STARTUP_ARG}", exe.display())
     }
 
-    /// The state Settings shows, from what the registry holds: on only when the value starts this very exe (a value
-    /// left by a build since moved or deleted reads as off, and turning it on writes it fresh), and Task Manager's
-    /// "Disabled" mark (an odd first byte in `StartupApproved\Run`) wins over the value.
+    /// The state Settings shows, from what the registry holds. It's on only when the value starts this very exe.
+    /// A value left by a build since moved or deleted reads as off, and turning it on writes it fresh.
+    /// Task Manager's "Disabled" mark, an odd first byte in `StartupApproved\Run`, wins over the value.
     pub fn state_from(value: Option<&str>, approved: Option<&[u8]>, exe: &Path) -> State {
         let ours = value.is_some_and(|v| v.trim().eq_ignore_ascii_case(&value_for(exe)));
         if !ours {
@@ -297,8 +299,8 @@ mod tests {
     }
 
     // The unpackaged test binary has no package identity, so every real WinRT call must fail closed to
-    // Unsupported rather than panic; `state()` and `request()` then fall back to the Run key (tested below on a
-    // scratch key, never the real one).
+    // Unsupported rather than panic. `state()` and `request()` then fall back to the Run key, tested below on a
+    // scratch key instead of the real one.
     #[test]
     fn unpackaged_task_is_unsupported() {
         assert_eq!(packaged_state(), State::Unsupported);
@@ -323,7 +325,7 @@ mod tests {
         assert!(started_at_sign_in(["clotr.exe", "--startup"], Some(ActivationKind::Launch)));
     }
 
-    // This test binary has no package identity: asking Windows how it was started must come back empty rather than
+    // This test binary has no package identity. Asking Windows how it was started must come back empty rather than
     // fail or panic, and an ordinary unpackaged launch must still open the window.
     #[test]
     fn an_unpackaged_launch_has_no_activation_kind_and_still_opens_the_window() {

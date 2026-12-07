@@ -1,8 +1,10 @@
-// Clotr for Windows' own checks, with Rust's tools (tools/rust-toolchain.js finds them):
-//   node tools/run-cargo.js test  the unit tests (cargo test), the licence and ban check (cargo deny), NOTICE current
-//   node tools/run-cargo.js dk    the DK checks on this PC's real desktop (tests/dk.rs; each in its own test process,
-//                                 one Clotr at a time; it takes the front window, clipboard, keyboard and mouse)
-//   node tools/run-cargo.js cpu   the idle processor-use guard (tests/cpu.rs; about 5 minutes, no screen needed)
+// Clotr for Windows' own checks, with the Rust tools tools/rust-toolchain.js finds.
+//   node tools/run-cargo.js test  the unit tests (cargo test), the licence and ban check (cargo deny),
+//                                 and NOTICE kept current
+//   node tools/run-cargo.js dk    the DK checks on this PC's real desktop (tests/dk.rs), each in its own
+//                                 test process, one Clotr at a time. They take the front window, the
+//                                 clipboard, the keyboard and the mouse.
+//   node tools/run-cargo.js cpu   the idle processor-use guard (tests/cpu.rs), about 5 minutes, no screen
 "use strict";
 
 const path = require("path");
@@ -27,8 +29,8 @@ if (what === "test") {
   const notice = spawnSync(process.execPath, [path.join(__dirname, "notice.js"), "--check"], { stdio: "inherit" });
   run("NOTICE", notice.status === 0);
 } else if (what === "dk") {
-  // One test process at a time: UI Automation can retain WebView2 provider state between test functions, so a
-  // fresh process per check keeps each real desktop run independent and still lets only one Clotr run at once.
+  // One test process at a time. UI Automation can keep WebView2 provider state between test functions,
+  // so a fresh process per check keeps each desktop run independent, with only one Clotr at once.
   const base = ["test", "--locked", "--features", "dk-test-app", "--test", "dk"];
   const listed = cargo([...base, "--", "--list"], { capture: true });
   run("listing the DK checks", listed.status === 0);

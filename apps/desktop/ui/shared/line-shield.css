@@ -1,12 +1,13 @@
-/* Clotr for Windows' line shield: Home's status picture (and the tray flyout's, smaller). A fine-line shield with a
-   stitched seam inside. It draws itself once each time Home opens, then holds still; now and then a glint runs
-   round its edge. home-screen.js sets data-status on .shield and starts each glint itself, one at a time, only while
-   someone can see Home, so nothing here asks for a frame while the window sits idle.
+/* Clotr for Windows' line shield, Home's status picture, also drawn smaller in the tray flyout. It's a
+   fine-line shield with a stitched seam inside. It draws itself once each time Home opens, then holds still,
+   and now and then a glint runs round its edge. home-screen.js sets data-status on .shield and starts each
+   glint, one at a time, only while someone can see Home, so nothing here asks for a frame while the window
+   sits idle.
 
-   All quiet: orange-to-plum lines. Worth a look: the seam turns amber and a small flag shows. Paused or not
-   running: grey dotted lines, nothing moves. Under reduced motion or Settings > Motion > Still it never moves,
-   and every state still shows. The words beside it say the same thing, so the picture stays out of a screen
-   reader's way (aria-hidden). */
+   All quiet shows orange-to-plum lines. Worth a look turns the seam amber and shows a small flag. Paused or
+   not running shows grey dotted lines that don't move. Under reduced motion or Settings > Motion > Still it
+   stays still, and every state still shows. The words beside it say the same thing, so the picture is
+   aria-hidden. */
 
 .shield {
   --size: 196px;
@@ -15,7 +16,7 @@
   width: var(--size);
   height: var(--size);
 }
-/* A soft light behind the lines, drawn once: no motion, no cost. */
+/* A soft light behind the lines, drawn once and never animated. */
 .shield::before {
   content: "";
   position: absolute;
@@ -66,8 +67,8 @@
   stroke-width: 2.6;
 }
 
-/* Drawing itself in: each line runs from nothing to whole once, then holds (forwards). The screen it sits in goes
-   display: none whenever another one is shown, so coming back to Home draws it again. */
+/* Drawing itself in: each line runs from nothing to whole once, then holds (forwards). The screen it sits in
+   goes display: none whenever another one is shown, so coming back to Home draws it again. */
 .shield .draw {
   stroke-dasharray: 1 2;
   stroke-dashoffset: 1;
@@ -79,8 +80,8 @@
   }
 }
 
-/* The glint: a short bright stroke once round the edge, only while home-screen.js adds .glinting (it takes it off again
-   at animationend), so between glints nothing animates at all. */
+/* The glint: a short bright stroke once round the edge, only while home-screen.js adds .glinting. It takes
+   the class off again at animationend, so between glints nothing animates. */
 .shield .glint {
   stroke: var(--glint);
   stroke-width: 3.4;
@@ -109,9 +110,9 @@
   }
 }
 
-/* A scan under way: a calm ring round the shield, home-screen.js's own .scanning and --progress (0 to 1, set only once
-   there's a share to show -- the counting phase has none, so the ring sweeps instead of claiming a share it
-   doesn't know yet). Never the amber of Worth a look, so the two states never read as the same thing. */
+/* A scan under way: a calm ring round the shield, from home-screen.js's .scanning and --progress (0 to 1).
+   --progress is set only once there's a share to show. The counting phase has none, so the ring sweeps.
+   The ring isn't amber, so it can't be mistaken for Worth a look. */
 .shield .scan-ring {
   fill: none;
   stroke: var(--g1);
@@ -139,7 +140,7 @@
   }
 }
 
-/* Worth a look: the seam turns amber and a small flag shows at the top right. Never red, never a siren. */
+/* Worth a look: the seam turns amber and a small flag shows at the top right. */
 .shield .flag {
   opacity: 0;
   transition: opacity 0.5s var(--ease);
@@ -166,7 +167,7 @@
   background: radial-gradient(closest-side, color-mix(in srgb, var(--warn-fill) 20%, transparent), transparent 75%);
 }
 
-/* Paused and not running: grey, dotted and still. Nothing to watch means nothing to move for. */
+/* Paused and not running: grey, dotted and still. */
 .shield[data-status="paused"]::before,
 .shield[data-status="notRunning"]::before {
   opacity: 0;
@@ -201,7 +202,7 @@
   .shield::before {
     transition: none;
   }
-  /* A share to show still shows, as a steady arc, not a transition; nothing spins while it's still counting. */
+  /* A share to show still shows as a steady arc. Nothing spins while it's still counting. */
   .shield.scanning .scan-ring {
     animation: none;
     transition: none;

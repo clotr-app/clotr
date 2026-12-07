@@ -1,6 +1,7 @@
-/* Clotr for Windows -- the note for your helper's overlay (helper-note-panel.js): a modal appended straight to <body>, so it
-   never shares a stylesheet rule with a .screen section. Everything inside it but this positioning and the print
-   rule below reuses the suite kit's own .panel, .glass, .toggles, .switch, .btn, .btn-row and .events table. */
+/* The overlay for the note for your helper (helper-note-panel.js) in Clotr for Windows. It's a modal
+   appended straight to <body>, so it shares no stylesheet rule with a .screen section. Apart from this
+   positioning and the print rule below, everything inside it reuses the suite kit's .panel, .glass,
+   .toggles, .switch, .btn, .btn-row and .events table. */
 
 .note-overlay {
   position: fixed;
@@ -66,9 +67,9 @@
   align-self: center;
 }
 
-/* helper-note-panel.js moves focus to the heading on open so a screen reader announces it every time, mouse-opened or not;
-   that focus() call lands after an await, which some browsers then always treat as focus-visible. This keeps
-   the heading's own outline tied to real keyboard focus, like the rest of the app's :focus-visible rule. */
+/* helper-note-panel.js moves focus to the heading on open, so a screen reader announces it every time.
+   That focus() call lands after an await, which some browsers then always treat as focus-visible. This
+   keeps the heading's outline tied to real keyboard focus, like the rest of the app's :focus-visible rule. */
 #note-heading:focus {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
@@ -78,9 +79,9 @@
   outline: none;
 }
 
-/* Printing the note (helper-note-panel.js's Print button): the live preview panel above, never Results, Settings or anything
-   else on the page. The same approach as main-window.css's body.printing-summary, simpler here since the overlay is
-   appended straight to <body> instead of nested under #main -- hiding its siblings is enough. */
+/* Printing the note with helper-note-panel.js's Print button sends only the live preview panel to paper.
+   It's the same approach as main-window.css's body.printing-summary. Since the overlay sits straight under
+   <body> instead of #main, hiding its siblings is enough. */
 @media print {
   body.printing-note > *:not(#clotr-note-overlay) {
     display: none;

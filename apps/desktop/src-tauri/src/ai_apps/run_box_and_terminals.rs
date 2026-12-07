@@ -1,9 +1,12 @@
-//! Which surface is in front: a place outside any AI app where a command just pasted is about to run. The Run box
-//! is matched the same way `ai_app_list.rs` matches an AI app -- never a window class alone, since plenty of ordinary
-//! dialogs share the Run box's own class, but the class plus who owns it. A terminal is matched by its program
-//! alone (`ai_app_list.rs`'s own list and `find`, reused on `apps/terminal-apps.json`), and only when the clipboard's own
-//! owner (`clipboard.rs`'s `owner_exe`) is a known browser -- a terminal is an everyday tool, so the card only shows when
-//! what's about to be pasted there was just copied from a web page, the shape a ClickFix-style lure takes.
+//! Which surface is in front, meaning a place outside any AI app where a command just pasted is about to run.
+//!
+//! The Run box is matched the way `ai_app_list.rs` matches an AI app, by its window class plus who owns it.
+//! The class alone isn't enough, since plenty of ordinary dialogs share it.
+//!
+//! A terminal is matched by its program alone, reusing `ai_app_list.rs`'s list shape and `find` on
+//! `apps/terminal-apps.json`. It counts only when the clipboard's owner (`owner_exe` in `clipboard.rs`) is a
+//! known browser. A terminal is an everyday tool, so the card shows only when what's about to be pasted there was
+//! just copied from a web page, the shape a ClickFix-style lure takes.
 
 use crate::ai_apps::ai_app_list;
 use std::path::PathBuf;
@@ -55,16 +58,16 @@ fn terminal_data() -> &'static str {
     TERMINAL_DATA.get_or_init(|| read_terminal_list(&terminal_list_paths()))
 }
 
-/// The terminals Clotr watches. Reuses `ai_app_list.rs`'s own list shape and parser: a terminal is matched the same way an
-/// AI app is, file name plus package or publisher.
+/// The terminals Clotr watches. It reuses `ai_app_list.rs`'s list shape and parser, so a terminal is matched the
+/// same way an AI app is, by file name plus package or publisher.
 pub fn built_in_terminals() -> Vec<ai_app_list::AiApp> {
     // The unit tests check the shipped file; a damaged copy on someone's PC means no terminals, never a crash.
     ai_app_list::parse(terminal_data()).unwrap_or_default()
 }
 
-/// Browsers Clotr recognizes as the clipboard's owner, to gate the terminal check (section 2's table). File name
-/// only: this never claims to identify a specific browser, only that a copy came from one of the ordinary ones
-/// people use, so a wrong guess here only changes whether a card shows, not what Clotr reads.
+/// Browsers Clotr recognizes as the clipboard's owner, to gate the terminal check. It goes by file name only.
+/// It doesn't identify a specific browser, just that a copy came from one of the ordinary ones people use.
+/// A wrong guess here only changes whether a card shows, not what Clotr reads.
 const KNOWN_BROWSERS: &[&str] = &[
     "chrome.exe",
     "msedge.exe",
@@ -82,8 +85,8 @@ fn copied_in_a_browser(clipboard_owner_exe: Option<&str>) -> bool {
     clipboard_owner_exe.is_some_and(|exe| KNOWN_BROWSERS.iter().any(|b| file_name(exe) == *b))
 }
 
-/// The surface's kind ("run", "terminal"; a browser's file box joins in a later build), or `None` when the window
-/// in front isn't one Clotr watches. `terminals` is `built_in_terminals()` in production, a fixture list in tests.
+/// The surface's kind, "run" or "terminal", or `None` when the window in front isn't one Clotr watches.
+/// `terminals` is `built_in_terminals()` in production, a fixture list in tests.
 /// `signer` is asked only when a terminal's file name matched and the entry names a publisher, and only once the
 /// clipboard's owner has already settled whether the gate is even open.
 pub fn find(
@@ -201,8 +204,8 @@ mod tests {
         );
     }
 
-    /// The real thing, not a stand-in signer: Windows' own console programs, on the built-in list, with the
-    /// publisher read from this PC (their signature is in Windows' catalogs, not inside the file).
+    /// Windows' own console programs on the built-in list, with the publisher read from this PC instead of a
+    /// stand-in signer. Their signature is in Windows' catalogs, not inside the file.
     #[test]
     fn windows_own_cmd_and_powershell_are_terminals_by_their_real_signature() {
         let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
@@ -277,8 +280,8 @@ mod tests {
         assert_eq!(run_box_owner_exe_from(&data), "explorer.exe");
     }
 
-    // A build run from outside the package (the Newest work launcher's) once found no list beside clotr.exe and
-    // panicked at start, so Clotr never opened. A missing or damaged list now means no terminals, never a crash.
+    // A build run from outside the package can find no list beside clotr.exe. A missing or damaged list means
+    // no terminals, and Clotr still opens.
     #[test]
     fn a_missing_or_damaged_terminal_list_falls_back_instead_of_crashing() {
         let dir = std::env::temp_dir().join(format!("clotr-terminal-list-test-{}", std::process::id()));

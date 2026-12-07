@@ -1,3 +1,4 @@
+// Runs one scan for the Scan screen. The walker hands over files and a pool of workers checks them.
 "use strict";
 
 (() => {
@@ -20,12 +21,9 @@
 
   // ---------- One scan: the runner ----------
 
-  // One scan: `start` starts the walk (scan_start), `readAll` reads every file it hands over through the
-  // workers and reports each one as it lands, `end` tells the walker the page is through (scan_end), `cancel`
-  // stops both the walker and the workers. A new ClotrScan() per run, so the Scan screen can start another
-  // the moment "Scan again" is pressed. A fresh 128-bit salt for this run alone, never the store's own salt
-  // and never written anywhere: it exists only in this closure, so it (and the fingerprints it made) are gone
-  // the moment this run object is, same as a cancelled or finished run's own file list.
+  // A fresh 128-bit salt for this run alone, separate from the store's own salt and never written anywhere.
+  // It exists only in the run's closure, so it and the fingerprints it made are gone the moment the run
+  // object is, like a cancelled or finished run's own file list.
   function randomSalt() {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -34,8 +32,8 @@
   // A file with nothing found and nothing in the way, shared by every clean copy instead of one object each.
   const CLEAN = Object.freeze({ found: {}, reason: null, fps: null });
 
-  // How long one file may take before its reader counts as stuck, the same as Clotr for Android. An honest
-  // file takes well under that: the slowest of the desktop's test files reads in about a tenth of a second,
+  // How long one file may take before its reader counts as stuck, the same as Clotr for Android. An ordinary
+  // file takes well under that. The slowest of the desktop's test files reads in about a tenth of a second,
   // and a text file at the 2 MiB cap in about three.
   const READ_LIMIT_MS = 20_000;
   // Readers that fail this many files in a row stop the scan, since something is wrong past any one file.
@@ -65,6 +63,10 @@
     };
   }
 
+  // One scan. `start` starts the walk (scan_start), `readAll` reads every file it hands over through the
+  // workers and reports each one as it lands, `end` tells the walker the page is through (scan_end), and
+  // `cancel` stops both the walker and the workers. Each run gets a new ClotrScan(), so the Scan screen can
+  // start another the moment "Scan again" is pressed.
   function ClotrScan({ workers: size = poolSize(), readLimitMs = READ_LIMIT_MS } = {}) {
     let workers = [];
     let cancelled = false;
@@ -105,13 +107,12 @@
       else idle.push(worker);
     }
 
-    // One file's bytes, from a worker: resolves with its kinds and counts, and `reason` when it couldn't
-    // actually be read -- "locked", "scan" (a PDF with no text layer) or "damaged" -- never a silent "nothing
-    // found" for a file Clotr never opened. `cancel()` can settle this same promise from outside: a
-    // terminated worker never fires another message of its own, so without that a Stop mid-read would strand
-    // readAll awaiting a reply that can now never come. A reader that raises an error, can't post its answer
-    // or runs past the limit settles it as stuck (TIMED_OUT or BROKE), so one file never holds the scan up
-    // for good.
+    // Checks one file's bytes in a worker. Resolves with its kinds and counts, plus a `reason` when it
+    // couldn't be read ("locked", "scan" for a PDF with no text layer, or "damaged"), so a file Clotr never
+    // opened doesn't pass as clean. `cancel()` can settle this same promise from outside. A terminated worker
+    // sends no more messages, so otherwise a Stop mid-read would leave readAll waiting for good. A reader
+    // that throws, can't post its answer or runs past the limit settles it as stuck (TIMED_OUT or BROKE), so
+    // one file can't hold the scan up.
     function askWorker(worker, file, bytes) {
       return new Promise((resolve) => {
         function settle(answer) {
@@ -166,16 +167,16 @@
 
     // ----- Reading every file -----
 
-    // Reads every file the walker hands over, several at once, a batch at a time in the order it found them,
-    // and asks for the next batch the moment this one lands, so the walker reads it off the disk while this
-    // one is checked (waiting until the end left every worker idle through each batch's reads). `onFile`
-    // hears each result as it lands (not quite in order, since a big file takes longer), for the Scan
-    // screen's feed, and `onRead` each file as its read begins, for the trace map; `onBatch` hears the
-    // walker's counts and its counted total after every batch, for the counts. Only the files the page still
-    // needs are kept: one with finds, for Results, and one it couldn't open, which a Full scan's record then
-    // leaves out. Every other file is let go, here and in the walker. A copy of a document already checked
-    // this run (the walker's `dupOf`) takes that result rather than being read again. Stops early at
-    // `cancel()`.
+    // Reads every file the walker hands over, several at once, a batch at a time in the order it found them.
+    // It asks for the next batch the moment this one lands, so the walker reads it off the disk while this
+    // one is checked. Waiting until the end would leave every worker idle through each batch's reads.
+    // `onFile` hears each result as it lands, for the Scan screen's feed. A big file takes longer, so that's
+    // not quite in order. `onRead` hears each file as its read begins, for the trace map, and `onBatch` the
+    // walker's counts and counted total after every batch.
+    // Only the files the page still needs are kept. One with finds goes to Results, and one it couldn't open
+    // is left out of a Full scan's record. Every other file is let go, here and in the walker. A copy of a
+    // document already checked this run (the walker's `dupOf`) takes that result instead of a second read.
+    // It stops early at `cancel()`.
     async function readAll(onFile, onBatch, onRead) {
       workers = Array.from({ length: size }, () => new Worker("check-my-files/scan-worker.js"));
       idle.push(...workers);
@@ -296,12 +297,11 @@
       return call("scan_end", { completed, unread: unread || [], flagged: flagged || [] });
     }
 
-    // Ends this run's side of the page: marks it stopped, then settles the reads still in flight (which
-    // clears their timers) instead of leaving readAll awaiting replies its terminated workers can never send,
-    // wakes a loop waiting for a free worker, and ends every worker. Each file in flight simply counts as not
-    // read, and since `cancelled` is set first, no late answer, error or time-out can start a reader, count a
-    // stuck file or reach the screen. readAll calls it on its way out, so a walker that fails mid-read leaves
-    // nothing behind either.
+    // Ends this run's side of the page. It marks the run stopped, settles the reads still in flight and
+    // clears their timers, so readAll isn't left waiting on terminated workers. It also wakes a loop waiting
+    // for a free worker and ends every worker. Each file in flight counts as not read. Since `cancelled` is
+    // set first, no late answer, error or time-out can start a reader, count a stuck file or reach the
+    // screen. readAll calls it on its way out, so a walker that fails mid-read leaves nothing behind either.
     function halt() {
       cancelled = true;
       stop();

@@ -7,10 +7,11 @@
 //!
 //! The walker asks about a folder before going in and about a file before handing it over. Everything here
 //! works on names the walker already has (a folder's own listing), so the only extra disk checks are one
-//! `pyvenv.cfg` look for a venv-shaped folder, one `CACHEDIR.TAG` look for a `target` folder, and one sibling
-//! look for a rare file name.
+//! `pyvenv.cfg` look for a venv-shaped folder, one `CACHEDIR.TAG` look for a `target` folder, one sibling
+//! look for a rare file name, and a look or two in or beside a folder whose name and place already match a
+//! Go module cache, Scoop, a Qt kit or a moved CurseForge folder.
 
-use std::path::Path;
+use std::path::{Component, Path, Prefix};
 
 // ---------- Verdicts ----------
 
@@ -23,7 +24,7 @@ pub enum Verdict {
     Vault,
     /// An installed program or game: what a setup or a game store put there, not the person's own files.
     Program,
-    /// Sign-in material by design (`.ssh`, `.aws`): left out unless the developer switch is on.
+    /// A folder made to hold sign-in material, like `.ssh` or `.aws`. Left out unless the developer switch is on.
     Secret,
     /// What an app keeps for itself while it works: a cache, a log, a temp file, a browser's page storage, an
     /// AI coding tool's history. Timestamps and IDs in these read like phone and card numbers, and none of it
@@ -56,6 +57,9 @@ pub const AI_TOOL_DIRS: &[&str] = &[
     ".ollama",
     ".lmstudio",
 ];
+
+/// AI coding tools only Windows has: Clotr for Android's port of this list leaves them out.
+const WINDOWS_AI_TOOL_DIRS: &[&str] = &[".trae"];
 
 /// The files those tools keep loose instead: Claude Code's settings and project history in the home folder
 /// (and its backups), and aider's chat history in each project it worked in.
@@ -101,7 +105,9 @@ const APPDATA_DIRS: &[&str] = &[
 /// A folder an app keeps for itself, by its lower-case name: an AI coding tool's own folder anywhere, or one
 /// of the working folders above when it sits inside `AppData`.
 pub fn app_folder(lower: &str, in_appdata: bool) -> bool {
-    AI_TOOL_DIRS.contains(&lower) || (in_appdata && APPDATA_DIRS.contains(&lower))
+    AI_TOOL_DIRS.contains(&lower)
+        || WINDOWS_AI_TOOL_DIRS.contains(&lower)
+        || (in_appdata && APPDATA_DIRS.contains(&lower))
 }
 
 /// What a folder's own listing says about it being a cache or a database an app keeps for itself, noted entry
@@ -179,6 +185,11 @@ const CACHE_CHILDREN: &[(&str, &[&str])] = &[
     ("nuget", &["v3-cache"]),
     ("vcpkg", &["archives"]),
 ];
+
+/// Build tools only a PC runs, Nx's cache and .NET's installed tools: Clotr for Android's port of the two
+/// lists above leaves them out.
+const WINDOWS_DEV_DIRS: &[&str] = &[".nx"];
+const WINDOWS_CACHE_CHILDREN: &[(&str, &[&str])] = &[(".dotnet", &["tools"])];
 
 const VENV_NAMES: &[&str] = &[".venv", "venv", "env", ".env", "virtualenv", ".virtualenv"];
 
@@ -301,7 +312,7 @@ pub fn project_marker(lower: &str, is_dir: bool) -> bool {
 }
 
 /// Code a test runner picks up by its name (`patterns.test.js`, `smoke-test.js`, `test_app.py`,
-/// `scan_test.go`): a folder holding one is a developer's, and its made-up keys are there on purpose.
+/// `scan_test.go`). A folder holding one is a developer's, and its made-up keys are meant to be there.
 fn test_script(lower: &str) -> bool {
     const CODE: &[&str] = &[
         "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "go", "rb", "rs", "java", "kt", "cs", "php",
@@ -318,8 +329,9 @@ fn test_script(lower: &str) -> bool {
 
 // ---------- A folder's verdict ----------
 
-/// A folder, by its lower-case name, its parent's lower-case name and what sat beside it. `dir` is only used
-/// for the two proofs that need a look inside (a venv's `pyvenv.cfg`, Cargo's tag in `target`).
+/// A folder, by its lower-case name, its parent's lower-case name and what sat beside it. `dir` gives the
+/// folders above it, and a look inside only for a folder whose name already matches (a venv's `pyvenv.cfg`,
+/// Cargo's tag in `target`, a Qt kit's `mkspecs`).
 pub fn folder(lower: &str, parent: &str, siblings: &Siblings, dir: &Path) -> Verdict {
     if lower.ends_with(".opvault")
         || lower.ends_with(".agilekeychain")
@@ -329,20 +341,44 @@ pub fn folder(lower: &str, parent: &str, siblings: &Siblings, dir: &Path) -> Ver
     {
         return Verdict::Vault;
     }
-    if DEV_DIRS.contains(&lower) || lower.ends_with(".egg-info") || lower.ends_with(".dist-info") {
+    if DEV_DIRS.contains(&lower)
+        || WINDOWS_DEV_DIRS.contains(&lower)
+        || lower.ends_with(".egg-info")
+        || lower.ends_with(".dist-info")
+    {
         return Verdict::Dev;
     }
     if PROGRAM_DIRS.contains(&lower)
         || PROGRAM_CHILDREN.iter().any(|(home, kids)| *home == parent && kids.contains(&lower))
         || (lower == "extensions" && siblings.browser_profile)
+        || scoop_install(lower, parent, dir, &["apps", "buckets"])
+        || curseforge_minecraft(lower, parent, dir)
+        || amd_installer(lower, parent, dir)
     {
         return Verdict::Program;
     }
     if secret_folder(lower) {
         return Verdict::Secret;
     }
-    if CACHE_CHILDREN.iter().any(|(home, kids)| *home == parent && kids.contains(&lower)) {
+    if CACHE_CHILDREN.iter().any(|(home, kids)| *home == parent && kids.contains(&lower))
+        || WINDOWS_CACHE_CHILDREN.iter().any(|(home, kids)| *home == parent && kids.contains(&lower))
+        || scoop_install(lower, parent, dir, &["cache"])
+    {
         return Verdict::Dev;
+    }
+    if lower == "mod"
+        && parent == "pkg"
+        && (dir
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.file_name())
+            .is_some_and(|n| n.eq_ignore_ascii_case("go"))
+            || dir.join("cache").join("download").is_dir())
+    {
+        return Verdict::Dev;
+    }
+    if qt_kit(lower, parent, dir) {
+        return Verdict::Program;
     }
     let proven = match lower {
         "target" => {
@@ -395,6 +431,106 @@ const PROGRAM_CHILDREN: &[(&str, &[&str])] = &[
     (".cursor", &["extensions"]),
     (".windsurf", &["extensions"]),
 ];
+
+/// The name of the folder two levels up, lower-cased: `curseforge` for `curseforge\minecraft\Instances`.
+fn grandparent_name(dir: &Path) -> Option<String> {
+    let grandparent = dir.parent()?.parent()?;
+    Some(grandparent.file_name()?.to_string_lossy().to_lowercase())
+}
+
+/// Scoop's own folders (`scoop\apps`, `scoop\buckets`, `scoop\cache`), proven by the `shims` folder Scoop
+/// keeps beside them. A `Scoop` folder of one's own, with its own `apps` or `cache`, is read.
+fn scoop_install(lower: &str, parent: &str, dir: &Path, kids: &[&str]) -> bool {
+    if parent != "scoop" || !kids.contains(&lower) {
+        return false;
+    }
+    dir.parent().is_some_and(|scoop| scoop.join("shims").is_dir())
+}
+
+/// CurseForge's Minecraft installs: `curseforge\minecraft\Instances` and the folders beside it. A plain
+/// `Minecraft` folder of one's own, with backups or notes in it, is read. When CurseForge was moved
+/// elsewhere, its `Install` and `Instances` folders side by side are taken as CurseForge's.
+fn curseforge_minecraft(lower: &str, parent: &str, dir: &Path) -> bool {
+    const KIDS: &[&str] = &["instances", "backups", "install"];
+    if parent != "minecraft" || !KIDS.contains(&lower) {
+        return false;
+    }
+    if grandparent_name(dir).as_deref() == Some("curseforge") {
+        return true;
+    }
+    let Some(minecraft) = dir.parent() else {
+        return false;
+    };
+    minecraft.join("Install").is_dir() && minecraft.join("Instances").is_dir()
+}
+
+/// What AMD's driver installer unpacks into `C:\AMD`, at the top of a drive. An `AMD` folder anywhere
+/// else is one a person made, and read.
+fn amd_installer(lower: &str, parent: &str, dir: &Path) -> bool {
+    const KIDS: &[&str] = &["amd-software-installer", "chipset_software", "chipset_software_backup"];
+    if parent != "amd" || !KIDS.contains(&lower) {
+        return false;
+    }
+    let Some(drive) = dir.parent().and_then(Path::parent) else {
+        return false;
+    };
+    drive_top(drive)
+}
+
+/// The top of a drive with a letter (`C:\`, or `/` where paths have none), not a `\\server\share`.
+fn drive_top(path: &Path) -> bool {
+    if path.parent().is_some() {
+        return false;
+    }
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
+        Some(Component::RootDir) => true,
+        _ => false,
+    }
+}
+
+// ---------- Qt kits ----------
+
+/// How Qt's installer names a kit folder: `msvc2019_64`, `mingw_64`, `gcc_64`, `android_arm64_v8a`.
+const QT_KIT_PREFIXES: &[&str] = &[
+    "msvc",
+    "mingw",
+    "llvm-mingw",
+    "gcc_",
+    "clang_",
+    "android",
+    "wasm_",
+    "winrt_",
+    "linux_gcc_",
+    "macos",
+    "ios",
+];
+
+/// The folder Qt's installer fills: `Qt`, or Qt 5's older `Qt5.12.0`.
+fn qt_folder(name: &str) -> bool {
+    name.strip_prefix("qt").is_some_and(|rest| rest.is_empty() || qt_version(rest))
+}
+
+/// A Qt version folder: `6.5.3`, `5.15.2`.
+fn qt_version(name: &str) -> bool {
+    name.starts_with(|first: char| first.is_ascii_digit())
+        && name.contains('.')
+        && name.chars().all(|c| c.is_ascii_digit() || c == '.')
+}
+
+/// A Qt kit where Qt's installer puts it (`Qt\6.5.3\msvc2019_64`, or `Qt5.12.0\5.12.0\mingw73_64`),
+/// proven by its `mkspecs` and `bin`. The disk is only checked once the name, the version folder and the
+/// `Qt` folder above it already match, so the other folders of a scan cost nothing extra.
+fn qt_kit(lower: &str, parent: &str, dir: &Path) -> bool {
+    let kit_name = QT_KIT_PREFIXES.iter().any(|prefix| lower.starts_with(prefix));
+    if !kit_name || !qt_version(parent) {
+        return false;
+    }
+    if !grandparent_name(dir).is_some_and(|name| qt_folder(&name)) {
+        return false;
+    }
+    dir.join("mkspecs").is_dir() && dir.join("bin").is_dir()
+}
 
 /// Files only an installer, a game store or a game engine leaves in a program's own folder.
 const PROGRAM_FILES: &[&str] = &[
@@ -517,7 +653,7 @@ const SECRET_DIRS: &[&str] = &[
     "usersecrets",
 ];
 
-/// Files that hold a key or a password by design, by exact name.
+/// Files made to hold a key or a password, by exact name.
 pub const SECRET_NAMES: &[&str] = &[
     // SSH private keys, which a key generator saves with no extension.
     "id_rsa",
@@ -990,5 +1126,124 @@ mod tests {
         assert_eq!(folder("programs", "documents", &none, nowhere), Verdict::Read, "a folder of one's own");
         assert_eq!(folder("extensions", "default", &with(&["preferences"]), nowhere), Verdict::Program);
         assert_eq!(folder("extensions", "work", &none, nowhere), Verdict::Read);
+
+        assert!(app_folder(".trae", false));
+        assert!(!app_folder(".notes", false));
+        assert_eq!(folder(".nx", "workspace", &none, nowhere), Verdict::Dev);
+        assert_eq!(folder("tools", ".dotnet", &none, nowhere), Verdict::Dev);
+        assert_eq!(
+            folder("mod", "pkg", &none, Path::new("C:/Users/me/Go/pkg/mod")),
+            Verdict::Dev
+        );
+        assert_eq!(
+            folder("mod", "pkg", &none, Path::new("C:/Users/me/notes/pkg/mod")),
+            Verdict::Read
+        );
+    }
+
+    #[test]
+    fn scoops_folders_are_skipped_beside_its_shims_and_a_scoop_folder_of_ones_own_is_read() {
+        let none = Siblings::default();
+        let dir = temp_dir("scoop");
+        let scoop = dir.join("scoop");
+        fs::create_dir_all(scoop.join("shims")).unwrap();
+        assert_eq!(folder("cache", "scoop", &none, &scoop.join("cache")), Verdict::Dev);
+        assert_eq!(folder("apps", "scoop", &none, &scoop.join("apps")), Verdict::Program);
+        assert_eq!(folder("buckets", "scoop", &none, &scoop.join("buckets")), Verdict::Program);
+        let own = dir.join("Documents").join("Scoop");
+        for n in ["apps", "buckets", "cache"] {
+            assert_eq!(folder(n, "scoop", &none, &own.join(n)), Verdict::Read, "{n} of one's own");
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_qt_kit_is_skipped_only_where_qts_installer_puts_it() {
+        let none = Siblings::default();
+        let dir = temp_dir("qt");
+        let kit = dir.join("Qt").join("6.5.3").join("msvc2019_64");
+        let own = dir.join("Documents").join("tools");
+        for folder in [&kit, &own] {
+            fs::create_dir_all(folder.join("mkspecs")).unwrap();
+            fs::create_dir_all(folder.join("bin")).unwrap();
+        }
+        assert_eq!(folder("msvc2019_64", "6.5.3", &none, &kit), Verdict::Program);
+        for name in ["mingw_64", "gcc_64", "clang_64", "android_arm64_v8a", "wasm_singlethread"] {
+            let other = dir.join("Qt").join("6.5.3").join(name);
+            fs::create_dir_all(other.join("mkspecs")).unwrap();
+            fs::create_dir_all(other.join("bin")).unwrap();
+            assert_eq!(folder(name, "6.5.3", &none, &other), Verdict::Program, "{name}");
+        }
+        assert_eq!(folder("tools", "documents", &none, &own), Verdict::Read, "mkspecs and bin of one's own");
+        assert_eq!(folder("bin", "tools", &none, &own.join("bin")), Verdict::Read, "bin beside mkspecs");
+        assert_eq!(
+            folder("msvc2019_64", "builds", &none, &kit),
+            Verdict::Read,
+            "a kit name outside a version folder"
+        );
+        let old = dir.join("Qt5.12.0").join("5.12.0").join("mingw73_64");
+        let llvm = dir.join("Qt").join("6.8.0").join("llvm-mingw_64");
+        let notes = dir.join("Docs").join("1.2").join("iosapp");
+        for folder in [&old, &llvm, &notes] {
+            fs::create_dir_all(folder.join("mkspecs")).unwrap();
+            fs::create_dir_all(folder.join("bin")).unwrap();
+        }
+        assert_eq!(folder("mingw73_64", "5.12.0", &none, &old), Verdict::Program, "Qt 5's layout");
+        assert_eq!(folder("llvm-mingw_64", "6.8.0", &none, &llvm), Verdict::Program);
+        assert_eq!(folder("iosapp", "1.2", &none, &notes), Verdict::Read, "no Qt folder above");
+        let qtile = dir.join("qtile").join("6.5.3").join("msvc2019_64");
+        fs::create_dir_all(qtile.join("mkspecs")).unwrap();
+        fs::create_dir_all(qtile.join("bin")).unwrap();
+        assert_eq!(folder("msvc2019_64", "6.5.3", &none, &qtile), Verdict::Read, "a folder only starting qt");
+        let empty = dir.join("Qt").join("6.5.3").join("mingw_81");
+        fs::create_dir_all(&empty).unwrap();
+        assert_eq!(folder("mingw_81", "6.5.3", &none, &empty), Verdict::Read, "a kit name with no mkspecs");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn curseforges_minecraft_folders_are_skipped_and_a_minecraft_folder_of_ones_own_is_read() {
+        let none = Siblings::default();
+        let curseforge = Path::new("C:/Users/me/curseforge/minecraft");
+        for n in ["instances", "backups", "install"] {
+            assert_eq!(folder(n, "minecraft", &none, &curseforge.join(n)), Verdict::Program, "{n}");
+        }
+        let own = Path::new("C:/Users/me/Documents/Minecraft");
+        for n in ["instances", "backups", "install"] {
+            assert_eq!(folder(n, "minecraft", &none, &own.join(n)), Verdict::Read, "{n} of one's own");
+        }
+
+        let dir = temp_dir("minecraft");
+        let moved = dir.join("Games").join("Minecraft");
+        fs::create_dir_all(moved.join("Install")).unwrap();
+        fs::create_dir_all(moved.join("Instances")).unwrap();
+        let backups = moved.join("Backups");
+        assert_eq!(folder("backups", "minecraft", &none, &backups), Verdict::Program, "CurseForge moved");
+        let mine = dir.join("Documents").join("Minecraft");
+        fs::create_dir_all(mine.join("Instances")).unwrap();
+        let worlds = mine.join("Instances");
+        assert_eq!(folder("instances", "minecraft", &none, &worlds), Verdict::Read, "no Install beside");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn amds_installer_folders_are_skipped_only_at_the_top_of_a_drive() {
+        let none = Siblings::default();
+        for n in ["amd-software-installer", "chipset_software", "chipset_software_backup"] {
+            let at_drive = Path::new("/AMD").join(n);
+            assert_eq!(folder(n, "amd", &none, &at_drive), Verdict::Program, "{n}");
+            let own = Path::new("/Users/me/Documents/AMD").join(n);
+            assert_eq!(folder(n, "amd", &none, &own), Verdict::Read, "{n} of one's own");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn amds_installer_folders_on_a_network_share_are_read() {
+        let none = Siblings::default();
+        let drive = Path::new("C:\\AMD\\Chipset_Software");
+        assert_eq!(folder("chipset_software", "amd", &none, drive), Verdict::Program);
+        let share = Path::new("\\\\server\\share\\AMD\\Chipset_Software");
+        assert_eq!(folder("chipset_software", "amd", &none, share), Verdict::Read);
     }
 }

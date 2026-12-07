@@ -1,6 +1,7 @@
-// apps/desktop/NOTICE: everything Clotr for Windows is made of or runs on, one line each, with its licence. The Rust
-// crates are read from Cargo.lock as built for Windows (cargo metadata), so the list can't fall behind: npm test in
-// apps/desktop fails when it has (node tools/notice.js --check), and node tools/notice.js writes it again.
+// Writes apps/desktop/NOTICE, everything Clotr for Windows is made of or runs on, one line each, with its
+// licence. The Rust crates are read from Cargo.lock as built for Windows (cargo metadata), so the list
+// can't fall behind. npm test in apps/desktop fails when it has (node tools/notice.js --check), and
+// node tools/notice.js writes it again.
 "use strict";
 
 const fs = require("fs");

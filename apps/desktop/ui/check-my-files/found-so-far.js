@@ -1,7 +1,8 @@
-// Clotr for Windows — the Scan screen's Found so far: the same groups Results uses (finding-groups.js), compact and
-// folded, filled a find at a time while a scan runs. Groups keep their order of harm and rows are only ever added
-// below what's already there, so the line someone is reading never moves under them. Each group shows its first
-// 25 files and then just counts the rest; Results has them all when the scan ends.
+// The Scan screen's Found so far in Clotr for Windows. It shows the same groups Results uses
+// (finding-groups.js), compact and folded, filled a find at a time while a scan runs. Groups keep their
+// order of harm and rows are only ever added below what's already there, so the line someone is reading
+// never moves under them. Each group shows its first 25 files and then counts the rest. Results has them
+// all when the scan ends.
 "use strict";
 
 (() => {
@@ -75,10 +76,11 @@
     return parts.join(" · ");
   }
 
-  // One find in: a row in its group (or, past the first 25, one more in the group's count), or, for an exact copy
-  // of a file already in, one more place on that file's row. Answers the kinds as words, for the live line.
+  // Adds one find as a row in its group, or past the first 25 as one more in the group's count. An exact
+  // copy of a file already in adds one more place to that file's row instead. Returns the kinds as words,
+  // for the live line.
   function add(host, file) {
-    // scan-screen.js empties the list itself when a scan starts or the screen resets: an empty list is a new feed.
+    // scan-screen.js empties the list when a scan starts or the screen resets. An empty list is a new feed.
     if (!states.has(host) || host.childElementCount === 0) reset(host);
     const state = states.get(host);
     const F = globalThis.ClotrFindings;

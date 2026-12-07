@@ -1,12 +1,14 @@
-// Clotr for Windows — Look back: the Scan screen's third pick asks for the export and reads it, through the
-// same worker and readers Check my files uses (scan-worker.js's readLookback()), with the same words and
-// logic as the extension's own lookback.js. The reading step lives on the Scan screen (tool tabs, the drop
-// zone, the progress bar and feed), the same real estate as Check my files' trace map; the finished result
-// renders into the Results screen's own "Chats that hold private details" section (render() below), the same
-// way scan-screen.js's finish() hands Check my files' list to results-screen.js. Nothing here is written to storage: the
-// result lives in memory until "Forget these results" or another pick is chosen. "Open the chat" and the
-// tool/help links never reach `ShellExecuteW` straight from this page: every one of them goes through
-// `open_lookback_link` (allowed_links.rs), which checks it again with `lookback_link_ok()` before opening it.
+// Look back in Clotr for Windows, the Scan screen's third pick. It asks for an AI tool's export and reads
+// it through the same worker and readers Check my files uses (scan-worker.js's readLookback()), with the
+// same words and logic as the extension's own lookback.js.
+//
+// The reading step lives on the Scan screen, in the space Check my files' trace map uses. render() puts the
+// finished result into the Results screen's "Chats that hold private details" section, the same way
+// scan-screen.js's finish() hands Check my files' list to results-screen.js.
+//
+// The result stays in memory only, until "Forget these results" or another pick. "Open the chat" and the
+// tool and help links all go through `open_lookback_link` (allowed_links.rs), which checks each one again
+// with `lookback_link_ok()` before `ShellExecuteW` opens it.
 "use strict";
 
 (() => {
@@ -25,9 +27,9 @@
 
   // ---------- Colour and the one teaser line ----------
 
-  // The same three groups the extension's own lookback.js uses: red for a key or an ID number, orange ("soon"
-  // in the kit's own tag palette) for what scammers ask for, lemon ("test") for everything else personal.
-  // Exported so a Node test can check them with no DOM.
+  // The same three groups the extension's own lookback.js uses. Red is for a key or an ID number. Orange is
+  // for what scammers ask for, and lemon for everything else personal. The kit's tag palette calls those two
+  // "soon" and "test". Exported so a Node test can check them without a DOM.
   const RED_KINDS = new Set([
     "private_key",
     "aws_access_key",
@@ -94,8 +96,8 @@
     "medical_record",
   ]);
 
-  // Red is the hand list plus every key in the engine's credentials group (finding-groups.js's isKeyKind), except a
-  // password, which stays orange.
+  // Red is the hand list plus every key in the engine's credentials group (finding-groups.js's isKeyKind).
+  // A password stays orange.
   function isRed(kindId) {
     if (RED_KINDS.has(kindId)) return true;
     if (AMBER_KINDS.has(kindId)) return false;
@@ -108,9 +110,8 @@
     return "test";
   }
 
-  // The one teaser line for a card's most serious kind found: red first, then a password, then an ID number,
-  // then a photo's place; a kind none of those cover (an address, an email, a phone…) gets no teaser, just
-  // its tags.
+  // The one teaser line for a card's most serious kind. Red comes first, then a password, then an ID number,
+  // then a photo's place. Any other kind, like an address or a phone number, gets only its tags.
   function teaserFor(kinds) {
     const ids = Object.keys(kinds);
     if (ids.some((kind) => isRed(kind) && !TEASER_ID_KINDS.has(kind))) return W.t("ws.whyKey");
@@ -143,8 +144,8 @@
     return makeNode("span", { className: `tag ${tagClass(kindId)}`, textContent: countText || labelName(kindId) });
   }
 
-  // lookback-core.js's WHERE is always one of these five fixed English strings: an internal contract with
-  // that file, matched here by exact value, never translated or guessed from a locale.
+  // lookback-core.js's WHERE is always one of these five fixed English strings. They're matched here by exact
+  // value, since they're a contract with that file and aren't translated.
   const WHERE_WORD = {
     "your message": "ws.lbWhereMessage",
     "a message you later edited": "ws.lbWhereEdited",
@@ -181,8 +182,8 @@
 
   // ---------- Links ----------
 
-  // Every address this screen can ever ask Rust to open: `open_lookback_link` checks it again with
-  // `lookback_link_ok()` before it ever reaches ShellExecuteW (allowed_links.rs).
+  // Every address this screen asks Rust to open. `open_lookback_link` checks it again with
+  // `lookback_link_ok()` before it reaches ShellExecuteW (allowed_links.rs).
   function openLink(url) {
     if (url) call("open_lookback_link", { url }).catch(() => {});
   }
@@ -596,7 +597,7 @@
       const byDay = result.grouping === "day" || result.format === "gemini";
       actions.append(linkButton(byDay ? W.t("ws.lbOpenActivity") : W.t("ws.openChat"), chat.link));
     }
-    // The deletion-letter panel (openLetterPanel, res-letter) stays out of v1's UI: no button opens it here.
+    // The deletion-letter panel (openLetterPanel, res-letter) isn't in the UI yet, so no button opens it.
     body.append(actions);
     details.append(body);
     return details;
@@ -978,17 +979,16 @@
   }
 
   async function chooseFile() {
-    // Testing only: a dk-test-app build with CLOTR_LOOKBACK_FIXTURE set hands back a fixture's bytes
-    // directly, the same way scan_start substitutes CLOTR_SCAN_ROOT for a test; a real build's command always
-    // refuses, so this never changes what a real click does there. The fixture is always Claude's own
-    // one-file export (its whole conversations.json), so there's nothing else to name it from.
+    // A dk-test-app build with CLOTR_LOOKBACK_FIXTURE set hands back a fixture's bytes, the same way
+    // scan_start swaps in CLOTR_SCAN_ROOT for a test. A real build's command always refuses, so a real
+    // click works as usual. The fixture is always Claude's one-file export, its conversations.json.
     try {
       const bytes = await call("lookback_dk_fixture");
       const name = "conversations.json";
       beginRead("json", [{ name, file: new File([new Uint8Array(bytes)], name) }]);
       return;
     } catch {
-      /* a real build, or no fixture set: the ordinary native picker */
+      /* A real build, or no fixture set, so the native picker opens. */
     }
     $("lb-file-input").click();
   }
@@ -1154,8 +1154,7 @@
     target.textContent = Date.now() - row.t >= 30 * DAY_MS ? `${base} ${W.t("ws.runAgainWhenReady")}` : base;
   }
 
-  // openLetterPanel: kept reachable here for when the deletion letter returns to the UI; nothing calls it
-  // yet.
+  // openLetterPanel stays reachable for when the deletion letter returns to the UI. Nothing calls it yet.
   globalThis.ClotrLookback = {
     draw,
     wire,

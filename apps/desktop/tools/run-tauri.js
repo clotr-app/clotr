@@ -1,6 +1,6 @@
-// The Tauri command line with Rust's tools found by tools/rust-toolchain.js:
-// npm run dev (Clotr for Windows built from these files and started, rebuilt as the code changes) and npm run build
-// (target/release/clotr.exe, no installer: the store package is made with its own signing, later).
+// The Tauri command line, with the Rust tools tools/rust-toolchain.js finds. npm run dev builds Clotr for
+// Windows from these files, starts it and rebuilds it as the code changes. npm run build makes
+// target/release/clotr.exe with no installer, and tools/msix.ps1 packs the Store package from it.
 "use strict";
 
 const fs = require("fs");

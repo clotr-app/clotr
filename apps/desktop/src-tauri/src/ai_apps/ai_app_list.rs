@@ -5,11 +5,11 @@
 //! the publisher its file is signed by. A file name alone is never enough, so a program that merely calls
 //! itself ChatGPT.exe is not treated as ChatGPT.
 //!
-//! A maker whose every desktop app is an AI app (named once in the shared `makers` list) skips the file-name
-//! gate entirely: any program signed by that maker, or packaged under a Store family ending in its publisher
-//! id, is one of its apps -- a rename of the exe, its Store package or its product line (ChatGPT.exe becoming
-//! Codex.exe) never drops it off the list. A maker who ships other software too (Microsoft) still needs the
-//! file name plus its package or publisher, since it never names a `maker`.
+//! A maker whose every desktop app is an AI app, named once in the shared `makers` list, skips the file-name
+//! gate. Any program signed by that maker, or packaged under a Store family ending in its publisher id, is one
+//! of its apps. So a rename of the exe, its Store package or its product line, like ChatGPT.exe becoming
+//! Codex.exe, keeps it on the list. A maker who ships other software too, like Microsoft, has no `maker` entry
+//! and still needs the file name plus its package or publisher.
 
 use serde::Deserialize;
 
@@ -17,10 +17,10 @@ use serde::Deserialize;
 
 const BUILT_IN: &str = include_str!("../../../../ai-apps.json");
 
-/// A company whose every desktop app is an AI app (OpenAI, Anthropic): `find` matches any program it signed,
-/// or packaged under a Store family ending in `_<publisherId>`, before it ever looks at a file's own name.
-/// Never written for a maker who ships other software too (Microsoft, for Copilot): there, an app's own
-/// `windows` entry (exe plus package or publisher) stays the gate.
+/// A company whose every desktop app is an AI app, like OpenAI or Anthropic. `find` matches any program it
+/// signed, or packaged under a Store family ending in `_<publisherId>`, before it looks at a file's own name.
+/// A maker who ships other software too, like Microsoft for Copilot, gets no entry here. Its app's own
+/// `windows` entry, an exe plus a package or publisher, stays the gate.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Maker {
     pub id: String,
@@ -169,9 +169,8 @@ pub fn built_in() -> Vec<AiApp> {
     apps
 }
 
-/// Every maker the built-in list names, whether or not an app currently claims it -- the safety net for a
-/// maker entry added before its product does, or for a maker's signer showing up on a program no app yet
-/// lists.
+/// Every maker the built-in list names, whether or not an app currently claims it. It's the safety net for a
+/// maker entry added before its product, or for a maker's signer showing up on a program no app lists yet.
 pub fn built_in_makers() -> Vec<Maker> {
     let list: List = serde_json::from_str(BUILT_IN).expect("apps/ai-apps.json is checked by the unit tests");
     list.makers
@@ -186,8 +185,8 @@ pub struct Program<'a> {
     pub package_family: Option<&'a str>,
 }
 
-/// The program's own file name, with no folder in front of it -- the only part of the exe's path `find` or a
-/// maker-level match ever reads to pick what to call it.
+/// The program's own file name, with no folder in front of it. It's the only part of the exe's path that `find`
+/// or a maker-level match reads to pick what to call it.
 pub fn file_name(exe_path: &str) -> &str {
     exe_path.rsplit(['\\', '/']).next().unwrap_or("")
 }
@@ -212,12 +211,11 @@ pub fn find<'a>(
     let file = file_name(program.exe_path);
     let mut signed_by: Option<Option<String>> = None;
 
-    // Rung one: a maker whose every desktop app is an AI app matches on its signer, or on a Store package
-    // family ending in its publisher id, before any app's own file name is even looked at -- a rename of the
-    // exe or its package (ChatGPT.exe becoming Codex.exe) never drops it off the list. The package family is
-    // checked across every maker first, and the signer only asked (once, cached) if none of them matched by
-    // family -- so a package match never pays for a signature read, whichever maker's entry happens to come
-    // first in the list.
+    // Rung one. A maker whose every desktop app is an AI app matches on its signer, or on a Store package
+    // family ending in its publisher id, before any app's own file name is looked at. So a rename of the exe
+    // or its package, like ChatGPT.exe becoming Codex.exe, keeps it on the list.
+    // The package family is checked across every maker first, and the signer is asked once, cached, only if
+    // none matched by family. A package match then never pays for a signature read, whatever the list order.
     if let Some(have) = program.package_family {
         for app in apps {
             let Some(maker) = &app.maker else { continue };
@@ -509,9 +507,9 @@ mod tests {
         assert!(parse(two_makers_share_an_id).is_err());
     }
 
-    /// Rung one's safety net needs its own fixture: every maker the built-in list ships (OpenAI, Anthropic)
-    /// is already claimed by an app, so `find` alone would always catch them -- a maker with no app proves
-    /// `find_known_maker` still fires once a future maker entry is added ahead of its product.
+    /// Rung one's safety net needs its own fixture. Every maker the built-in list ships is already claimed by
+    /// an app, so `find` alone would always catch them. A maker with no app proves `find_known_maker` still
+    /// fires once a future maker entry is added ahead of its product.
     fn fixture_makers() -> Vec<Maker> {
         vec![Maker {
             id: "fixture".into(),

@@ -1,9 +1,9 @@
-//! Moves one scanned file to the Recycle Bin, with Undo (research 4-10): the scan itself only ever reads, and a
-//! file changes only once the person presses a button that names what it does. `trash` carries out the move
-//! through Windows' own Recycle Bin (`IFileOperation`, the same path Explorer's own Delete uses), never a
-//! permanent delete, and keeps enough to put the file straight back. Open to every kind Results shows a look at
-//! not only a text file's own password, code or key find: the one guard that matters here is the same one
-//! `move_somewhere_private.rs` uses, a file that changed size or modified time since the scan recorded it.
+//! Moves one scanned file to the Recycle Bin, with Undo. The scan itself only reads, and a file changes only once
+//! the person presses a button that names what it does. `trash` carries out the move through Windows' own
+//! Recycle Bin with `IFileOperation`, the same path Explorer's Delete uses, so nothing is deleted for good, and
+//! it keeps enough to put the file straight back.
+//! It's open to every kind of find Results shows. The one guard that matters is the one
+//! `move_somewhere_private.rs` uses too, refusing a file that changed size or modified time since the scan.
 
 use std::fs;
 use std::os::windows::fs::MetadataExt;
@@ -12,8 +12,8 @@ use trash::{os_limited, TrashItem};
 
 /// Sends one file to the Recycle Bin and hands back the item `restore` needs. The item is found by its own
 /// original path, picking the most recently deleted match, since this call is itself what just put it there.
-/// Refuses a file that changed size or modified time since the scan recorded it (`recorded`, from
-/// `ScanRun::stamp_of`): the scan's own list might not match what's really there anymore.
+/// It refuses a file that changed size or modified time since the scan recorded it in `recorded`, from
+/// `ScanRun::stamp_of`, since the scan's list might not match what's really there anymore.
 pub fn recycle(path: &Path, recorded: (u64, u64)) -> Result<TrashItem, String> {
     let meta = fs::metadata(path).map_err(|_| "not-found".to_string())?;
     if (meta.len(), meta.last_write_time()) != recorded {
@@ -76,8 +76,8 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    // *Move to the Recycle Bin* now opens to every kind, not only a text file's own key or password find, so
-    // this guard is what keeps every one of them from acting on a file the scan's list no longer matches.
+    // *Move to the Recycle Bin* is open to every kind of find, so this guard is what keeps each of them from
+    // acting on a file the scan's list no longer matches.
     #[test]
     fn a_file_changed_since_the_scan_is_refused_with_a_reason_never_recycled() {
         let dir = temp_dir("changed");

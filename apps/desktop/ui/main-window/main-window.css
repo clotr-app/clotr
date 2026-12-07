@@ -1,7 +1,7 @@
-/* Clotr for Windows' main window: its layout uses theme.css's tokens and UI components.
-   A sidebar of six sections leads to one screen at a time. Below 1080 px wide, the sidebar shrinks to icons,
-   each keeping its name for screen readers and as a tooltip. Only transform and opacity move; under reduced
-   motion nothing does. */
+/* The main window of Clotr for Windows, laid out with theme.css's tokens and UI components.
+   A sidebar of six sections leads to one screen at a time. Below 1080 px wide the sidebar shrinks to icons,
+   and each keeps its name for screen readers and as a tooltip. Only transform and opacity move, and under
+   reduced motion nothing does. */
 
 :root {
   --side-w: 224px;
@@ -231,7 +231,8 @@ svg .dotted {
   margin-bottom: var(--sp-4);
 }
 
-/* Is this a scam? (scam-check-screen.js): each warning sign as its own small block, grouped under why it matters. */
+/* Is this a scam? (scam-check-screen.js) shows each warning sign as its own small block, grouped under
+   why it matters. */
 .sc-result .sign-group {
   margin: var(--sp-5) 0;
 }
@@ -354,6 +355,7 @@ svg .dotted {
 .card.scan-card:hover {
   border-color: var(--accept);
 }
+
 /* ---------- Results: one summary, a filter row, then folds by what's at stake ---------- */
 .res-summary {
   margin: 0 0 var(--sp-4);
@@ -545,8 +547,8 @@ svg .dotted {
   gap: var(--sp-2);
   padding: var(--sp-1) var(--sp-3) var(--sp-3) calc(var(--sp-3) + 17px);
 }
-/* A plan step's files: at most eight, with "and N more" under them, so the list shows every name in full instead of
-   scrolling in a box of its own and cutting the last one in half. */
+/* A plan step's files, at most eight, with "and N more" under them. The list shows every name in full
+   instead of scrolling in a box of its own and cutting the last one in half. */
 .fr-copies {
   margin: 0;
   padding: 0;
@@ -563,8 +565,8 @@ svg .dotted {
 .fr-copies li > span {
   min-width: 0;
 }
-/* A long name wraps to a second line: a little air keeps one file from running into the next, and the button keeps
-   its words on one line instead of giving its width to the name. */
+/* A long name wraps to a second line. A little air keeps one file from running into the next, and the
+   button keeps its words on one line instead of giving its width to the name. */
 .fr-copies li + li {
   margin-top: var(--sp-1);
 }
@@ -588,7 +590,8 @@ svg .dotted {
   }
 }
 
-/* What to do: one card per step, same shapes as a group's own fold (.rg) so the plan reads as part of Results. */
+/* What to do has one card per step, in the same shape as a group's fold (.rg), so the plan reads as part
+   of Results. */
 .plan-steps {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -650,7 +653,8 @@ svg .dotted {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-1);
 }
-/* Mark as done: its own row, under everything else a step says, so ticking it is never mistaken for the fix itself. */
+/* Mark as done gets its own row under everything else a step says, so ticking it isn't mistaken for the
+   fix itself. */
 .plan-mark {
   display: flex;
   align-items: center;
@@ -898,8 +902,8 @@ svg .dotted {
 }
 
 /* ---------- History ---------- */
-/* The last 12 weeks, oldest first. Decorative (aria-hidden): the totals beside it, in words, carry the same
-   numbers for a screen reader. */
+/* The last 12 weeks, oldest first. The chart is aria-hidden, and the totals beside it carry the same
+   numbers in words for a screen reader. */
 .chart-card .month-list {
   margin-top: var(--sp-2);
 }
@@ -957,16 +961,18 @@ svg .dotted {
 }
 
 /* ---------- Settings ----------
-   One column, read top to bottom, the way Windows' own Settings pages read. Two columns of cards this different
-   in height left big gaps beside the short ones, and a balance picked by hand breaks again as soon as Leave out of
-   scans gets a few folders on it. The column stops at a readable width so a switch stays near its words. */
+   One column, read top to bottom, the way Windows' own Settings pages read. Two columns of cards this
+   different in height leave big gaps beside the short ones, and a balance picked by hand breaks as soon
+   as Leave out of scans gets a few folders on it. The column stops at a readable width so a switch stays
+   near its words. */
 .set-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-4);
   max-width: 820px;
 }
-/* A folder's or file's name can be one long run with nothing to break it at (a cache file named after its hash). */
+/* A folder's or file's name can be one long run with nothing to break it at, like a cache file named
+   after its hash. */
 #leave-list b,
 #leave-list small {
   overflow-wrap: anywhere;
@@ -1043,7 +1049,8 @@ svg .dotted {
   :root {
     --side-w: 68px;
   }
-  /* The words leave the screen, not the window: screen readers still read each name, and it shows as a tooltip. */
+  /* The words leave the screen but stay in the page. Screen readers still read each name, and it shows as
+     a tooltip. */
   .brand-words,
   .nav span,
   .offline p {
@@ -1194,8 +1201,8 @@ svg .dotted {
 .guided-progress span.now {
   background: var(--orange-text);
 }
-/* The rail scrolls independently: a step list that keeps growing (a Full scan's own many steps and files) never
-   pushes the page under the card down with it -- only this list scrolls, inside its own column. */
+/* The rail scrolls by itself. A step list that keeps growing, like a Full scan's many steps and files,
+   scrolls inside its own column instead of pushing the page under the card down. */
 .guided-rail-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1241,8 +1248,8 @@ svg .dotted {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A step's own heading, the one line named once for every file under it: wraps instead of cutting off, since
-   there's no second place that still names it once the rail folds. */
+/* A step's heading names it once for every file under it. It wraps instead of cutting off, since nothing
+   else names the step once the rail folds. */
 .guided-rail-step .guided-rail-head {
   overflow: visible;
   text-overflow: clip;
@@ -1284,7 +1291,7 @@ svg .dotted {
   background: var(--good);
   color: #fff;
 }
-/* "Show all N": a step's own files past the first RAIL_PAGE, one tap away instead of always drawn. */
+/* "Show all N" puts a step's files past the first RAIL_PAGE one tap away instead of always drawing them. */
 .guided-rail-more-wrap {
   padding: 0 var(--sp-2);
 }
@@ -1302,8 +1309,8 @@ svg .dotted {
   margin: 0 0 var(--sp-3);
   font-size: var(--t-lg);
 }
-/* A file's name inside a sentence can be one long run (a cache file named after its hash): it breaks anywhere
-   rather than run past the card's edge. */
+/* A file's name inside a sentence can be one long run, like a cache file named after its hash. It breaks
+   anywhere rather than run past the card's edge. */
 .guided-card p,
 .guided-card h2 {
   overflow-wrap: anywhere;
@@ -1421,7 +1428,7 @@ svg .dotted {
     transition: none;
   }
 }
-/* Settings > Motion > Still: the same, chosen by hand instead of Windows' own setting. */
+/* Settings > Motion > Still does the same, chosen by hand instead of by Windows' own setting. */
 :root[data-motion="still"] .screen.on {
   animation: none;
 }
@@ -1501,11 +1508,11 @@ svg .dotted {
   margin: 0;
   font-weight: 700;
 }
-/* Save a summary > Print: only the panel's own words and table go to paper, not the app around it. A plain
-   `#screen-results { display: block }` here used to lose to `#main > .screen { display: none }`, which names an
-   ID and a class and so outweighs an ID alone: the whole results screen, and the summary panel inside it, stayed
-   display: none and the printed page came out blank. Excluding #screen-results from the hide rules, and hiding
-   its other sections by name instead, keeps every selector's specificity on the side that's meant to win. */
+/* Save a summary > Print sends only the panel's words and table to paper. A lone
+   `#screen-results { display: block }` would lose to `#main > .screen { display: none }`, which names an
+   ID and a class and so outweighs an ID alone, and the printed page would come out blank. So
+   #screen-results is left out of the hide rules and its other sections are hidden by name, which keeps
+   each selector's specificity on the winning side. */
 @media print {
   body.printing-summary .app > *:not(#main),
   body.printing-summary #main > .screen:not(#screen-results),
@@ -1521,7 +1528,7 @@ svg .dotted {
   }
 }
 
-/* Results starts with a short lead and three quiet actions; each full area opens on demand. */
+/* Results starts with a short lead and three quiet actions. Each full area opens on demand. */
 .res-lead {
   margin: var(--sp-3) 0;
   font-size: var(--t-lg);

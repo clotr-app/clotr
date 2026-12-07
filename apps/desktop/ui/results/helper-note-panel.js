@@ -1,8 +1,7 @@
-// Clotr for Windows -- the note for your helper's UI: the one
-// entry point, ClotrNote.open(scan). Built as its own overlay appended straight to <body>, never
-// inside a .screen section, so this lands without touching results-screen.js, settings-screen.js or main.html's screens. The
-// panel is drawn with createElement from helper-note-text.js's report() (never innerHTML); the saved and printed
-// artifacts are helper-note-text.js's own HTML and plain-text strings, the same split saved-summary.js already uses.
+// The note for your helper in Clotr for Windows, opened through its one entry point, ClotrNote.open(scan).
+// It's its own overlay appended straight to <body>, apart from main.html's screens and their scripts.
+// The panel is drawn with createElement from helper-note-text.js's report(). The saved and printed copies
+// are helper-note-text.js's own HTML and plain-text strings, the same split saved-summary.js uses.
 "use strict";
 
 (() => {
@@ -29,8 +28,8 @@
 
   function render() {
     if (!currentScan) return;
-    const r = N.report(currentScan, opts());
-    refs.heading.textContent = r.title;
+    const report = N.report(currentScan, opts());
+    refs.heading.textContent = report.title;
     refs.lead.textContent = W.t("ws.noteLead");
     refs.namesLabel.textContent = W.t("ws.noteNamesSwitch");
     refs.namesSwitch.setAttribute("aria-checked", String(namesOn));
@@ -40,18 +39,18 @@
     refs.closeBtn.textContent = W.t("ws.noteClose");
 
     const kids = [];
-    if (r.for) kids.push(el("p", { className: "muted", textContent: r.for }));
-    kids.push(el("p", { className: "small muted", textContent: r.meta }));
-    if (r.intro) kids.push(el("p", { textContent: r.intro }));
-    kids.push(el("p", { className: "note-count", textContent: r.count }));
-    if (r.rows.length) {
+    if (report.for) kids.push(el("p", { className: "muted", textContent: report.for }));
+    kids.push(el("p", { className: "small muted", textContent: report.meta }));
+    if (report.intro) kids.push(el("p", { textContent: report.intro }));
+    kids.push(el("p", { className: "note-count", textContent: report.count }));
+    if (report.rows.length) {
       const head = el("tr", {}, [
-        el("th", { scope: "col", className: "note-done", textContent: r.heads.done }),
-        el("th", { scope: "col", textContent: r.heads.found }),
-        el("th", { scope: "col", textContent: r.heads.where }),
-        el("th", { scope: "col", textContent: r.heads.recommend }),
+        el("th", { scope: "col", className: "note-done", textContent: report.heads.done }),
+        el("th", { scope: "col", textContent: report.heads.found }),
+        el("th", { scope: "col", textContent: report.heads.where }),
+        el("th", { scope: "col", textContent: report.heads.recommend }),
       ]);
-      const body = r.rows.map((row) =>
+      const body = report.rows.map((row) =>
         el("tr", {}, [
           el("td", { className: "note-done" }, [el("span", { className: "note-check", ariaHidden: "true" })]),
           el("td", { textContent: row.found }),
@@ -61,17 +60,17 @@
       );
       kids.push(el("table", { className: "events" }, [el("thead", {}, [head]), el("tbody", {}, body)]));
     }
-    if (r.stepSections.length) {
+    if (report.stepSections.length) {
       kids.push(
         el("section", { className: "note-steps" }, [
-          el("h3", { textContent: r.stepsTitle }),
-          ...r.stepSections.map((s) =>
+          el("h3", { textContent: report.stepsTitle }),
+          ...report.stepSections.map((section) =>
             el("div", { className: "note-step" }, [
-              el("b", { textContent: s.recommend }),
+              el("b", { textContent: section.recommend }),
               el(
                 "ol",
                 {},
-                s.steps.split(" / ").map((line) => el("li", { textContent: line })),
+                section.steps.split(" / ").map((line) => el("li", { textContent: line })),
               ),
             ]),
           ),
@@ -79,10 +78,13 @@
       );
     }
     kids.push(
-      el("section", { className: "note-is" }, [el("h3", { textContent: r.isTitle }), el("p", { textContent: r.is })]),
+      el("section", { className: "note-is" }, [
+        el("h3", { textContent: report.isTitle }),
+        el("p", { textContent: report.is }),
+      ]),
     );
-    kids.push(el("p", { className: "small muted", textContent: r.namesLine }));
-    kids.push(el("p", { className: "small muted", textContent: r.footer }));
+    kids.push(el("p", { className: "small muted", textContent: report.namesLine }));
+    kids.push(el("p", { className: "small muted", textContent: report.footer }));
     refs.preview.replaceChildren(...kids);
 
     const mail = N.mailto(currentScan, opts());
@@ -116,8 +118,8 @@
     saveBtn.addEventListener("click", async () => {
       status.textContent = "";
       const html = N.notePage(currentScan, opts());
-      const r = (await call?.("save_summary", { html }).catch(() => ({ saved: false }))) || { saved: false };
-      status.textContent = r.saved ? W.t("settings.saved") : "";
+      const result = (await call?.("save_summary", { html }).catch(() => ({ saved: false }))) || { saved: false };
+      status.textContent = result.saved ? W.t("settings.saved") : "";
     });
     printBtn.addEventListener("click", () => {
       document.body.classList.add("printing-note");
@@ -146,8 +148,8 @@
     });
     overlay.setAttribute("aria-labelledby", "note-heading");
     overlay.append(card);
-    overlay.addEventListener("mousedown", (e) => {
-      if (e.target === overlay) close();
+    overlay.addEventListener("mousedown", (event) => {
+      if (event.target === overlay) close();
     });
     document.body.append(overlay);
 
@@ -168,8 +170,8 @@
     };
   }
 
-  function onKeydown(e) {
-    if (e.key === "Escape") close();
+  function onKeydown(event) {
+    if (event.key === "Escape") close();
   }
 
   async function open(scan) {

@@ -6,8 +6,9 @@ use crate::store_file::{Baseline, Exclusions, IgnoredFiles};
 
 // ---------- What a scan walks ----------
 
-/// How a root is walked. A folder (Quick's floor, Folders I choose) skips what only a build tool or Windows makes
-/// anywhere inside it; a drive (Full, and Quick's look across the PC) skips only Windows' own folders at its root.
+/// How a root is walked. A folder, in Quick's floor or Folders I choose, skips what only a build tool or Windows
+/// makes anywhere inside it. A drive, in Full or Quick's look across the PC, skips only Windows' own folders at its
+/// root.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Reach {
     Folder,
@@ -45,17 +46,17 @@ impl Root {
     }
 }
 
-/// What every scan carries whatever its kind: the store's salt (for the Full scan record's keys), the files the
-/// person said to ignore, what they chose to leave out of scans, and folders never opened whatever their name
-/// (Clotr's own data folder).
+/// What every scan carries, whatever its kind. That's the store's salt for the Full scan record's keys, the files
+/// the person said to ignore, what they chose to leave out of scans, and folders never opened whatever their name,
+/// like Clotr's own data folder.
 #[derive(Clone, Default)]
 pub struct PlanCtx {
     pub salt: String,
     pub ignored: Arc<IgnoredFiles>,
     pub excluded: Arc<Exclusions>,
     pub skip: Vec<PathBuf>,
-    /// The places a person keeps their own files (the user folder, Desktop, Documents...): never taken for an
-    /// installed program, whatever sits loose in them.
+    /// The places a person keeps their own files, like the user folder, Desktop and Documents. They're never
+    /// taken for an installed program, whatever sits loose in them.
     pub personal: Vec<PathBuf>,
     /// The known folders with their keys (`floor()`) and the home folder, which a drive's files are placed by.
     pub places: Vec<(PathBuf, String)>,
@@ -93,10 +94,10 @@ impl Plan {
         }
     }
 
-    /// Full: every fixed drive, every folder but Windows' own and installed programs, no file cap, and a record kept
-    /// for the next Quick or Full scan. Code projects and secret files are counted and left out unless `dev` (the
-    /// developer switch). With the last Full scan's record (`since`), only what's new or changed since: an unchanged
-    /// file keeps its place in the new record unread.
+    /// Full walks every fixed drive and every folder except Windows' own and installed programs, with no file cap,
+    /// and keeps a record for the next Quick or Full scan. Code projects and secret files are counted and left out
+    /// unless `dev`, the developer switch, is on. With the last Full scan's record in `since`, it reads only what's
+    /// new or changed, and an unchanged file keeps its place in the new record unread.
     pub fn full(drives: Vec<PathBuf>, since: Option<Arc<Baseline>>, dev: bool, ctx: PlanCtx) -> Plan {
         let changed_only = since.is_some();
         Plan {
@@ -113,9 +114,9 @@ impl Plan {
         }
     }
 
-    /// Quick: the places people keep their own files (Downloads, Desktop, Documents, Pictures), with code projects
-    /// counted and left out unless the person turned that off. Once a Full scan has left its record, only what's new
-    /// or changed since in those same places: a Full scan is where the rest of the PC is read.
+    /// Quick walks the places people keep their own files, Downloads, Desktop, Documents and Pictures, with code
+    /// projects counted and left out unless the person turned that off. Once a Full scan has left its record, it
+    /// reads only what's new or changed in those places. A Full scan is where the rest of the PC is read.
     pub fn quick(
         floor: Vec<(PathBuf, String)>,
         baseline: Option<Arc<Baseline>>,

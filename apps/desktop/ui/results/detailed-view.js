@@ -1,8 +1,7 @@
-// Clotr for Windows -- Detailed results: a permanent left rail of filters (kind, place, status), the matching
-// list in the middle, and the file always open on the right with Next up above it. results-screen.js calls render()
-// at the one point it used to build the old list itself (its own renderFiles()); everything else on Results
-// -- the summary band, the full "What to do first" plan, Guided, the chooser -- stays exactly where it was,
-// and keeps ticking the one shared plan.
+// Detailed results in Clotr for Windows. A left rail of filters by kind, place and status sits beside the
+// matching list, with the selected file always open on the right and Next up above it.
+// results-screen.js calls render() from its renderFiles() and keeps the rest of Results, like the summary
+// band, the full "What to do first" plan, Guided and the chooser. All of it ticks the one shared plan.
 "use strict";
 
 (() => {
@@ -23,9 +22,8 @@
 
   // ---------- Which fixes a file can take ----------
 
-  // The same three fix buttons Results and Guided already offer, kept here too (guided-cards.js's own comment
-  // explains why: this file stays independent of results-screen.js, which touches document, so both are testable
-  // without a page).
+  // The same three fix buttons Results and Guided offer, kept here too. As guided-cards.js explains, this
+  // file stays independent of results-screen.js, which touches document, so both are testable without a page.
   const RECYCLE_KINDS = new Set([
     "password",
     "otp_secret",
@@ -74,9 +72,8 @@
     contact: "ws.grpContactWhy",
   };
   const GROUP_DOT = { keys: "err", ids: "err", photos: "soon", money: "soon", projects: "test", contact: "test" };
-  // What the pane's own headline says Clotr found, by the plan step a file matches first (what-to-do-plan.js's own
-  // order); a file past every step (projects, contact) falls back to a plain headline built from its own
-  // kinds phrase.
+  // What the pane's headline says Clotr found, by the first plan step a file matches, in what-to-do-plan.js's
+  // order. A file past every step, like projects or contact, gets a headline built from its kinds phrase.
   const WHAT_FOUND = {
     keys: "ws.dtlFoundKeys",
     idPhotos: "ws.dtlFoundIdPhotos",
@@ -107,15 +104,15 @@
     return Boolean(file.found && Object.keys(file.found).length);
   }
 
-  // results-screen.js already hands detailed.js files folded by scan-coverage.js's own foldCopies: a copy's own index is
-  // gone by then (only its folder name survives, for copiesLine's sentence), so an entry's own file is the
-  // only index left to act on.
+  // results-screen.js hands this file a list already folded by scan-coverage.js's foldCopies. A copy's index
+  // is gone by then, and only its folder name survives for copiesLine's sentence. So the entry's own file is
+  // the only index left to act on.
   function indexesOf(entry) {
     return [entry.file.index];
   }
 
-  // A file's own status tags (it can carry more than one: new since the last check, and also ignored).
-  // Ignored wins over Done, the same priority results-screen.js's own stateTag reads a folded row's own tag from.
+  // A file's status tags. It can carry more than one, like new since the last check and also ignored.
+  // Ignored wins over Done, the same priority results-screen.js's stateTag uses for a folded row.
   function statusesOf(index, sets) {
     const out = [];
     if (sets.newIndexes?.has(index)) out.push("new");
@@ -124,10 +121,9 @@
     return out;
   }
 
-  // An entry passes a filter type when `skip` names it (facet counts read every filter but their own, so
-  // unchecking Keys and passwords doesn't make its own count disappear) or, past that, this entry still
-  // matches it. A file with no status tag at all (most files) always passes the status filter -- it isn't
-  // New, Ignored or Done, there's simply nothing to filter it by.
+  // An entry passes a filter type when `skip` names it or when the entry matches it. Facet counts read every
+  // filter but their own, so unchecking Keys and passwords doesn't make its own count disappear. A file with
+  // no status tag, which is most files, always passes the status filter, since there's nothing to filter by.
   function passes(entry, state, sets, skip = {}) {
     if (!skip.kind && state.kindOff.has(entry.group)) return false;
     if (!skip.place && state.placeOff.has(entry.file.folder || "")) return false;
@@ -177,7 +173,8 @@
     return groups;
   }
 
-  // The shown entries by kind (finding-groups.js's GROUPS order), then by place, each place's rows worst first.
+  // The shown entries by kind (finding-groups.js's GROUPS order), then by place, with each place's rows
+  // worst first.
   function sectionsOf(shown) {
     const byGroup = groupBy(shown, (entry) => entry.group);
     const sections = [];
@@ -194,11 +191,10 @@
     return sections;
   }
 
-  // The workbench's whole picture, pure (no DOM, no Tauri call): facet counts for the left rail, the filtered
-  // list grouped by kind then place for the middle column. Exported mainly so grouping, filters and search
-  // have something to unit test without a page. `files` arrives already folded by scan-coverage.js's own foldCopies
-  // (results-screen.js's setFiles does that before detailed.js ever sees them): each surviving file may carry
-  // `.copies`, the other folders it's also in, as plain names -- not a second pass of folding here.
+  // The workbench's whole picture, without the DOM or a Tauri call, exported so it can be unit tested. It
+  // gives facet counts for the rail and the filtered list, grouped by kind then place, for the middle column.
+  // results-screen.js's setFiles folds `files` with scan-coverage.js's foldCopies before they get here. Each
+  // surviving file may carry `.copies`, the names of the other folders it's also in, so nothing folds again.
   function computeView(files, state, sets = {}) {
     const entries = entriesOf(files);
     const { kindCounts, placeCounts, statusCounts } = facetCounts(entries, state, sets);
@@ -216,8 +212,8 @@
 
   // ---------- The plan's steps ----------
 
-  // Worst undone step first (what-to-do-plan.js's own order): the one file a step speaks to, for the pane's "why" and
-  // "what to do" text; a file past every step (projects, contact) has none.
+  // The first plan step a file matches, in what-to-do-plan.js's worst-first order, for the pane's "why" and
+  // "what to do" text. A file past every step, like projects or contact, has none.
   function stepFor(file) {
     return planApi().STEPS.find((step) => step.match(file)) || null;
   }
@@ -256,7 +252,8 @@
 
   function actionsFor(file, stepId) {
     const all = new Set(["open", "ignore"]);
-    if (globalThis.ClotrScope) all.add("leaveOut"); // the leaveOut button is scan-coverage.js's own, same guard results-screen.js kept
+    // The leaveOut button belongs to scan-coverage.js, behind the same guard results-screen.js uses.
+    if (globalThis.ClotrScope) all.add("leaveOut");
     if (canRecycle(file)) all.add("recycle");
     if (canHideText(file)) all.add("hide");
     if (canRedrawPicture(file)) all.add("stripPlace");
@@ -317,14 +314,16 @@
   }
 
   let host = null;
-  let ctx = null; // results-screen.js's own render(host, ctx) call: { files, sets, lang, fmt, W, planTicked, afterAction }
+  // From results-screen.js's render(host, ctx): { files, sets, lang, fmt, W, planTicked, afterAction }.
+  let ctx = null;
   let lastFiles = null;
   let state = freshFilters();
-  let shownIn = new Map(); // "kind:place" -> how many rows are shown, kept across a repaint, reset by a new scan
+  // "kind:place" -> how many rows are shown, kept across a repaint and reset by a new scan.
+  let shownIn = new Map();
   let selected = null; // the file index shown in the pane
   let rowButtons = []; // this paint's own rows, in visual order, for ArrowUp/ArrowDown
-  // "Was this right?": once answered this session, the pane shows the quiet thank-you instead of asking
-  // again. Reset the same place `selected` is, a new scan's own file list.
+  // Once "Was this right?" is answered this session, the pane shows a quiet thank-you instead of asking
+  // again. It resets with `selected`, on a new scan's file list.
   let accuracyAnswered = new Set();
   let lastView = { sections: [] };
 
@@ -392,8 +391,8 @@
     repaintList();
   }
 
-  // The place's own raw folder label is the key (findEntry/passes compare against `file.folder` directly),
-  // never its capitalized display text, so a folder name that isn't one plain lowercase word still matches.
+  // The key is the place's raw folder label, since passes() compares against `file.folder` directly. Using
+  // the capitalized display text would miss a folder name that isn't one lowercase word.
   function togglePlace(item, on) {
     setOff(state.placeOff, item.label, on);
     repaintList();
@@ -405,10 +404,10 @@
     repaintList();
   }
 
-  // Wide: an always-open column, the summary never shown (detailed-view.css hides it, so nothing can close it).
-  // Medium and narrow: a native <details> fold the facets into one "Filters" bar (detailed-view.css shows the
-  // summary and spans the rail across the grid there), so the rail never competes with the list and pane for
-  // width.
+  // At the wide size the rail is an always-open column, and detailed-view.css hides the summary so nothing
+  // can close it. At medium and narrow sizes a native <details> folds the facets into one "Filters" bar.
+  // There detailed-view.css shows the summary and spans the rail across the grid, so the rail doesn't take
+  // width from the list and pane.
   function renderRail(view) {
     const body = newElement("div", { className: "wb-rail-body" });
     body.append(
@@ -569,8 +568,8 @@
 
   // ---------- The pane: the selected file's actions ----------
 
-  // What the selected file is, why it matters, what to do, and its own actions (results-screen.js's fileActions,
-  // adapted to a stacked column and the fixed button order).
+  // What the selected file is, why it matters, what to do, and its actions. This is results-screen.js's
+  // fileActions, adapted to a stacked column and the fixed button order.
 
   const ACTION_WORD = {
     open: "ws.openFolder",
@@ -591,7 +590,8 @@
   function markSettled(stepId, indexes) {
     for (const index of indexes) ctx.sets.settledIndexes.add(index);
     ctx.afterAction?.(stepId, indexes);
-    repaintList(); // recomputes the view (status counts moved) and repaints the pane as its last step
+    // Recomputes the view, since status counts moved, and repaints the pane as its last step.
+    repaintList();
   }
 
   // The actions that wait for an answer: the button stays off until it comes, and back on when nothing was
@@ -618,9 +618,8 @@
   }
 
   function actionButton(actionId, file, entry, stepId, isRecommended) {
-    // Guided's own buttons mark only the recommended one (its own .gd-btn.recommended); the workbench's
-    // actions follow the same rule, recycle included, rather than inventing a danger colour this app doesn't
-    // use yet.
+    // Guided marks only the recommended button (.gd-btn.recommended). The workbench follows the same rule,
+    // recycle included, since the app has no danger colour.
     const className = `btn wb-action${isRecommended ? " primary" : ""}`;
     const button = newElement("button", { className, type: "button", textContent: textFor(ACTION_WORD[actionId]) });
     button.addEventListener("click", async () => {
@@ -713,9 +712,9 @@
 
   // ---------- The pane: "Was this right?" ----------
 
-  // The same control guided-cards.js's cards offer, kept here too so detailed.js stays independent of results-screen.js.
-  // Never the file, its name, its place or the value -- only the kind and place tier
-  // findingsApi().accuracyKindOf/accuracyTierOf work out fresh from what's already on screen.
+  // The same control guided-cards.js's cards offer, kept here so this file stays independent of
+  // results-screen.js. It sends only the kind and place tier, which findingsApi().accuracyKindOf and
+  // accuracyTierOf work out from what's on screen, and never the file, its name, its place or the value.
   function thanks() {
     return newElement("p", { className: "small muted", textContent: textFor("ws.accThanks") });
   }
@@ -736,7 +735,7 @@
         const tier = findingsApi().accuracyTierOf(file);
         await call("accuracy_answer", { kind, tier, yes: value });
       } catch {
-        // Clotr never breaks over this: the thank-you still shows, just unsaved.
+        // The thank-you still shows if saving fails, just unsaved.
       }
       accuracyAnswered.add(file.index);
       box.replaceChildren(thanks());
@@ -824,10 +823,9 @@
     repaintPane();
   }
 
-  // results-screen.js's own single entry point, called whenever Detailed mode draws (setFiles, draw, the mode
-  // switch). `ctx.files` is results-screen.js's own folded list; a new scan (a new array reference) resets every
-  // filter, the search box and which file is selected, the same reset setFiles() already gives the old list
-  // and Guided.
+  // The single entry point for results-screen.js, called whenever Detailed mode draws, from setFiles, draw
+  // or the mode switch. `ctx.files` is results-screen.js's folded list. A new scan, seen as a new array,
+  // resets every filter, the search box and the selected file, the same reset setFiles() gives Guided.
   function render(mountHost, renderCtx) {
     host = mountHost;
     ctx = renderCtx;

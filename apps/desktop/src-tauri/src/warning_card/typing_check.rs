@@ -12,8 +12,8 @@
 //! - The text is never kept here, never logged and never written anywhere.
 //!
 //! Everything UI Automation runs on this file's own thread (MTA, owns no windows), as Microsoft's threading
-//! guidance asks. The event handlers only post a message to that thread. No `crate::` paths, so the typing
-//! spike can build this exact file and measure what ships.
+//! guidance asks. The event handlers only post a message to that thread. It uses no `crate::` paths, so a
+//! separate program can build this exact file and measure what ships.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -59,7 +59,7 @@ pub enum Shape {
     Unreadable,
 }
 
-/// What one look found. The spike prints these; `shape` is all Clotr itself acts on. Never any text.
+/// What one look found, never any text. `shape` is all Clotr itself acts on.
 #[derive(Clone, Debug, Default)]
 pub struct Look {
     pub control: i32,
@@ -123,12 +123,14 @@ pub fn send_like(name: &str) -> bool {
 
 // ---------- What the rest of Clotr answers ----------
 
-/// What the typing check asks of the rest of Clotr. main.rs answers through the brain; the spike answers yes
-/// and counts. The last four are for the spike's numbers and the DK checks' trace, and do nothing in Clotr.
+/// What the typing check asks of the rest of Clotr. main.rs answers through the brain. The last four are for
+/// measuring and for the DK checks' trace, and do nothing in Clotr.
 pub trait Host: Send + 'static {
-    /// The focused element in the watched app has this shape: may Clotr subscribe to it? (clipboard_check_rules.rs's on_box)
+    /// The focused element in the watched app has this shape. May Clotr subscribe to it?
+    /// (clipboard_check_rules.rs's on_box)
     fn may_watch(&self, hwnd: isize, shape: Shape) -> bool;
-    /// Typing paused in the watched box: may Clotr read it now? (clipboard_check_rules.rs's on_typed, `Do::ReadBox`)
+    /// Typing paused in the watched box. May Clotr read it now?
+    /// (clipboard_check_rules.rs's on_typed, `Do::ReadBox`)
     fn may_read(&self, hwnd: isize) -> bool;
     /// The box's text, for one check. Whoever gets it drops it after.
     fn read(&self, hwnd: isize, text: String);

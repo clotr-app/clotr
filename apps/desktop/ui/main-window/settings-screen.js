@@ -1,11 +1,15 @@
-// Clotr for Windows' Settings screen: General (start with Windows, language, look, motion), Notifications
-// (the weekly check, off by default, and whether it tells you) and the move file. Your data's "What Clotr stores"
-// and About are plain text, filled in by words() alone. Language and Look and Motion take effect at once, "live,
-// never reload"; the weekly check and notify on find take effect the moment they're switched (main.rs's own
-// hourly look reads the setting straight from the store, no restart needed). Start with Windows asks the MSIX
-// startup task, or the per-user Run key in the unpackaged build (startup.rs), and shows what Windows actually did
-// after the click, read back, not the click itself. Leave out of scans lists what the person chose by name and
-// parent folder only; the paths stay in Rust. Every change goes straight to the one writer, which checks it again.
+// The Settings screen of Clotr for Windows. General holds start with Windows, language, look and motion.
+// Notifications holds the weekly check, off by default, and whether it tells you. Then comes the move file.
+// "What Clotr stores" and About are static text that words() fills in.
+//
+// Language, Look and Motion take effect at once without a reload. The weekly check and notify on find take
+// effect when switched, since main.rs's hourly look reads them straight from the store.
+//
+// Start with Windows asks the MSIX startup task, or the per-user Run key in the unpackaged build
+// (startup.rs). The switch then shows the state Windows reports back after the click.
+//
+// Leave out of scans lists each entry by name and parent folder only, and the paths stay in Rust. Every
+// change goes straight to the one writer, which checks it again.
 (() => {
   "use strict";
   const W = globalThis.ClotrWords;
@@ -14,27 +18,32 @@
 
   const KEEP_LABEL = { 90: "settings.keep90", 365: "settings.keep365", 730: "settings.keep730" };
 
-  // "Report a problem": the version and Windows version this draw() last heard, for about-report's own click
-  // (wire(), below) to hand reportMailto, without a second round trip to Rust.
+  // The app and Windows versions this draw() last heard. About-report's click in wire() hands them to
+  // reportMailto for "Report a problem" without a second round trip to Rust.
   let appVersion = "";
   let osVersion = "";
 
-  // What the move file actually changed, in counts and names, never the values (main.rs's brought_summary
-  // decided which fields count as changed; this only turns that into a sentence).
+  // What the move file changed, in counts and names without the values. main.rs's brought_summary decides
+  // which fields count as changed, and this turns that into a sentence.
   function broughtMessage(brought) {
     if (!brought || !brought.changed) return W.t("settings.broughtNone");
-    const p = brought.parts;
+    const parts = brought.parts;
     const bits = [];
-    if ("responses" in p) {
+    if ("responses" in parts) {
       bits.push(
-        p.responses === 1 ? W.t("settings.broughtResponsesOne") : W.t("settings.broughtResponses", p.responses),
+        parts.responses === 1 ? W.t("settings.broughtResponsesOne") : W.t("settings.broughtResponses", parts.responses),
       );
     }
-    if ("vault" in p) {
-      bits.push(p.vault === 1 ? W.t("settings.broughtVaultOne") : W.t("settings.broughtVault", p.vault));
+    if ("vault" in parts) {
+      bits.push(parts.vault === 1 ? W.t("settings.broughtVaultOne") : W.t("settings.broughtVault", parts.vault));
     }
-    if ("largeText" in p) bits.push(W.t(p.largeText ? "settings.broughtLargeOn" : "settings.broughtLargeOff"));
-    if ("keepDays" in p) bits.push(W.t("settings.broughtKeepDays", W.t(KEEP_LABEL[p.keepDays] || "settings.keep365")));
+    if ("largeText" in parts) {
+      bits.push(W.t(parts.largeText ? "settings.broughtLargeOn" : "settings.broughtLargeOff"));
+    }
+    if ("keepDays" in parts) {
+      const keepLabel = W.t(KEEP_LABEL[parts.keepDays] || "settings.keep365");
+      bits.push(W.t("settings.broughtKeepDays", keepLabel));
+    }
     const lang = document.documentElement.lang;
     const list = new Intl.ListFormat(lang === "en" ? "en-GB" : lang, { type: "conjunction" }).format(bits);
     return `${W.t("settings.broughtIntro")} ${list}`;
@@ -47,14 +56,14 @@
     $("start-windows").disabled = !supported;
     $("start-soon").hidden = supported;
     $("start-windows").setAttribute("aria-checked", String(supported && view.startupTaskState === "enabled"));
-    // Off in Task Manager (or by a policy) wins over the switch, so say where to turn it back on.
+    // Off in Task Manager or by a policy wins over the switch, so say where to turn it back on.
     const held = { "disabled-by-user": "ws.startHeldUser", "disabled-by-policy": "ws.startHeldPolicy" }[
       view.startupTaskState
     ];
     $("start-note").hidden = !held;
     $("start-note").textContent = held ? W.t(held) : "";
     $("language").value = s.language === "en" || s.language === "es" ? s.language : "system";
-    $("look").value = s.look === "dark" ? "ember" : ["light", "plum", "ember"].includes(s.look) ? s.look : "system";
+    $("look").value = lookPick(s.look);
     $("motion").value = s.motion === "still" ? "still" : "system";
     $("results-mode").value = s.resultsMode === "detailed" ? "detailed" : "guided";
     if (document.activeElement !== $("helper-name")) $("helper-name").value = s.helperName || "";
@@ -71,20 +80,28 @@
     if (ONE_CLOTR_ENABLED) drawOneClotr();
   }
 
+  // The Look menu's value for a saved look. "dark" is Ember's old name.
+  function lookPick(look) {
+    if (look === "dark") return "ember";
+    if (["light", "plum", "ember"].includes(look)) return look;
+    return "system";
+  }
+
+  // One Clotr's state line, as a word key.
+  function oneClotrStateWord(status) {
+    if (status.available === false) return "oc_unavailable";
+    if (status.paired) return "oc_connected";
+    if (status.pending) return "oc_connectBrowser";
+    return "oc_notConnected";
+  }
+
   async function drawOneClotr() {
     if (!ONE_CLOTR_ENABLED) return;
     try {
       const status = await host.call("one_clotr_status");
       const browsers = Array.isArray(status.browsers) ? status.browsers : [];
       $("one-clotr-browsers").textContent = browsers.join(", ");
-      $("one-clotr-state").textContent =
-        status.available === false
-          ? W.t("oc_unavailable")
-          : status.paired
-            ? W.t("oc_connected")
-            : status.pending
-              ? W.t("oc_connectBrowser")
-              : W.t("oc_notConnected");
+      $("one-clotr-state").textContent = W.t(oneClotrStateWord(status));
       $("one-clotr-consent").hidden = !status.pending;
       $("one-clotr-consent").textContent = status.pending ? W.t("oc_consent") : "";
       $("one-clotr-accept").hidden = !status.pending;
@@ -96,11 +113,11 @@
     }
   }
 
-  // "Was this right?": how many answers are kept, never which files they were about. Export and Clear
+  // "Was this right?" shows how many answers are kept, never which files they were about. Export and Clear
   // stay disabled with nothing to export or clear.
   function drawAccuracy(rows) {
     lastAccuracy = rows;
-    const total = rows.reduce((n, r) => n + (r.yes || 0) + (r.no || 0), 0);
+    const total = rows.reduce((sum, row) => sum + (row.yes || 0) + (row.no || 0), 0);
     $("accuracy-count").textContent = total
       ? W.t("settings.accuracyCount", String(total))
       : W.t("settings.accuracyNone");
@@ -108,16 +125,18 @@
     $("accuracy-clear").disabled = total === 0;
   }
 
-  // The export itself: exactly the four fields a row may ever hold, named again here rather than trusted from
-  // whatever shape arrived, so a row can never carry more than this by the time it reaches a file.
+  // The export itself. It names the four fields a row may hold again here instead of trusting whatever shape
+  // arrived, so a row carries only these by the time it reaches a file.
   function accuracyExportRows(rows) {
-    return (rows || []).map((r) => ({ kind: r.kind, tier: r.tier, yes: r.yes || 0, no: r.no || 0 }));
+    return (rows || []).map((row) => ({ kind: row.kind, tier: row.tier, yes: row.yes || 0, no: row.no || 0 }));
   }
 
-  let host = null; // wire()'s `call` and `show`, for each Remove button drawn later
-  let lastAccuracy = []; // this draw()'s own accuracy rows, for Export's click (wire() runs once, draw() every view)
+  // wire()'s `call` and `show`, for each Remove button drawn later.
+  let host = null;
+  // This draw()'s accuracy rows, for Export's click. wire() runs once and draw() on every view.
+  let lastAccuracy = [];
 
-  // Leave out of scans: one row per folder, file or type, named with its parent folder, with its own Remove.
+  // Leave out of scans has one row per folder, file or type, named with its parent folder and its own Remove.
   function drawLeftOut(entries) {
     $("leave-empty").hidden = entries.length > 0;
     $("leave-list").replaceChildren(
@@ -149,7 +168,8 @@
     );
   }
 
-  // What Clotr keeps for Quick scans: the last Full scan's fingerprints, sizes and dates, never a name or a path.
+  // What Clotr keeps for Quick scans. That's the last Full scan's fingerprints, sizes and dates, never a name
+  // or a path.
   function fullScanKept(full) {
     if (!full) return W.t("settings.fullScanNone");
     const lang = document.documentElement.lang;
@@ -157,8 +177,8 @@
     return W.t("settings.fullScanKept", new Intl.NumberFormat(lang).format(full.files), when);
   }
 
-  // Wired once: `save`, `call`, `show` and `saved` come from the main window. start-windows is disabled in
-  // main.html (shown as "Coming") until draw() hears a real state, so its own click only ever fires once that's true.
+  // Wired once, with `save`, `call`, `show` and `saved` from the main window. start-windows starts disabled
+  // in main.html, shown as "Coming", until draw() hears a real state, so its click fires only after that.
   function wire({ save, call, show, saved }) {
     host = { call, show };
     if (ONE_CLOTR_ENABLED) {
@@ -178,8 +198,8 @@
     for (const kind of ["folder", "file"]) {
       $(`leave-${kind}`).addEventListener("click", async () => show(await call("scan_exclude_pick", { kind })));
     }
-    $("leave-type").addEventListener("submit", async (e) => {
-      e.preventDefault();
+    $("leave-type").addEventListener("submit", async (event) => {
+      event.preventDefault();
       const status = $("leave-status");
       status.classList.remove("error");
       status.textContent = "";
@@ -227,8 +247,8 @@
       const href = globalThis.ClotrNote?.reportMailto({ appVersion, osVersion, t: W.t });
       if (href) await call("open_mailto", { url: href }).catch(() => {});
     });
-    $("move").addEventListener("submit", async (e) => {
-      e.preventDefault();
+    $("move").addEventListener("submit", async (event) => {
+      event.preventDefault();
       const file = $("move-file").files[0];
       const status = $("move-status");
       status.classList.remove("error");

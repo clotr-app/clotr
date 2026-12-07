@@ -2,6 +2,20 @@
 
 What changed in each version of Clotr for Windows.
 
+## 1.6.5 (2026-12-07)
+
+Known issues: a link with `token=` in it, like a newsletter's unsubscribe link, brings up a warning as a password, as it did in 1.6.4. A name under a camelCase setting can bring one up too, like `passwordEncoder: Argon2` or `authToken=SENTRY-Staging-Token`. A few short values 1.6.4 found are quiet now, like `apiKey: secret:Tiger`, `authToken: C:\abcd.efgh.ijkl` or a licence key in groups of different lengths, like `SYZ0033-OX8-TNF23`. 1.6.4's known issues about a number said with `nought` on its own and a plain number after a login code still hold.
+
+- A Full scan leaves out more folders that only a program fills, like Go's module cache, Scoop's apps and downloads, .NET tools, Nx's cache, Trae's history, CurseForge's Minecraft installs, AMD's driver installer in `C:\AMD` and Qt kits, so they bring up fewer false alarms. A Minecraft, AMD or Scoop folder you made yourself gets checked. Thanks to gilnett for finding and fixing it.
+- A password named in a plain sentence is found, like `Is Harbor159 a good password for my bank?` or "I forgot my password, it was Maple268". A game or product name asked about the same way, like `Windows11`, stays quiet.
+- A password is found in more of the places a config file keeps it, like under `db-password-ref:`, under a camelCase name like `dbPassword=` in a sentence or on a `.env` line, in XML like `<DbPassword>`, and in inline code like `` `db.password.value='myMonkey'` ``.
+- Fewer false alarms on a name that only points at a secret, like a vault path under `password_ref:`, `apiKey: user_id` or `"apiSecret": "auth.accessToken"`. A path under `authToken:` is quiet now too, a 1.6.4 known issue.
+- More UK and Australian phone numbers are found after words like "ring me on", "call me on" or "my number is", like one run together, a UK 0800 number or one said aloud with "nought" for a zero.
+- A password in a link is covered whole when the link's type has a long name or the password is a few words with spaces. The token in a reset, verify or sign-in link is found too, like the end of `https://app.wibblecorp.io/auth/reset/…`.
+- Backup and recovery codes are found in more places, like one code after its label, a list after a comma or a laptop's recovery key. A sentence about the backup codes page that names an error, like "the backup codes page shows error code 404", stays quiet.
+- A password set through AWS Secrets Manager is found in more ways it's written, like the escaped output of `aws secretsmanager get-secret-value`, a 1.6.4 known issue, and the CLI's `--secret-string`.
+- A login code in backticks or quotes before its name is found, like `` `482913` is my verification code ``.
+
 ## 1.6.4 (2026-11-28)
 
 Known issues: a phone number said with `nought` or `naught` as its first or last zero, like `naught seven nine two two six six seven eight four`, can get no warning, where 1.6.1 warned on part of it. A plain number right after a login code and "and" or "or", like `the login code is 482913 and 551234.`, gets hidden too when you pick Clot this leak. A path under a camelCase setting, like `authToken: /run/secrets/db_password`, brings up a warning, the way `auth_token:` already did in 1.6.1.

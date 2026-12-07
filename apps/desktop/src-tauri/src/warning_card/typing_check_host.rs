@@ -83,9 +83,9 @@ impl typing_check::Host for TypingHost {
     }
 }
 
-/// CLOTR_TRACE_TYPING (dk-test-app only, never shipped): a line per look, subscription and read, appended to the
-/// file it names, so the DK checks can see a password box was never subscribed to. A shape, a word and a length,
-/// never the text.
+/// CLOTR_TRACE_TYPING appends a line per look, subscription and read to the file it names, in the dk-test-app build
+/// only, so the DK checks can see a password box was never subscribed to. Each line holds a shape, a word and a
+/// length, never the text.
 #[cfg(feature = "dk-test-app")]
 fn trace_typing(line: &str) {
     use std::io::Write;

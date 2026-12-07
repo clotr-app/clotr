@@ -3,11 +3,13 @@
 // with a small bead for each find. The card for the file being read floats beside its folder on a dotted
 // trace and sends a few dots a second into it. Below the web, one row keeps the files worth a look and a
 // count covers everything else. A Quick scan reads thousands of files and a Full one hundreds of thousands,
-// so nothing here is drawn per file. WebModel is plain data with no page, so Node's tests run it as is. It
-// holds a bounded number of nodes (top folders and their subfolders, past a few of each the rest share one
-// node), the kept finds and a handful of counts. WebView draws it at most once per step. It only ever holds
-// what scan-screen.js already has from scan_batch (a name, a folder label, the name of the folder a file sits in, an
-// index) and a file's kinds, never a path and never a value.
+// so nothing here is drawn per file.
+//
+// WebModel is plain data with no page, so Node's tests run it as is. It holds a bounded number of nodes,
+// the kept finds and a handful of counts. Past a few top folders, or a few subfolders in one, the rest
+// share one node. WebView draws it at most once per step. It only holds what scan-screen.js already has
+// from scan_batch, which is a name, a folder label, the name of the folder a file sits in and an index,
+// plus a file's kinds. It never holds a path or a value.
 "use strict";
 
 (() => {

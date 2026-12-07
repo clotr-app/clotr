@@ -1,6 +1,6 @@
-// Before Clotr for Windows is compiled: its pages' shared files are written into ui/dist (the engine bundle, the
-// browser's warning, the apps' words and the suite's look: tools/prepare-ui.js, which writes only what changed), and
-// each of its commands becomes a permission, so each window may call only the commands its capabilities file lists.
+// Runs before Clotr for Windows is compiled. tools/prepare-ui.js writes the pages' shared files into ui/dist, like
+// the engine bundle, the browser's warning, the apps' words and the suite's look, touching only what changed.
+// Each command then becomes a permission, so each window may call only the commands its capabilities file lists.
 use std::process::Command;
 
 #[path = "src/feature_gates.rs"]
@@ -101,9 +101,9 @@ fn main() {
             generated_permissions.display()
         ),
     }
-    // The terminal list lives beside clotr.exe, never inside it (the Store's certification kit flags terminal names
-    // found in a program). msix.ps1 puts it in the package; this puts it beside every local build, so a build run
-    // straight from target\ (the Newest work launcher's) finds it too. OUT_DIR is target\<profile>\build\<crate>\out.
+    // The terminal list lives beside clotr.exe, never inside it, because the Store's certification kit flags terminal
+    // names found in a program. msix.ps1 puts it in the package, and this puts it beside every local build, so a
+    // build run straight from target\ finds it too. OUT_DIR is target\<profile>\build\<crate>\out.
     let features = feature_gates::DesktopFeatures::new(
         std::env::var_os("CARGO_FEATURE_ONE_CLOTR").is_some(),
         std::env::var_os("CARGO_FEATURE_SCAN_TIMES").is_some(),
@@ -138,11 +138,10 @@ fn main() {
     commands.extend_from_slice(features.one_clotr_commands());
     let command_names: &'static [&'static str] = Box::leak(commands.into_boxed_slice());
     let manifest = tauri_build::AppManifest::new().commands(command_names);
-    // Per-monitor v2 DPI awareness, declared the way Microsoft's own high-DPI guide does it
-    // (https://learn.microsoft.com/windows/win32/hidpi/setting-the-default-dpi-awareness-for-a-process): tauri-build's
-    // own default Windows manifest (windows-app-manifest.xml in its own crate) carries the Common Controls v6
-    // dependency tauri-plugin-dialog needs but never a DPI declaration, so this app's own copy of that file adds one
-    // alongside it rather than losing Common Controls by replacing the manifest outright.
+    // Per-monitor v2 DPI awareness, declared the way Microsoft's high-DPI guide does it, at
+    // https://learn.microsoft.com/windows/win32/hidpi/setting-the-default-dpi-awareness-for-a-process.
+    // tauri-build's default Windows manifest carries the Common Controls v6 dependency tauri-plugin-dialog needs,
+    // but no DPI declaration. This app's copy of that file adds one beside it, so Common Controls isn't lost.
     let windows = tauri_build::WindowsAttributes::new().app_manifest(include_str!("windows-app-manifest.xml"));
     tauri_build::try_build(
         tauri_build::Attributes::new()

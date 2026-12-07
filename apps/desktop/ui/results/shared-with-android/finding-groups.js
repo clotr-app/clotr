@@ -1,16 +1,16 @@
 // Clotr for Windows — how a scan's finds are grouped, ordered and put into words, shared by Results, the Scan
-// screen's Found so far and Save a summary so all three read the same. Pure: no DOM, no Tauri call, only a file's
-// own `{ index, name, folder, kind, found, fps, dupOf }` (scan-screen.js's shapes, never a value).
+// screen's Found so far and Save a summary so all three read the same. Pure: no DOM, no Tauri call, only a
+// file's own `{ index, name, folder, kind, found, fps, dupOf }` (scan-screen.js's shapes, never a value).
 "use strict";
 
 (() => {
   const C = globalThis.Clotr || {};
 
-  // What's at stake, most harmful first: a key or password in a file you'd share, then an ID, then a photo that
-  // gives away a place, then money, then contact details. Only the first four ever need a look; contact details
-  // alone are shown so you know where they are, never counted or announced. A code project's files go under their
-  // own heading, since test files and examples are full of made-up keys: shown and counted apart, never in the
-  // headline.
+  // What's at stake, most harmful first: a key or password in a file you'd share, then an ID, then a photo
+  // that gives away a place, then money, then contact details. Only the first four ever need a look; contact
+  // details alone are shown so you know where they are, never counted or announced. A code project's files go
+  // under their own heading, since test files and examples are full of made-up keys: shown and counted apart,
+  // never in the headline.
   const GROUPS = ["keys", "ids", "photos", "money", "projects", "contact"];
   const NEEDS_A_LOOK = new Set(["keys", "ids", "photos", "money"]);
 
@@ -69,7 +69,7 @@
   };
   let byId = null;
   function pattern(id) {
-    if (!byId) byId = new Map((C.PATTERNS || []).map((p) => [p.id, p]));
+    if (!byId) byId = new Map((C.PATTERNS || []).map((rule) => [rule.id, rule]));
     return byId.get(id);
   }
   function nounOf(id) {
@@ -77,9 +77,9 @@
     return pattern(id)?.group === "credentials" ? "key" : "other";
   }
 
-  // A key for Results and Look back: any kind in the engine's credentials group, so a new one is a key by itself.
-  // Three are left out and keep the colour each screen gave them before: an internal address or host name points at
-  // a network but signs in to nothing, and a Stripe publishable key is made to be public.
+  // A key for Results and Look back: any kind in the engine's credentials group, so a new one is a key by
+  // itself. Three are left out. An internal address or host name points at a network but signs in to nothing,
+  // and a Stripe publishable key is made to be public.
   const NOT_A_KEY = new Set(["internal_ip", "internal_host", "stripe_publishable_key"]);
   function isKeyKind(id) {
     return !NOT_A_KEY.has(id) && pattern(id)?.group === "credentials";
@@ -126,10 +126,10 @@
     return [...out.entries()].sort((a, b) => NOUN_RANK.get(a[0]) - NOUN_RANK.get(b[0]));
   }
 
-  // "Was this right?": the two things an answer keeps about a file besides yes or no, worked out fresh
-  // each time from what's already on screen -- never stored on the file itself. The kind is its worst noun (the
-  // same one a card leads with); the tier is one of store_file.rs's own four, "yours" unless the file is a code
-  // project's or a secret file's.
+  // "Was this right?": the two things an answer keeps about a file besides yes or no, worked out fresh each
+  // time from what's already on screen and never stored on the file itself.
+  // The kind is its worst noun, the same one a card leads with.
+  // The tier is one of store_file.rs's four, "yours" unless the file is a code project's or a secret file's.
   function accuracyKindOf(file) {
     const [noun] = nounCounts(file.found, null, file)[0] || [];
     return noun || "other";
@@ -153,12 +153,13 @@
     return new Intl.ListFormat(lang === "en" ? "en-GB" : lang, { type: "conjunction" }).format(parts);
   }
 
-  // Byte-identical copies (the walker's `dupOf`: the first copy's own index) fold under that first copy, so one
-  // file copied into 40 project folders is one entry "also in 40 places", not 41. A copy whose first copy isn't
-  // in this list stands on its own. With `hideCopies` off every copy keeps its own entry, marked as a copy.
+  // Byte-identical copies (the walker's `dupOf`: the first copy's own index) fold under that first copy, so
+  // one file copied into 40 project folders is one entry "also in 40 places", not 41. A copy whose first copy
+  // isn't in this list stands on its own. With `hideCopies` off every copy keeps its own entry, marked as a
+  // copy.
   function foldCopies(files, hideCopies = true) {
-    const byIndex = new Map(files.map((f) => [f.index, f]));
-    const rootOf = (file) => {
+    const byIndex = new Map(files.map((file) => [file.index, file]));
+    function rootOf(file) {
       let cur = file;
       for (let hops = 0; hops < 64 && cur.dupOf != null && cur.dupOf !== cur.index; hops++) {
         const next = byIndex.get(cur.dupOf);
@@ -166,10 +167,10 @@
         cur = next;
       }
       return cur;
-    };
+    }
     const entries = new Map();
     const order = [];
-    const entryFor = (file) => {
+    function entryFor(file) {
       let entry = entries.get(file.index);
       if (!entry) {
         entry = { file, copies: [], copyOf: null };
@@ -177,7 +178,7 @@
         order.push(entry);
       }
       return entry;
-    };
+    }
     for (const file of files) {
       const root = rootOf(file);
       if (root === file) {
@@ -198,7 +199,8 @@
     return out;
   }
 
-  // Desktop and Downloads (a Quick scan's own roots) first, then Documents and Pictures, then the rest by name.
+  // Desktop and Downloads (a Quick scan's own roots) first, then Documents and Pictures, then the rest by
+  // name.
   const FOLDER_RANK = { desktop: 0, downloads: 0, documents: 1, pictures: 1 };
   // One collator for every comparison: building one per call made a 5,000-file sort take seconds.
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -207,8 +209,8 @@
     if (byRank) return byRank;
     return collator.compare(a, b);
   }
-  // Inside a folder: what the engine rates most serious first, then by name, so a private key never sits below a
-  // file with only an internal hostname in it.
+  // Inside a folder: what the engine rates most serious first, then by name, so a private key never sits
+  // below a file with only an internal hostname in it.
   function compareEntries(a, b) {
     const bySeverity = a.severity - b.severity;
     if (bySeverity) return bySeverity;
@@ -217,8 +219,8 @@
     return a.file.index - b.file.index;
   }
 
-  // Files that hold the same detail (the run's own salted fingerprints, never a value), counted once per group:
-  // copies are left out, since a copy holds the same detail by definition.
+  // Files that hold the same detail (the run's own salted fingerprints, never a value), counted once per
+  // group: copies are left out, since a copy holds the same detail by definition.
   function repeatedIndexes(entries) {
     const byFp = new Map();
     for (const { file, copyOf } of entries) {
@@ -236,16 +238,17 @@
     return out;
   }
 
-  // The whole view: groups in order of harm, each with its folders and their entries, plus the counts the summary
-  // line speaks from. `query` matches file names only (they're already on the page); `onlyNeeds` drops contact
-  // details. The counts in `totals` are always the unfiltered scan's, so the summary never changes under a search.
+  // The whole view: groups in order of harm, each with its folders and their entries, plus the counts the
+  // summary line speaks from. `query` matches file names only (they're already on the page); `onlyNeeds`
+  // drops contact details. The counts in `totals` are always the unfiltered scan's, so the summary never
+  // changes under a search.
   function buildView(files, { hideCopies = true, onlyNeeds = false, query = "" } = {}) {
     const withFinds = (files || []).filter(hasFinds);
-    const q = query.trim().toLocaleLowerCase();
+    const search = query.trim().toLocaleLowerCase();
     const all = foldCopies(withFinds, hideCopies);
     const repeated = repeatedIndexes(all);
     const totals = { needs: 0, projects: 0, appSignins: 0, contact: 0, copies: 0, byGroup: {} };
-    const byGroup = new Map(GROUPS.map((g) => [g, []]));
+    const byGroup = new Map(GROUPS.map((group) => [group, []]));
     for (const entry of all) {
       const group = groupOf(entry.file);
       entry.severity = worstSeverity(entry.file);
@@ -259,7 +262,7 @@
         totals.copies += entry.copies.length;
       }
       if (onlyNeeds && !NEEDS_A_LOOK.has(group)) continue;
-      if (q && !entry.file.name.toLocaleLowerCase().includes(q)) continue;
+      if (search && !entry.file.name.toLocaleLowerCase().includes(search)) continue;
       byGroup.get(group).push(entry);
     }
     const groups = [];
@@ -279,24 +282,29 @@
       groups.push({
         id,
         needs: NEEDS_A_LOOK.has(id),
-        files: entries.filter((e) => !e.copyOf).length,
-        copies: entries.reduce((n, e) => n + (e.copyOf ? 0 : e.copies.length), 0),
-        repeated: entries.filter((e) => repeated.has(e.file.index)).length,
+        files: entries.filter((entry) => !entry.copyOf).length,
+        copies: entries.reduce((sum, entry) => sum + (entry.copyOf ? 0 : entry.copies.length), 0),
+        repeated: entries.filter((entry) => repeated.has(entry.file.index)).length,
         folders,
       });
     }
     return { groups, totals };
   }
 
-  // The summary at the top of Results (and of the saved page): what needs a look, then what it holds by group,
-  // then contact details and copies on a quieter line. Plain counts, no chips.
+  // The summary at the top of Results (and of the saved page): what needs a look, then what it holds by
+  // group, then contact details and copies on a quieter line, as counts without chips.
   const GROUP_CLAUSE = { keys: "ws.resKeys", ids: "ws.resIds", photos: "ws.resPhotos", money: "ws.resMoney" };
+  function needsHead(count, t, fmt) {
+    if (count === 0) return t("ws.resNeedNone");
+    if (count === 1) return t("ws.resNeedOne");
+    return t("ws.resNeedN", fmt(count));
+  }
   function summaryLines(totals, { t, lang = "en", fmt = String } = {}) {
     const n = totals.needs;
-    const head = n === 0 ? t("ws.resNeedNone") : n === 1 ? t("ws.resNeedOne") : t("ws.resNeedN", fmt(n));
-    const clauses = GROUPS.filter((g) => GROUP_CLAUSE[g] && totals.byGroup[g]).map((g) => {
-      const count = totals.byGroup[g];
-      return count === 1 ? t(`${GROUP_CLAUSE[g]}One`) : t(`${GROUP_CLAUSE[g]}N`, fmt(count));
+    const head = needsHead(n, t, fmt);
+    const clauses = GROUPS.filter((group) => GROUP_CLAUSE[group] && totals.byGroup[group]).map((group) => {
+      const count = totals.byGroup[group];
+      return count === 1 ? t(`${GROUP_CLAUSE[group]}One`) : t(`${GROUP_CLAUSE[group]}N`, fmt(count));
     });
     const detail = clauses.length ? `${listFormat(lang, clauses)}.` : "";
     const quiet = [];
@@ -308,8 +316,9 @@
     if (totals.projects) {
       quiet.push(totals.projects === 1 ? t("ws.resProjectsOne") : t("ws.resProjectsN", fmt(totals.projects)));
     }
-    // An app's own sign-in (gh's hosts.yml, a cloud tool's credentials) is meant to sit there: it gets the gentler
-    // advice, leave it and sign out of the app once it's no longer used, rather than a count asking for a fix.
+    // An app's own sign-in (gh's hosts.yml, a cloud tool's credentials) is meant to sit there: it gets the
+    // gentler advice, leave it and sign out of the app once it's no longer used, rather than a count asking
+    // for a fix.
     if (totals.appSignins) {
       quiet.push(totals.appSignins === 1 ? t("ws.resAppSigninOne") : t("ws.resAppSigninN", fmt(totals.appSignins)));
     }
@@ -317,8 +326,9 @@
     return { head, detail, quiet: quiet.join(" ") };
   }
 
-  // Where a file is, the way a person looks for it: its top place (a known folder's key, the first folder in the
-  // home folder, or a drive with its first folder), then the folders below that, already shortened by the walker.
+  // Where a file is, the way a person looks for it: its top place (a known folder's key, the first folder in
+  // the home folder, or a drive with its first folder), then the folders below that, already shortened by the
+  // walker.
   function placeLine(file) {
     const top = String(file?.folder || "");
     const head = top.charAt(0).toUpperCase() + top.slice(1);

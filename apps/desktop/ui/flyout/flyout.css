@@ -1,7 +1,7 @@
-/* Clotr for Windows' tray flyout: a small borderless window above the tray icon, the line
-   shield at 54 px, the status in two lines, and four actions. The window itself is the panel (no page chrome around it):
-   flyout.js measures the panel's own content box and tells Rust its real size (flyout_fit), so the window is always
-   exactly as tall as the panel, never taller (a taller window used to leave an empty framed rectangle above the card). */
+/* The tray flyout of Clotr for Windows. It's a small borderless window above the tray icon with the line
+   shield at 54 px, the status in two lines and four actions. The window itself is the panel, with no page
+   chrome around it. flyout.js measures the panel and tells Rust its real size through flyout_fit, so the
+   window is exactly as tall as the panel. */
 
 html,
 body {
@@ -43,8 +43,8 @@ body {
   --size: 54px;
   flex: none;
 }
-/* At a quarter of Home's size the fine lines would thin to under a pixel, so they're drawn heavier here and the
-   faintest ring is left out. */
+/* At a quarter of Home's size the fine lines would thin to under a pixel, so they're drawn heavier here
+   and the faintest ring is left out. */
 .flyout .shield .o {
   stroke-width: 7;
 }

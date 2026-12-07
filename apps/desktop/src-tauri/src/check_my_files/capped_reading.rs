@@ -22,8 +22,8 @@ pub(crate) fn cap_of(kind: &str) -> u64 {
     }
 }
 
-/// Everything `from` holds, as long as that's no more than `limit` bytes; past that it's an error ("not read"),
-/// never a file cut short and never more than `limit + 1` bytes held in memory on the way to finding out.
+/// Everything `from` holds, as long as that's no more than `limit` bytes. Past that it's a "not read" error
+/// instead of a file cut short, and at most `limit + 1` bytes are held in memory on the way to finding out.
 pub(crate) fn read_capped(from: impl Read, limit: u64) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     from.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
@@ -36,16 +36,16 @@ pub(crate) fn read_capped(from: impl Read, limit: u64) -> std::io::Result<Vec<u8
     Ok(bytes)
 }
 
-/// One entry's bytes out of an open zip (4.8). `by_name`, never `by_index`: the index inside this archive handle
-/// isn't guaranteed to land on the same entry `by_index_raw` saw while walking. Held to the size the walker
-/// counted: a zip's declared size is only a claim, and its compressed data can unpack to far more, so an entry
-/// that runs past what it claimed is "not read" rather than unpacked in full.
+/// One entry's bytes out of an open zip. It uses `by_name` because an index inside this archive handle isn't
+/// guaranteed to land on the same entry `by_index_raw` saw while walking.
+/// It's held to the size the walker counted. A zip's declared size is only a claim, and its compressed data can
+/// unpack to far more, so an entry that runs past what it claimed is "not read" rather than unpacked in full.
 fn read_entry(archive: &mut zip::ZipArchive<fs::File>, entry_name: &str, counted: u64) -> std::io::Result<Vec<u8>> {
     let entry = archive.by_name(entry_name)?;
     read_capped(entry, counted)
 }
 
-/// One entry's bytes, read out of its zip opened fresh: what a by-index read after the batch uses.
+/// One entry's bytes, read out of its zip opened fresh, for a by-index read after the batch.
 pub(crate) fn read_zip_entry(zip_path: &Path, entry_name: &str, counted: u64) -> std::io::Result<Vec<u8>> {
     let (mut archive, _, _) = open_zip(zip_path)?;
     read_entry(&mut archive, entry_name, counted)
@@ -83,7 +83,7 @@ fn delete_pending(file: &fs::File) -> bool {
 
 /// The zip one reader has open, kept for a run of entries from it so its list is read once, not once per entry.
 /// Nothing about an entry is kept, only the archive. `archive` is None once the zip couldn't be opened, changed
-/// size or modified time, or went away: the rest of its entries are then "not read".
+/// size or modified time, or went away. The rest of its entries are then "not read".
 pub(crate) struct OpenZip {
     path: PathBuf,
     opened: (u64, u64),
@@ -115,8 +115,8 @@ impl OpenZip {
     }
 }
 
-/// What the check reads of a candidate, for one reader: a zip entry out of the zip this reader already has open
-/// (opened now if it's another zip), anything else as `read_for_check` reads it, letting go of the open zip.
+/// What the check reads of a candidate, for one reader. A zip entry comes out of the zip this reader already has
+/// open, opened now if it's another zip. Anything else is read by `read_for_check`, letting go of the open zip.
 pub(crate) fn read_with(candidate: &Candidate, open: &mut Option<OpenZip>) -> std::io::Result<Vec<u8>> {
     let Some(entry_name) = &candidate.zip_entry else {
         *open = None;
@@ -138,8 +138,8 @@ pub(crate) fn read_with(candidate: &Candidate, open: &mut Option<OpenZip>) -> st
 
 // ---------- Where a scan starts: Quick's places, chosen folders, the fixed drives ----------
 
-/// Quick's places (4.1, 4.2): Downloads, Desktop, Documents and Pictures, where people keep their own files. A known
-/// folder Windows can't resolve is left out, not an error: the rest of the scan still runs.
+/// Quick's places are Downloads, Desktop, Documents and Pictures, where people keep their own files. A known
+/// folder Windows can't resolve is left out instead of failing, and the rest of the scan still runs.
 pub fn floor() -> Vec<(PathBuf, String)> {
     distinct_places(
         [
@@ -194,7 +194,7 @@ pub fn chosen_roots(paths: &[PathBuf]) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// Every fixed drive Windows lists (A: to Z:): never a removable, network, optical or RAM drive.
+/// Every fixed drive Windows lists from A: to Z:, leaving out removable, network, optical and RAM drives.
 pub fn fixed_drives() -> Vec<PathBuf> {
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};

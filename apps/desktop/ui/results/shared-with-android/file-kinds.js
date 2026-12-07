@@ -1,12 +1,12 @@
-// Clotr for Windows -- what kind of file this is, said simply: the Guided walk's own cards and the Detailed
-// workbench's file pane both open with one line saying what the file even is, before anything about what Clotr
-// found in it. Pure, like guided-cards.js: no DOM, only a file's own `{ ext, folder, place, name }`, and the line comes
-// back as a locale key, never text, so English and Spanish read the same table.
+// Clotr for Windows: what kind of file this is. The Guided walk's cards and the Detailed workbench's file
+// pane both open with one line saying what the file is, before anything about what Clotr found in it. Pure,
+// like guided-cards.js. It reads only a file's `{ ext, folder, place, name }`, and the line comes back as a
+// locale key, so English and Spanish read the same table.
 "use strict";
 
 (() => {
-  // One extension, one sentence (or two): the 60-odd kinds a person actually meets, grouped by what they're for.
-  // An extension nobody asked about says nothing (EXT_KIND has no entry for it) rather than guess.
+  // One extension, one sentence or two, for the kinds a person actually meets, grouped by what they're for.
+  // An extension with no entry here says nothing rather than guess.
   const EXT_KIND = {
     // Documents
     pdf: "ws.fkPdf",
@@ -115,9 +115,9 @@
     ai: "ws.fkAi",
   };
 
-  // A folder's own name, lower-cased, to who made it and what it keeps -- the 15 or so tools a person's scan turns
-  // up again and again. Matched against the file's top place (`folder`) and every folder between that and the
-  // file (`place`), never a guess past what the path itself shows.
+  // A folder's name, lower-cased, to who made it and what it keeps, for the tools a scan turns up again and
+  // again. Matched against the file's top place (`folder`) and every folder between that and the file
+  // (`place`), so it never guesses past what the path shows.
   const FOLDER_MAKER = {
     ".cline": "ws.fkFolderCline",
     ".claude": "ws.fkFolderClaude",
@@ -137,8 +137,7 @@
     appdata: "ws.fkFolderAppData",
   };
 
-  // A few makers a folder alone never names, only the file's own name does: a password manager's export is the
-  // only one of these so far.
+  // Makers that only the file's own name shows, never its folder, such as a password manager's export.
   const NAME_MAKER = [[/bitwarden/i, "ws.fkMakerBitwarden"]];
 
   function extKindKey(ext) {
@@ -157,8 +156,8 @@
     return "";
   }
 
-  // What a card shows, one locale key: who made it when the path says so (the more useful line, since it already
-  // says what the file is for too), else what kind of file it is, else nothing rather than a guess.
+  // What a card shows, as one locale key. Who made it comes first when the path says so, since that line also
+  // says what the file is for. Next is what kind of file it is, and otherwise nothing.
   function lineKeyFor(file) {
     return folderMakerKey(file) || extKindKey(file?.ext) || "";
   }

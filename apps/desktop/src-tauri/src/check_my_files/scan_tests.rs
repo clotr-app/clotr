@@ -147,9 +147,8 @@ fn a_folder_only_windows_makes_is_never_opened() {
 }
 
 // A Rust project's own build output: Cargo's `.fingerprint` folder can hold one JSON file per compiled unit,
-// easily thousands of them across a few worktrees, none of it a person's own content. Before `target` joined
-// `SKIP_DIR_NAMES`, a scan would count and read every one of them, racing the whole 50,000-file cap against
-// real files in the same scan and spending most of its time on build output instead.
+// easily thousands of them across a few worktrees, none of it a person's own content. Reading them would race
+// the 50,000-file cap against real files and spend most of the scan on build output.
 #[test]
 fn a_rust_build_output_folder_is_never_opened() {
     let dir = temp_dir("cargo-target");
@@ -165,9 +164,9 @@ fn a_rust_build_output_folder_is_never_opened() {
     assert_eq!(names, ["notes.txt"], "target's own fingerprint files were never entered");
 }
 
-// Rust's own standard library bypasses Windows' 260-character MAX_PATH for absolute paths (it talks to the
-// Win32 API in its `\\?\`-prefixed, "verbatim" form under the hood), so the walker needs no special handling
-// of its own: a path well past 260 characters still counts and reads exactly like a short one.
+// Rust's standard library bypasses Windows' 260-character MAX_PATH for absolute paths, since it calls the
+// Win32 API with the `\\?\` "verbatim" prefix. So the walker needs no special handling, and a path well past
+// 260 characters counts and reads exactly like a short one.
 #[test]
 fn a_path_past_260_characters_still_walks_and_reads() {
     let base = temp_dir("longpath");
@@ -302,8 +301,8 @@ fn the_file_cap_stops_a_scan_at_the_limit() {
 }
 
 // A file sitting right on the Desktop must never lose its place to a big folder beside it: one project folder
-// can hold more files than the whole cap, and walking it first used to fill the scan before the Desktop's own
-// files (or the next root's) were ever reached.
+// can hold more files than the whole cap, and walking it first would fill the scan before the Desktop's own
+// files, or the next root's, were ever reached.
 #[test]
 fn the_file_cap_reaches_every_roots_own_files_before_a_deep_folder_fills_it() {
     let downloads = temp_dir("cap-order-downloads");
@@ -334,11 +333,10 @@ fn the_file_cap_reaches_every_roots_own_files_before_a_deep_folder_fills_it() {
 
 #[test]
 fn an_online_only_placeholder_is_counted_but_never_opened() {
-    // The real attribute (FILE_ATTRIBUTE_OFFLINE / RECALL_ON_OPEN / RECALL_ON_DATA_ACCESS) needs a real cloud
-    // placeholder (OneDrive), which is a manual check. The bit math itself is proven
-    // above (attributes_are_read_by_their_bit_only) and exercised here against the real walker's skip path by
-    // asserting a file that disappears between counting and reading is "not read", never "clean" (fail
-    // soft) — the same path an online-only file that slipped through would take.
+    // The real attributes (FILE_ATTRIBUTE_OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS) need a real OneDrive
+    // placeholder, so that part is checked by hand. attributes_are_read_by_their_bit_only proves the bit math.
+    // This test covers the walker's skip path: a file that disappears between counting and reading is
+    // "not read", never "clean". An online-only file that slipped through would take the same path.
     let dir = temp_dir("onlineish");
     let gone = dir.join("gone.txt");
     fs::write(&gone, "x").unwrap();
@@ -359,10 +357,9 @@ fn cancelling_stops_every_further_read() {
     assert!(state.read(0).is_none());
 }
 
-// Rule: "read only, always: the walker never writes, moves or deletes a file." Marking the fixture read-only
-// on disk before reading it proves the point by construction: if `read()` ever attempted a write, a rename or
-// a delete, it would fail against a read-only file; reading it succeeds, and the bytes and the file's size on
-// disk are exactly what was written, untouched.
+// The walker only reads. It never writes, moves or deletes a file. The fixture is marked read-only on disk, so
+// a write, rename or delete from `read()` would fail. Reading succeeds, and the bytes and the size on disk stay
+// exactly what was written.
 #[test]
 fn reading_a_file_never_writes_moves_or_deletes_it() {
     let dir = temp_dir("readonly");
@@ -449,7 +446,7 @@ fn quicks_places_are_downloads_desktop_documents_and_pictures_and_a_chosen_folde
     assert_eq!(chosen[0].1, "USB Drive");
 }
 
-// ---------- Reading inside a .zip (4.8) ----------
+// ---------- Reading inside a .zip ----------
 
 use std::io::Write;
 use zip::unstable::write::FileOptionsExt;
@@ -1140,7 +1137,7 @@ fn messy_desktop(dir: &Path) {
     put("tool/main.py", b"print('hi')");
     put("Bitwarden/data.json", b"{\"encrypted\":\"2.abc|def\"}");
     put("vault.kdbx", &[3, 217, 162, 154]);
-    for copy in ["clotr", "ap-one", "ap-two"] {
+    for copy in ["clotr", "backup-one", "backup-two"] {
         put(&format!("{copy}/notes.txt"), b"password: Sunflower!2024");
     }
     put("other/notes.txt", b"a different note with the same name");
@@ -1180,7 +1177,7 @@ fn the_same_file_in_three_places_is_read_once_each_and_the_copies_point_at_the_f
     assert_eq!(different.dup_of, None, "a different file with the same name is its own entry");
     let mut parents: Vec<&str> = same.iter().map(|file| file.parent.as_str()).collect();
     parents.sort_unstable();
-    assert_eq!(parents, ["ap-one", "ap-two", "clotr"], "each copy's folder by name, never a path");
+    assert_eq!(parents, ["backup-one", "backup-two", "clotr"], "each copy's folder by name, never a path");
     assert_eq!(last.counts.vaults, 2);
 }
 
@@ -1387,8 +1384,8 @@ fn a_full_scan_leaves_out_caches_ai_tools_data_app_logs_and_script_folders() {
     assert_eq!(walked.counts.app_data, 11);
 }
 
-/// Local model runners get the same treatment as any other AI tool's folder (16 Oct 2026): not just for the
-/// model weights Clotr never reads anyway, but for the key or the history file beside them.
+/// Local model runners get the same treatment as any other AI tool's folder. The point isn't the model weights,
+/// which Clotr never reads anyway, but the key or the history file beside them.
 #[test]
 fn local_ai_model_tools_own_folders_are_left_out_like_any_other_ai_tool() {
     let drive = temp_dir("local-ai-tools");
@@ -1732,7 +1729,7 @@ fn what_the_person_left_out_is_never_opened_and_is_counted() {
     messy_desktop(&dir);
     let store_dir = temp_dir("excluded-store");
     let mut store = crate::store_file::Store::open(&store_dir).unwrap();
-    store.add_exclusion("folder", &dir.join("ap-one").to_string_lossy()).unwrap();
+    store.add_exclusion("folder", &dir.join("backup-one").to_string_lossy()).unwrap();
     store.add_exclusion("file", &dir.join("tool").join("main.py").to_string_lossy()).unwrap();
     store.add_exclusion("type", "json").unwrap();
     let ctx = PlanCtx {
@@ -1743,7 +1740,7 @@ fn what_the_person_left_out_is_never_opened_and_is_counted() {
     assert_eq!(names(&files), [".env", "notes.txt", "notes.txt", "notes.txt"]);
     assert_eq!(walked.counts.excluded, 3, "a folder, a file and package.json by its type");
     // A chosen folder inside one that's left out stays out.
-    let (inside, _) = walk_all(&Plan::chosen(vec![(dir.join("ap-one"), "ap-one".into())], ctx));
+    let (inside, _) = walk_all(&Plan::chosen(vec![(dir.join("backup-one"), "backup-one".into())], ctx));
     assert!(inside.is_empty());
 }
 

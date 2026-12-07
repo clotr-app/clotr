@@ -2,19 +2,18 @@
 //! each browser's own files. No permission needed on Windows: everything here is already readable by the
 //! signed-in user who's running Clotr.
 //!
-//! Rust only walks and reads; the shared `extcheck-core.js` (loaded into the scan worker) decides each
-//! extension's reach and whether it's worth a look, from the records this module hands it. The record shape
-//! is `extcheck-core.js`'s own (its header comment): `{ id, name, browser, profile, enabled, installType,
-//! hosts, scripts, warnings, self }`. On Windows `scripts` comes straight from each extension's own manifest
-//! (the browser extension can't see that for other extensions, so it leans on `warnings` instead); Windows
-//! has no such API, so `warnings` stays empty here.
+//! Rust only walks and reads. The shared `extcheck-core.js`, loaded into the scan worker, decides each
+//! extension's reach and whether it's worth a look from the records this module hands it. The record shape is
+//! the one `extcheck-core.js` gives in its header comment, `{ id, name, browser, profile, enabled,
+//! installType, hosts, scripts, warnings, self }`. On Windows `scripts` comes straight from each extension's
+//! own manifest. The browser extension can't read other extensions' manifests, so it leans on `warnings`.
+//! Windows has no API for `warnings`, so that field stays empty here.
 //!
-//! **Opens only:** a Chromium profile's `Preferences` and `Secure Preferences`, an extension's own
-//! `manifest.json` and its `_locales/<lang>/messages.json`; Firefox's `profiles.ini` and a profile's
-//! `extensions.json`, plus (only when an add-on sits unpacked on disk rather than inside a signed `.xpi`) its
-//! `manifest.json`. Never a browser's history, cookies, saved passwords or anything else in a profile — the
-//! file list a test in this module checks. Read only, never written: nothing here changes a byte of a
-//! browser's own files.
+//! This module opens a Chromium profile's `Preferences` and `Secure Preferences`, an extension's own
+//! `manifest.json` and its `_locales/<lang>/messages.json`, Firefox's `profiles.ini` and a profile's
+//! `extensions.json`, and the `manifest.json` of an add-on that sits unpacked on disk instead of inside a
+//! signed `.xpi`. Nothing else in a profile is opened, so no history, cookies or saved passwords, and a test
+//! in this module checks that list. Nothing here writes a byte of a browser's files.
 
 use std::collections::HashMap;
 use std::fs;
@@ -59,10 +58,9 @@ fn read_json(path: &Path) -> Option<Value> {
 // ---------- The record, and Clotr's own ids ----------
 
 /// Clotr's own published ids, so Extension check recognizes itself the way the browser extension does with
-/// `chrome.runtime.id`: the Chrome Web Store's item, Edge Add-ons' item (`storesersions.json`) and the
-/// Firefox add-on id every Firefox build carries (`tools/package.js`, `browser_specific_settings.gecko`). An
-/// unpacked Chromium install gets a different id on every machine and isn't recognized here — a missed "This
-/// is Clotr" label, never a wrong one.
+/// `chrome.runtime.id`: the Chrome Web Store's item, Edge Add-ons' item and the Firefox add-on id every
+/// Firefox build carries in `browser_specific_settings.gecko`. An unpacked Chromium install gets a different id
+/// on every machine and isn't recognized here. That costs a missed "This is Clotr" label, never a wrong one.
 const CLOTR_IDS: &[&str] = &[
     "gkgpgejhhmmhklaghdnbjbalkmpjnmab",
     "hbangnmofjeaieaeamlncpcfmhbclbkj",
@@ -106,7 +104,7 @@ fn sorted_unique(mut strings: Vec<String>) -> Vec<String> {
     strings
 }
 
-/// A `manifest.json`'s declared content-script match patterns (5.2's `scripts`), flattened across every
+/// A `manifest.json`'s declared content-script match patterns, the record's `scripts`, flattened across every
 /// `content_scripts` entry.
 fn content_script_matches(manifest: &Value) -> Vec<String> {
     let Some(scripts) = manifest.get("content_scripts").and_then(Value::as_array) else {
@@ -115,8 +113,8 @@ fn content_script_matches(manifest: &Value) -> Vec<String> {
     scripts.iter().flat_map(|script| str_vec(script.get("matches"))).collect()
 }
 
-/// Themes and legacy packaged apps aren't extensions (5.2: "Only `type: "extension"` is listed"); a theme's
-/// manifest carries a `theme` key, an app's an `app` key, neither of which an extension's does.
+/// Themes and legacy packaged apps aren't extensions, and only `type: "extension"` is listed. A theme's
+/// manifest carries a `theme` key and an app's an `app` key, which an extension's never does.
 fn is_theme_or_app(manifest: &Value) -> bool {
     manifest.get("theme").is_some() || manifest.get("app").is_some()
 }
@@ -406,9 +404,8 @@ fn firefox_extensions(profile_name: &str, profile_dir: &Path) -> Vec<ExtensionRe
         };
 
         let enabled = addon.get("active").and_then(Value::as_bool).unwrap_or(true);
-        // Firefox's own name for a sideload: installed by something other than the browser itself (an
-        // installer's registry entry, an enterprise policy file) — the same story as Chromium's
-        // EXTERNAL_REGISTRY.
+        // Firefox's own name for a sideload, installed by something other than the browser itself, like an
+        // installer's registry entry or an enterprise policy file. The same story as Chromium's EXTERNAL_REGISTRY.
         let foreign = addon.get("foreignInstall").and_then(Value::as_bool).unwrap_or(false);
         let install_type = if foreign { "sideload" } else { "normal" }.to_string();
         let origins = addon.get("userPermissions").and_then(|permissions| permissions.get("origins"));

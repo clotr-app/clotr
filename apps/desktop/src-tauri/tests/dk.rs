@@ -31,7 +31,7 @@
 //!                      enough to press it before the scan finishes on its own), the screen reaches Stopped, not
 //!                      Done, and the files-read count holds still afterwards -- scan_cancel actually halted the
 //!                      walker, not just the page
-//!   dk_scan_t6_19      the report that Quick scan did nothing: one file holding a test key, "Run a quick scan"
+//!   dk_scan_quick_key  the report that Quick scan did nothing: one file holding a test key, "Run a quick scan"
 //!                      clicked once, and the scan has to reach Done with that file worth a look, its card on
 //!                      Results naming the kind and never the key, and no socket opens throughout
 //!   dk_full_then_quick a Full scan of a stand-in drive (CLOTR_SCAN_DRIVES), then a Quick one (its floor is
@@ -40,9 +40,9 @@
 //!                      floor and that new file only, and no socket opens throughout
 //!   dk_live_history    the main window open on History, a key copied and hidden on the stand-in AI app, the
 //!                      empty state gone without touching the main window again
-//!   dk_lookback        Look back on a fixture export: still a stub -- this is the screen that picks the export
-//!                      and shows its results, with no screen or command to drive yet beyond the reader and
-//!                      chat_link_ok() behind it
+//!   dk_lookback        Look back on the Claude fixture export: the Claude tab, "Choose my export", and the
+//!                      Results screen showing what expected.json says (2 of 2 chats), with no socket open
+//!                      throughout
 //!   dk_results_copy_without_place   a real Quick scan of the fixture folder, the Results screen reached from the
 //!                      sidebar, the vacation photo's card found, "Save a copy without the place" driven through
 //!                      the real Save As dialog to a known destination -- read back directly (never through
@@ -54,7 +54,7 @@
 //!                      Vivaldi itself isn't installed to open
 //!   dk_plain_window_never_shows_a_card   the card's window exists (the stand-in AI app brought it up once), then
 //!                      a plain, untracked window comes to the front and a credential is copied: the card stays
-//!                      hidden the whole time, since nothing on no app or terminal list is ever watched
+//!                      hidden the whole time, since Clotr only watches windows on its app and terminal lists
 //!   dk_typing_check    a fake card number typed in the stand-in AI app's chat box: the card within 500 ms of
 //!                      the pause, the keyboard left where it was; "Clot this leak and copy" puts the message with it
 //!                      hidden on the clipboard and leaves the box as typed; emptying the box ends the card; the
@@ -62,10 +62,10 @@
 //!                      even looked at (CLOTR_TRACE_TYPING lists shapes, subscriptions and read lengths, no text)
 //!   dk_typing_check_paused_or_off   paused, or with "Check what I type in AI apps" off: nothing looked at, no card
 //!
-//! Run: npm run test:dk in apps/desktop (cargo test --features dk-test-app --test dk -- --ignored --nocapture
-//! --test-threads=1: one Clotr at a time). It takes the front window, the clipboard (restored afterwards), the
-//! keyboard and mouse, and Windows' Animation effects setting (restored after) for several minutes, so keep the PC
-//! free while it runs.
+//! Run them with npm run test:dk in apps/desktop, which runs cargo test --features dk-test-app --test dk --
+//! --ignored --nocapture --test-threads=1, so only one Clotr runs at a time. They take the front window, the
+//! clipboard, the keyboard and mouse, and Windows' Animation effects setting for several minutes, restoring the
+//! clipboard and the setting afterwards, so keep the PC free while they run.
 
 #![cfg(feature = "dk-test-app")]
 
@@ -1212,8 +1212,8 @@ fn trace_lines(file: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The person's own check, made before every step: the PC has to stay the test's for the whole run, so if anyone
-/// brings another window to the front, the check stops rather than typing into it.
+/// A check made before every step. The PC has to stay the test's for the whole run, so if anyone brings another
+/// window to the front, the check stops rather than typing into it.
 fn still_ours(window: HWND) {
     assert_eq!(
         unsafe { GetForegroundWindow() },
@@ -1445,8 +1445,8 @@ fn title_of(h: HWND) -> String {
 }
 
 /// A text box's own text, as `WM_GETTEXT` reads it (the stand-in's edit control is plain enough that it never
-/// holds more than this). Sent as a message on purpose: `GetWindowTextW` on another process's window returns the
-/// caption Windows stored, not what's in the box now.
+/// holds more than this). It's sent as a message because `GetWindowTextW` on another process's window returns
+/// the caption Windows stored, not what's in the box now.
 fn edit_text(h: HWND) -> String {
     use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_GETTEXT};
     let mut buf = [0u16; 4096];
@@ -1635,7 +1635,6 @@ fn dk_main_window() {
     for _ in 1..SECTIONS.len() {
         let before = focused(&uia);
         press(VK_TAB, false);
-        // A busy PC can take a moment to tell UI Automation where the focus went.
         wait_for(2000, || focused(&uia) != before);
         reached.push(focused(&uia).0);
     }
@@ -1762,9 +1761,9 @@ fn client_animations_enabled() -> bool {
 }
 
 /// Windows' "Animation effects" setting (Settings > Accessibility > Visual effects), the one WebView2 follows for
-/// `prefers-reduced-motion` the way Edge does. Not written to the registry (no
-/// SPIF_UPDATEINIFILE): the change lives only for this run, broadcast live so a listening web view sees it too, and
-/// the caller restores it when done -- this runs on whatever PC runs it.
+/// `prefers-reduced-motion` the way Edge does. It isn't written to the registry (no SPIF_UPDATEINIFILE), so the
+/// change lives only for this run. It's broadcast live so a listening web view sees it too, and the caller
+/// restores it when done, since this runs on whatever PC runs it.
 fn set_client_animations_enabled(on: bool) {
     unsafe {
         let _ = SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, on as u32, None, SPIF_SENDCHANGE);
@@ -1884,9 +1883,9 @@ fn dk_tray_flyout() {
         }
     }
 
-    // The window is sized to its content (flyout_fit), not a guess taller than it — no empty frame below the
-    // last button. A generous allowance (padding plus the panel's own bottom margin) still catches the old bug,
-    // which left a near-full extra panel's worth of empty space.
+    // The window is sized to its content (flyout_fit), so no empty frame sits below the last button. The
+    // allowance covers padding and the panel's own bottom margin, and still catches a window that leaves a
+    // near-full extra panel's worth of empty space.
     {
         let (_, quit) = quit_button.expect("the Quit button was found above");
         let quit_rect = unsafe { quit.CurrentBoundingRectangle().unwrap() };
@@ -2178,14 +2177,14 @@ fn pick_named(window: HWND, starts: &str) -> Option<String> {
 
 #[test]
 #[ignore = "drives the real desktop: npm run test:dk"]
-fn dk_scan_t6_19() {
-    // A .txt with an AWS key in it, Clotr, Scan, Run a quick scan. Before
-    // the fix this stopped at the very first file (its bytes came back as a plain array and the hand-off to the
-    // reader threw), so the screen went back to its idle button and nothing was ever found.
+fn dk_scan_quick_key() {
+    // A .txt with an AWS key in it, then Clotr, Scan, Run a quick scan. This guards against the scan stopping at
+    // the very first file. Its bytes once came back as a plain array and the hand-off to the reader threw, so the
+    // screen went back to its idle button and nothing was ever found.
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    let base = std::env::temp_dir().join(format!("clotr-dk-t619-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("clotr-dk-quick-key-{}", std::process::id()));
     let data = base.join("data");
     let netlog_file = base.join("netlog.json");
     let desk = base.join("desk");
@@ -2232,7 +2231,7 @@ fn dk_scan_t6_19() {
 
     let _ = clotr.0.kill();
     let _ = clotr.0.wait();
-    assert_net1("dk_scan_t6_19", net, &netlog_file);
+    assert_net1("dk_scan_quick_key", net, &netlog_file);
 }
 
 #[test]
@@ -2402,8 +2401,8 @@ fn dialog_filename_field(
 }
 
 /// Drives the real Save As dialog to `dest`, the way a person types a full path into the filename field and
-/// presses Save -- the page never learns this path (`scan_save_copy`, results_commands.rs); the test does, because it's the
-/// one who chose it.
+/// presses Save. The page never learns this path (`scan_save_copy`, results_commands.rs). The test does, because
+/// it chose it.
 fn save_as(pid: u32, dest: &Path, tag: &str) {
     let _com = ComApartment::enter();
     assert!(wait_for(10000, || save_dialog(pid).is_some()).is_some(), "{tag}: the Save As dialog opens");
@@ -2485,11 +2484,10 @@ fn dk_results_copy_without_place() {
 // ---------- Extension check on fixture profiles ----------
 
 /// A made-up Chromium `User Data` folder, under a fixture `%LOCALAPPDATA%` (CLOTR_EXT_LOCALAPPDATA, dk-test-app
-/// only): one plain extension that can read ChatGPT, one sideloaded one that's off -- the same shape
+/// only). It holds one plain extension that can read ChatGPT and one sideloaded one that's off, the same shape
 /// `browser_extension_files.rs`'s own fixtures use, laid out the way a real `chromium_roots()` candidate expects
-/// (`Vivaldi/User Data/Default`). Vivaldi, not Chrome or Edge: the one Chromium browser this check can be sure
-/// isn't actually installed on this PC, so "Show me where to remove it" deterministically falls
-/// back to the word steps rather than depending on what else happens to be on the machine.
+/// (`Vivaldi/User Data/Default`). Vivaldi is the one Chromium browser this check can be sure isn't installed on
+/// this PC, so "Show me where to remove it" always falls back to the word steps, whatever else is on the machine.
 fn ext_fixture(base: &Path) -> (PathBuf, PathBuf) {
     let local = base.join("local");
     let roaming = base.join("roaming");
@@ -2672,8 +2670,8 @@ fn dk_live_history() {
         .expect("the card's Clot this leak button");
     click(&hide);
 
-    // Without touching the main window again: its History (and, through the same view, Home's "This month" counts)
-    // update the moment record() runs, through the "history" event (main.rs's record, main.js's `on("history", ...)`).
+    // Without touching the main window again, its History and Home's "This month" counts update the moment
+    // record() runs, through the "history" event (main.rs's record, main.js's `on("history", ...)`).
     assert!(
         wait_for(3000, || button(win, &["Nothing yet."]).is_none()).is_some(),
         "History updates live, with no reopening"
@@ -2722,11 +2720,10 @@ fn open_on_lookback(data: &Path, netlog_file: &Path, fixture: &Path) -> (Stop, W
     (clotr, net, win)
 }
 
-/// The Look back screen, read the way dk_tray_flyout drives the flyout and dk_quick_scan drives the Scan screen --
-/// pick "Look back", pick the Claude tab, click "Choose my export" (the fixture's bytes come back through
-/// `lookback_dk_fixture` instead of a real Open File dialog), and read what the Results screen shows against
-/// tests/fixtures/exports/expected.json's "claude" entry (2 chats, both with finds, out of 2 read). No open socket
-/// throughout.
+/// The Look back screen, driven the way dk_quick_scan drives the Scan screen. It picks "Look back", the Claude
+/// tab and "Choose my export", and the fixture's bytes come back through `lookback_dk_fixture` instead of a real
+/// Open File dialog. The Results screen should match tests/fixtures/exports/expected.json's "claude" entry, 2
+/// chats read and both with finds, with no socket open throughout.
 #[test]
 #[ignore = "drives the real desktop: npm run test:dk"]
 fn dk_lookback() {

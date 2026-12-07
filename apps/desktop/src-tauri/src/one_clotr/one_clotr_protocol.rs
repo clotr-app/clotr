@@ -14,6 +14,8 @@ fn data_dir() -> PathBuf {
         .join("Desktop")
 }
 
+// ---------- Writing a file in Clotr's own folder, never through a link ----------
+
 pub(crate) fn write_local_file(root: &std::path::Path, path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
     fn check_path(root: &std::path::Path, path: &std::path::Path) -> io::Result<()> {
         let relative = path
@@ -72,6 +74,8 @@ pub(crate) fn write_local_file(root: &std::path::Path, path: &std::path::Path, b
     result
 }
 
+// ---------- Checking a message against the shared protocol ----------
+
 pub(crate) fn valid(message: &Value, direction: &str) -> bool {
     let Ok(schema) = serde_json::from_str::<Value>(SCHEMA) else {
         return false;
@@ -97,6 +101,8 @@ pub(crate) fn valid(message: &Value, direction: &str) -> bool {
                 })
         })
 }
+
+// ---------- Pairing ----------
 
 fn paired_file() -> PathBuf {
     data_dir().join("one-clotr-paired")
@@ -174,6 +180,8 @@ pub(crate) fn disconnect() {
     let _ = std::fs::remove_file(browsers_file());
 }
 
+// ---------- The settings both sides share ----------
+
 pub(crate) fn clean_wrappers(value: &Value) -> serde_json::Map<String, Value> {
     let schema: Value = serde_json::from_str(SCHEMA).unwrap_or(Value::Null);
     let allowed = schema["settings"].as_array().cloned().unwrap_or_default();
@@ -226,6 +234,8 @@ fn current_wrappers() -> serde_json::Map<String, Value> {
     }
     out
 }
+
+// ---------- Answering the extension ----------
 
 pub(crate) fn reply(message: &Value) -> Value {
     if !valid(message, "extension") {

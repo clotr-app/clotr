@@ -1,7 +1,7 @@
-// Clotr for Windows' own use of Tourniquet: the extension's own rules
-// (extension/sites.js, in the engine bundle for Clotr for Windows alone) turned into the responses actually in
-// force and which kinds they hold firmly, the same way the browser's background.js does before a page ever sees
-// them. There's no team policy on Windows, so Tourniquet is the only thing here that can raise a floor.
+// Clotr for Windows' use of Tourniquet. The extension's rules (extension/sites.js, in the engine bundle for
+// Clotr for Windows alone) become the responses in force and the kinds they hold firmly, the same way the
+// browser's background.js works them out before a page sees them. There's no team policy on Windows, so
+// Tourniquet is the only thing here that can raise a floor.
 "use strict";
 
 (() => {

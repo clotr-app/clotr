@@ -1,3 +1,6 @@
+//! The browser extension's native-messaging host for One Clotr. It checks that a browser started it, then relays
+//! each length-prefixed message from the extension to the running app's pipe and writes back the answer.
+
 use serde_json::{json, Value};
 use std::io::{self, Read, Write};
 #[cfg(all(windows, not(test)))]

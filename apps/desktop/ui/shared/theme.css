@@ -1,5 +1,5 @@
-/* Clotr for Windows follows the live site: Recursive, Plum/steel in light mode and Ember in dark mode. Light is a
-   third look that Settings can pick. */
+/* Clotr for Windows follows the live site: Recursive, Plum/steel in light mode and Ember in dark mode. Light
+   is a third look that Settings can pick. */
 @font-face {
   font-family: "Recursive";
   src: url("../dist/kit/fonts/Recursive-var-normal.woff2") format("woff2-variations");
@@ -134,7 +134,8 @@
 
 /* Light: warm paper and orange, only when Settings > Look picks it. The colors are Android's Light, value for
    value (the Android app's ClotrColors.kt), so a phone and a PC set to Light match.
-   The rest follow Plum's rules: a flat ground, buttons in the signal color, links and focus in its darker text. */
+   The rest follow Plum's rules. The ground is flat, buttons use the signal color, and links and focus use its
+   darker text. */
 :root[data-theme="light"] {
   color-scheme: light;
   --paper: #fdf8f2;
@@ -182,8 +183,8 @@
   --glint: #ff9550;
   --grad: linear-gradient(90deg, #ff9550, #5b3a63);
 }
-/* Light's signal orange is a fill and too pale for words, so the few spots that write in it (the scan's current
-   step, the export drop zone while a file is over it, the step being read) take its darker orange instead. */
+/* Light's signal orange is a fill and too pale for words, so the few spots that write in it (the scan's
+   current step, the export drop zone while a file is over it, the step being read) take its darker orange. */
 :root[data-theme="light"] .phases li.now,
 :root[data-theme="light"] .lb-drop.is-over,
 :root[data-theme="light"] .lb-steps li.is-active::before {
@@ -403,9 +404,9 @@ summary {
   z-index: 50;
 }
 
-/* The web view is kept awake (src-tauri/src/app_setup/offline_web_view.rs, AWAKE_ARGS) so the card never freezes while hidden, which
-   means Windows hiding a window doesn't slow its animations on its own. app-bridge.js sets this the moment nobody can
-   see the window, and nothing needs to keep moving until that changes back. */
+/* The web view is kept awake (src-tauri/src/app_setup/offline_web_view.rs, AWAKE_ARGS) so the card doesn't
+   freeze while hidden. That means Windows hiding a window doesn't slow its animations by itself.
+   app-bridge.js sets this the moment nobody can see the window, so animations pause until it's seen again. */
 :root[data-visible="false"] * {
   animation-play-state: paused !important;
 }
@@ -600,7 +601,7 @@ summary {
   font-size: var(--t-sm);
   overflow-wrap: anywhere;
 }
-/* A short message in a screen: a quiet box, never an alarm. */
+/* A short message in a screen, in a quiet box rather than an alarm. */
 .note {
   margin: 0;
   padding: var(--sp-3) var(--sp-4);

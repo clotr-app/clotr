@@ -1,12 +1,13 @@
-# The Store package: clotr.exe from Tauri's own unbundled
-# build, Clotr's logo at the sizes the manifest names, and msix/AppxManifest.xml, packed with the Windows SDK's
-# own makeappx.exe (no Tauri bundler involved -- Tauri builds MSI and EXE installers only). The result is
-# unsigned: the Store signs it on submission, and a sideloaded copy needs a certificate trusted on the machine
-# that installs it, neither made here.
+# Builds the Store package from clotr.exe out of Tauri's own unbundled build, Clotr's logo at the sizes
+# the manifest names, and msix/AppxManifest.xml. It packs them with the Windows SDK's own makeappx.exe,
+# since Tauri's bundler builds only MSI and EXE installers. The result is unsigned. The Store signs it on
+# submission, and a sideloaded copy needs a certificate trusted on the machine that installs it, which
+# this script doesn't make.
 #
-# -Profile release (the default) packs the real Store build, made with `npm run build`. -Profile try packs the
-# faster try build (`npm run build:try`) for a quick local check of the package itself -- `npm run build:msix`
-# does both steps. Either way the .msix is unsigned either way; Profile only picks which clotr.exe goes in it.
+# -Profile release (the default) packs the real Store build, made with `npm run build`. -Profile try packs
+# the faster try build (`npm run build:try`) for a quick local check of the package itself, and
+# `npm run build:msix` does both steps. The .msix is unsigned either way. Profile only picks which
+# clotr.exe goes in it.
 
 param(
     [ValidateSet("release", "try")]

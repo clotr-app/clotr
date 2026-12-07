@@ -1,10 +1,10 @@
-# cargo deny check (npm test in apps/desktop): what Clotr for Windows is built from.
-# - Only the crates built for Windows count (Cargo.lock also names crates other systems would use, such as the
-#   phone-only network crates Tauri uses on Android and iOS; none of them is built here, and the bans below fail the
-#   check if one ever is).
-# - Every licence fits AGPL-3.0-or-later (permissive licences, and MPL-2.0, whose files stay MPL).
+# What Clotr for Windows is built from, checked by cargo deny check through npm test in apps/desktop.
+# - Only the crates built for Windows count. Cargo.lock also names crates other systems would use, like the
+#   phone-only network crates Tauri uses on Android and iOS. None of them is built here, and the bans below fail
+#   the check if one ever is.
+# - Every licence fits AGPL-3.0-or-later. That's the permissive licences, and MPL-2.0, whose files stay MPL.
 # - Crates come from crates.io only.
-# - No network crate, ever (the repo's rule check reads this list too: tests/rules.test.js).
+# - Network crates are banned. The repo's rule check in tests/rules.test.js reads this list too.
 
 [graph]
 targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
@@ -55,4 +55,4 @@ unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 
 [advisories]
-# Advisories need the internet (the RustSec database); run cargo deny check advisories by hand before a release.
+# Advisories need the RustSec database from the internet, so run cargo deny check advisories by hand before a release.
