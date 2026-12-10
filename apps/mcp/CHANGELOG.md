@@ -3,7 +3,7 @@
 What changed in each version of Clotr MCP. It ships inside Clotr Guard's npm package, so each version names the Guard
 release that carries it.
 
-## 0.1.5
+## 0.1.5 (2026-12-10)
 
 Comes with Clotr Guard 0.1.5, which carries engine 1.6.5.
 
