@@ -6,7 +6,7 @@ const path = require("path");
 const { readConfigFile, assertNoSymlinkComponents } = require("../safe-file-writes.js");
 const { minSeverity } = require("../text-checks/check-text.js");
 const { userHome, toolSettingsPath } = require("./assistant-settings-paths.js");
-const { hookCommandWords, hasManagedHook } = require("./hook-command-reader.js");
+const { hookCommandWords, hasManagedHook, hookFlagsChosen } = require("./hook-command-reader.js");
 const { gitHookScript, gitHookPaths } = require("./git-hook-setup.js");
 const { clineHookInfo } = require("./cline-hooks.js");
 
@@ -14,10 +14,12 @@ const { clineHookInfo } = require("./cline-hooks.js");
 
 // The Guard scripts that Clotr's hooks for one tool run, each with the options it was set up with. An editor
 // that carries its own copy of Guard reads this to set the hooks up again when an update moves that copy.
-function managedHooks(tool, { project = false, cwd = process.cwd(), home = userHome() } = {}) {
+// With `withNode`, each entry also names the node its hook runs, for `clotr-guard status`.
+function managedHooks(tool, { project = false, cwd = process.cwd(), home = userHome(), withNode = false } = {}) {
   const found = new Map();
-  function add(script, minimum = "medium", includePersonalDetails = false) {
+  function add(script, minimum = "medium", includePersonalDetails = false, node = null) {
     const entry = { script, minimum: minSeverity(minimum), includePersonalDetails };
+    if (withNode) entry.node = node;
     found.set(JSON.stringify(entry), entry);
   }
   try {
@@ -27,7 +29,7 @@ function managedHooks(tool, { project = false, cwd = process.cwd(), home = userH
       try {
         const current = readConfigFile(hook);
         const script = gitHookScript(current.content);
-        if (script) add(script);
+        if (script) add(script, "medium", / commit-check --personal-details$/m.test(current.content));
       } catch {
         // A missing or unsafe Git hook isn't a managed hook to repair from the IDE.
       }
@@ -44,8 +46,8 @@ function managedHooks(tool, { project = false, cwd = process.cwd(), home = userH
         } catch {
           continue;
         }
-        const info = clineHookInfo(current.content, name, backup, cwd);
-        if (info) add(info.script, info.minimum, info.includePersonalDetails);
+        const info = clineHookInfo(current.content, name, backup, cwd, project);
+        if (info) add(info.script, info.minimum, info.includePersonalDetails, info.node ?? null);
       }
     } else {
       function visit(value) {
@@ -55,9 +57,9 @@ function managedHooks(tool, { project = false, cwd = process.cwd(), home = userH
           return;
         }
         for (const mode of ["prompt", "read", "shell", "tool"]) {
-          if (!hasManagedHook(value, tool, mode, cwd)) continue;
-          const words = hookCommandWords(value, cwd, tool);
-          add(words[1], words[5], words.length === 7);
+          if (!hasManagedHook(value, tool, mode, cwd, project)) continue;
+          const words = hookCommandWords(value, cwd, tool, project);
+          add(words[1], words[5], hookFlagsChosen(words).includePersonalDetails, words[0]);
           return;
         }
         Object.values(value).forEach(visit);
@@ -71,13 +73,13 @@ function managedHooks(tool, { project = false, cwd = process.cwd(), home = userH
   return [...found.values()];
 }
 
-function previewManagedHooks(settings, tool, cwd = process.cwd()) {
+function previewManagedHooks(settings, tool, cwd = process.cwd(), project = false) {
   const preview = {};
   for (const [event, entries] of Object.entries(settings?.hooks || {})) {
     if (!Array.isArray(entries)) continue;
     if (tool === "cursor" || tool === "windsurf") {
       const hooks = entries.filter((entry) =>
-        ["prompt", "read", "shell", "tool"].some((mode) => hasManagedHook(entry, tool, mode, cwd)),
+        ["prompt", "read", "shell", "tool"].some((mode) => hasManagedHook(entry, tool, mode, cwd, project)),
       );
       if (hooks.length) preview[event] = hooks;
       continue;
@@ -86,7 +88,7 @@ function previewManagedHooks(settings, tool, cwd = process.cwd()) {
       .map((group) => {
         if (!group || typeof group !== "object" || !Array.isArray(group.hooks)) return null;
         const hooks = group.hooks.filter((hook) =>
-          ["prompt", "read", "shell", "tool"].some((mode) => hasManagedHook(hook, tool, mode, cwd)),
+          ["prompt", "read", "shell", "tool"].some((mode) => hasManagedHook(hook, tool, mode, cwd, project)),
         );
         return hooks.length ? { ...group, hooks } : null;
       })

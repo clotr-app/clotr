@@ -29,6 +29,27 @@ if (fs.existsSync(ENGINE_PATH)) {
 }
 const { check, findingsFromDetections } = require("../apps/guard/lib/text-checks/engine-loader.js");
 const { promptHash } = require("../apps/guard/lib/text-checks/check-text.js");
+const { wordsInsideCrashStep } = require("../apps/guard/lib/setup/hook-crash-step.js");
+
+// cmd.exe's words before Node's in a Windows Claude Code hook, written out here and not taken from Guard's code, so a
+// hook that stops clearing NODE_OPTIONS fails the test below instead of passing through claudeHookWords.
+const WINDOWS_NODE_OPTIONS_CLEAR = ["/d", "/s", "/c", "set", "NODE_OPTIONS=&"];
+
+// Node and Guard's words in a Claude Code hook: inside the crash step on macOS and Linux, after cmd.exe's exact
+// NODE_OPTIONS prefix on Windows, and the hook's own otherwise.
+function claudeHookWords(hook) {
+  const inside = wordsInsideCrashStep(hook.args);
+  if (inside) return inside;
+  const prefix = WINDOWS_NODE_OPTIONS_CLEAR.length;
+  if (
+    path.win32.basename(hook.command || "").toLowerCase() === "cmd.exe" &&
+    Array.isArray(hook.args) &&
+    hook.args.slice(0, prefix).join("\n") === WINDOWS_NODE_OPTIONS_CLEAR.join("\n")
+  ) {
+    return hook.args.slice(prefix);
+  }
+  return [hook.command, ...hook.args];
+}
 const {
   parseClotrIgnore,
   readClotrIgnore,
@@ -60,6 +81,7 @@ const {
   hookCommand,
   parseHookCommand,
 } = require("../apps/guard/bin/clotr-guard.js");
+const { fallbackWords, ownHookWords } = require("../apps/guard/lib/setup/hook-command-reader.js");
 
 const AWS_KEY = "AKIA4HPQ7XZ2R6TWLJ3N";
 const CARD_NUMBER = "4111 1111 1111 1111";
@@ -82,7 +104,7 @@ function packGuard(tempRoot) {
   const packageRoot = path.resolve(__dirname, "../apps/guard");
   const result = npmRun(["pack", "--pack-destination", tempRoot], packageRoot, tempRoot);
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  const tarball = path.join(tempRoot, "clotr-guard-0.1.4.tgz");
+  const tarball = path.join(tempRoot, "clotr-guard-0.1.5.tgz");
   assert.equal(fs.existsSync(tarball), true, `${result.stdout}\n${result.stderr}`);
   return tarball;
 }
@@ -108,10 +130,23 @@ function initGit(cwd) {
   git(cwd, ["config", "user.email", "guard-test@example.invalid"]);
 }
 
-function commandText(hook) {
-  if (Array.isArray(hook?.args)) return [hook.command, ...hook.args].join(" ");
+// A hook's words, whichever form setup wrote: the crash step's, a command with args, one command line, or
+// the line that falls back to the clotr-guard on PATH.
+function hookWords(hook) {
+  if (Array.isArray(hook?.args)) return claudeHookWords(hook);
   const source = hook?.command || hook?.commandWindows || hook?.powershell || "";
-  return parseHookCommand(source)?.join(" ") || source;
+  return ownHookWords(source) || parseHookCommand(source) || fallbackWords(source);
+}
+
+function commandText(hook) {
+  const source = hook?.command || hook?.commandWindows || hook?.powershell || "";
+  return hookWords(hook)?.join(" ") || source;
+}
+
+// Runs a hook the way its tool does: a command with args directly, a command line through a shell.
+function runHookEntry(hook, options) {
+  if (Array.isArray(hook.args)) return spawnSync(hook.command, hook.args, options);
+  return spawnSync("/bin/sh", ["-c", hook.command], options);
 }
 
 test("guard engine bundle is current and check returns only masked findings", () => {
@@ -239,7 +274,7 @@ test("installed Guard copies handle spaced paths and share one removable hook", 
     const smokeSettings = JSON.parse(fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8"));
     const hook = smokeSettings.hooks.UserPromptSubmit[0].hooks[0];
     assert.ok(commandText(hook).includes(home));
-    const shell = spawnSync(hook.command, hook.args, {
+    const shell = runHookEntry(hook, {
       input: JSON.stringify({ prompt: PROMPT }),
       encoding: "utf8",
       env: { ...env, CLOTR_GUARD_DATA_DIR: path.join(root, "data") },
@@ -290,6 +325,7 @@ test("settings setup and removal round-trip known file shapes", () => {
       name: "four-space with inline arrays",
       raw: '{\n    "theme": "fixture",\n    "allowedTools": ["Read", "Write"]\n}\n',
     },
+    // A file setup made stays without Guard's entries, as remove never deletes a settings file.
     { name: "no file", expected: "{}\n" },
   ];
   for (const fixture of fixtures) {
@@ -302,7 +338,8 @@ test("settings setup and removal round-trip known file shapes", () => {
       }
       updateSettings("claude", { home });
       updateSettings("claude", { home, remove: true });
-      assert.equal(fs.readFileSync(file, "utf8"), fixture.expected ?? fixture.raw, fixture.name);
+      const expected = fixture.expected ?? fixture.raw;
+      assert.equal(fs.readFileSync(file, "utf8"), expected, fixture.name);
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
     }
@@ -332,6 +369,39 @@ test("random and oversized hook input stop for review without echoing the payloa
   assert.doesNotMatch(`${large.stdout}${large.stderr}`, /x{100}/);
   assert.ok(Buffer.byteLength(large.stdout) < 4096);
   assert.ok(Buffer.byteLength(large.stderr) < 4096);
+});
+
+test("a synthetic Claude report prompt is checked and blocked like a typed prompt", () => {
+  const script = path.join(__dirname, "../apps/guard/bin/clotr-guard.js");
+  const report = "test_api_key: fixture description only";
+  const dataDir = tempDir();
+  try {
+    const input = JSON.stringify({
+      hook_event_name: "UserPromptSubmit",
+      session_id: "made-up-session",
+      permission_mode: "default",
+      prompt: report,
+    });
+    const regular = spawnSync(process.execPath, [script, "hook", "claude"], {
+      input,
+      encoding: "utf8",
+      env: { ...process.env, CLOTR_GUARD_DATA_DIR: dataDir },
+    });
+    const unattended = spawnSync(process.execPath, [script, "hook", "claude", "--unattended"], {
+      input,
+      encoding: "utf8",
+      env: { ...process.env, CLOTR_GUARD_DATA_DIR: path.join(dataDir, "unattended") },
+    });
+    assert.equal(regular.status, 0);
+    assert.equal(unattended.status, 0);
+    const response = JSON.parse(regular.stdout);
+    assert.deepEqual(JSON.parse(unattended.stdout), response);
+    assert.equal(response.decision, "block");
+    assert.match(response.reason, /Password or Secret/);
+    assert.doesNotMatch(JSON.stringify(response), /fixture description only/);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
 });
 
 test("hook input with a byte order mark or CRLF is still checked", () => {
@@ -1045,8 +1115,18 @@ test("Windsurf settings can be set up and removed", () => {
 
     const currentProject = path.join(cwd, ".devin", "hooks.json");
     assert.equal(toolSettingsPath("windsurf", { project: true, cwd, home: dir }), currentProject);
-    const project = updateSettings("windsurf", { project: true, cwd, home: dir });
-    assert.ok(project.settings.hooks.pre_user_prompt.some((hook) => commandText(hook).includes("clotr-guard.js")));
+    // With clotr-guard on PATH, a project hook names Guard by its command only, so it runs on any PC that
+    // clones the project.
+    const binDir = path.join(dir, "bin");
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.writeFileSync(path.join(binDir, "clotr-guard"), "#!/bin/sh\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(binDir, "clotr-guard.cmd"), "@ECHO off\r\n");
+    const env = { PATH: binDir };
+    const project = updateSettings("windsurf", { project: true, cwd, home: dir, env });
+    const byName =
+      "/bin/sh -c 'unset NODE_OPTIONS; if command -v clotr-guard >/dev/null && command -v node >/dev/null; then ";
+    const runsGuard = `${byName}clotr-guard hook windsurf --min-severity medium || exit 2; elif `;
+    assert.ok(project.settings.hooks.pre_user_prompt.some((hook) => hook.command.startsWith(runsGuard)));
     assert.ok(fs.existsSync(currentProject));
     updateSettings("windsurf", { project: true, cwd, home: dir, remove: true });
     assert.deepEqual(JSON.parse(fs.readFileSync(currentProject, "utf8")), {});
@@ -1085,11 +1165,7 @@ test("Cline setup writes the documented hook files, previews without writing, an
         [script, "hook", "cline", "--min-severity", "medium"],
         [script, "read", "cline", "--min-severity", "medium"],
       ],
-      [
-        project,
-        [script, "hook", "cline", "--min-severity", "medium"],
-        [script, "read", "cline", "--min-severity", "medium"],
-      ],
+      [project, ["hook", "cline", "--min-severity", "medium"], ["read", "cline", "--min-severity", "medium"]],
     ]) {
       if (directory === project) {
         const added = updateClineHooks({ home, cwd, platform: "linux", project: true });
@@ -1304,6 +1380,26 @@ test("assistant hook files use the current documented event and command shapes",
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Claude setup adds unattended decisions only when requested", () => {
+  const home = tempDir();
+  try {
+    const regular = updateSettings("claude", { home, dryRun: true }).settings;
+    const unattended = updateSettings("claude", { home, dryRun: true, unattended: true }).settings;
+    assert.doesNotMatch(JSON.stringify(regular), /--unattended/);
+    for (const groups of Object.values(unattended.hooks)) {
+      for (const group of groups) {
+        for (const hook of group.hooks) {
+          const words = claudeHookWords(hook);
+          if (words[2] === "hook") assert.ok(!words.includes("--unattended"));
+          else assert.ok(words.includes("--unattended"));
+        }
+      }
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });
 
@@ -1705,7 +1801,24 @@ test("ordinary-file reads keep Claude's ask and stop in other tools; personal de
   try {
     fs.writeFileSync(file, `Use this key ${AWS_KEY}`);
     const claude = inspectRead("claude", { tool_name: "Read", tool_input: { file_path: file } }, { dataDir: dir });
-    assert.equal(JSON.parse(readHookOutput("claude", claude).stdout).hookSpecificOutput.permissionDecision, "ask");
+    const attended = readHookOutput("claude", claude);
+    assert.equal(JSON.parse(attended.stdout).hookSpecificOutput.permissionDecision, "ask");
+    const unattended = readHookOutput("claude", claude, { unattended: true });
+    const unattendedReason = JSON.parse(unattended.stdout).hookSpecificOutput.permissionDecisionReason;
+    assert.equal(JSON.parse(unattended.stdout).hookSpecificOutput.permissionDecision, "deny");
+    assert.match(unattendedReason, /wasn't read/i);
+    assert.doesNotMatch(unattendedReason, new RegExp(AWS_KEY));
+
+    const script = path.join(__dirname, "../apps/guard/bin/clotr-guard.js");
+    const hooked = spawnSync(process.execPath, [script, "read", "claude", "--unattended"], {
+      input: JSON.stringify({ tool_name: "Read", tool_input: { file_path: file } }),
+      encoding: "utf8",
+      env: { ...process.env, CLOTR_GUARD_DATA_DIR: path.join(dir, "unattended-read") },
+    });
+    assert.equal(hooked.status, 0);
+    assert.equal(JSON.parse(hooked.stdout).hookSpecificOutput.permissionDecision, "deny");
+    assert.doesNotMatch(hooked.stdout, new RegExp(AWS_KEY));
+
     const other = inspectRead("cursor", { file_path: file, content: `Use this key ${AWS_KEY}` }, { dataDir: dir });
     assert.equal(JSON.parse(readHookOutput("cursor", other).stdout).permission, "deny");
     fs.writeFileSync(file, "My address is 123 Main Street, Springfield, IL 62704");
@@ -1737,9 +1850,9 @@ test("prompt and tool hooks leave personal details out unless the same option is
   assert.equal(inspectTool("claude", event, { dataDir: tempDir(), includePersonalDetails: true }).action, "block");
 
   const command = mergeHook({}, "claude").hooks.UserPromptSubmit[0].hooks[0];
-  assert.equal(command.args.includes("--personal-details"), false);
+  assert.equal(hookWords(command).includes("--personal-details"), false);
   const optedIn = mergeHook({}, "claude", false, "medium", true).hooks.UserPromptSubmit[0].hooks[0];
-  assert.equal(optedIn.args.at(-1), "--personal-details");
+  assert.equal(hookWords(optedIn).at(-1), "--personal-details");
 });
 
 test("prompt hooks include personal details only when the setup option is present", () => {
@@ -1796,10 +1909,21 @@ test("setup recognizes an npx cache path and gives the stable install command", 
 });
 
 test("hooks use the node command when Node is on PATH", () => {
-  const command = mergeHook({}, "claude").hooks.UserPromptSubmit[0].hooks[0].command;
+  const [command] = claudeHookWords(mergeHook({}, "claude").hooks.UserPromptSubmit[0].hooks[0]);
   assert.equal(command, path.resolve(process.execPath));
   assert.equal(path.isAbsolute(command), true);
 });
+
+test(
+  "Windows Claude hooks clear NODE_OPTIONS through cmd.exe before Node starts",
+  { skip: process.platform !== "win32" },
+  () => {
+    const hook = mergeHook({}, "claude").hooks.UserPromptSubmit[0].hooks[0];
+    assert.equal(path.win32.basename(hook.command).toLowerCase(), "cmd.exe");
+    assert.deepEqual(hook.args.slice(0, WINDOWS_NODE_OPTIONS_CLEAR.length), WINDOWS_NODE_OPTIONS_CLEAR);
+    assert.equal(hook.args[WINDOWS_NODE_OPTIONS_CLEAR.length], path.resolve(process.execPath));
+  },
+);
 
 test("generated shell hooks quote executable and script paths across PowerShell and POSIX shells", () => {
   const cases = [
@@ -1817,11 +1941,11 @@ test("generated shell hooks quote executable and script paths across PowerShell 
   for (const item of cases) {
     const hook = hookCommand("cursor", "prompt", "medium", false, item);
     assert.deepEqual(
-      parseHookCommand(hook.command),
+      hookWords(hook),
       [item.node, path.resolve(item.script), "hook", "cursor", "--min-severity", "medium"],
       item.platform,
     );
-    assert.equal(parseHookCommand(`${hook.command}; echo unsafe`), null, item.platform);
+    assert.equal(hookWords({ command: `${hook.command}; echo unsafe` }), null, item.platform);
   }
 });
 
@@ -2114,6 +2238,22 @@ test("Bash blocks common secret-file readers and environment listings with the s
   );
 });
 
+test("an unattended stop on a failed or unfinished check says it was stopped, not asked", () => {
+  for (const outcome of [
+    { action: "block", failed: true },
+    { action: "block", unfinished: true, findings: [] },
+  ]) {
+    const asked = JSON.parse(boundaryOutput("claude", outcome, "tool").stdout).hookSpecificOutput;
+    assert.equal(asked.permissionDecision, "ask");
+    assert.match(asked.permissionDecisionReason, /asking first/);
+    const unattended = boundaryOutput("claude", outcome, "tool", { unattended: true });
+    const stopped = JSON.parse(unattended.stdout).hookSpecificOutput;
+    assert.equal(stopped.permissionDecision, "deny");
+    assert.match(stopped.permissionDecisionReason, /so it was stopped/);
+    assert.doesNotMatch(stopped.permissionDecisionReason, /asking/);
+  }
+});
+
 test("Claude and Cursor MCP hooks check outgoing arguments and fail open visibly", () => {
   const key = `send ${AWS_KEY}`;
   for (const tool of ["claude", "cursor"]) {
@@ -2125,8 +2265,12 @@ test("Claude and Cursor MCP hooks check outgoing arguments and fail open visibly
     assert.equal(outcome.action, "block", tool);
     const output = boundaryOutput(tool, outcome, "tool");
     const payload = JSON.parse(output.stdout);
-    if (tool === "claude") assert.equal(payload.hookSpecificOutput.permissionDecision, "ask");
-    else assert.equal(payload.permission, "ask");
+    if (tool === "claude") {
+      assert.equal(payload.hookSpecificOutput.permissionDecision, "ask");
+      const unattended = boundaryOutput(tool, outcome, "tool", { unattended: true });
+      assert.equal(JSON.parse(unattended.stdout).hookSpecificOutput.permissionDecision, "deny");
+      assert.match(JSON.parse(unattended.stdout).hookSpecificOutput.permissionDecisionReason, /Clotr found/);
+    } else assert.equal(payload.permission, "ask");
     assert.equal(output.stdout.includes(AWS_KEY), false);
     assert.equal(inspectTool(tool, { ...event, tool_input: { body: "A clean message" } }).action, "allow");
     assert.equal(
@@ -2741,8 +2885,9 @@ test("Electron setup chooses an absolute Node outside the workspace from PATH", 
       cwd: workspace,
       script: path.join(home, "Clotr's Guard & checks", "clotr-guard.js"),
     });
-    assert.equal(hook.command, node);
-    assert.equal(hook.args[0], path.join(home, "Clotr's Guard & checks", "clotr-guard.js"));
+    const words = claudeHookWords(hook);
+    assert.equal(words[0], node);
+    assert.equal(words[1], path.join(home, "Clotr's Guard & checks", "clotr-guard.js"));
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -2767,7 +2912,7 @@ test("the Guard package reads nothing from outside its own folder, so a packed c
   }
   assert.deepEqual(outside, []);
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(pkg.version, "0.1.4");
+  assert.equal(pkg.version, "0.1.5");
   assert.equal(pkg.bin["clotr-mcp"], "bin/clotr-mcp.js");
   assert.ok(pkg.files?.includes("dist"), "the engine bundle must ship in the package");
 });
@@ -2779,7 +2924,7 @@ test("Guard prints its package version beside the engine version from the bundle
   const engineVersion = header[1].split(".").slice(0, 3).join(".");
   const version = spawnSync(process.execPath, [script, "--version"], { encoding: "utf8" });
   assert.equal(version.status, 0, version.stderr);
-  assert.equal(version.stdout.trim(), `clotr-guard 0.1.4, engine ${engineVersion}`);
+  assert.equal(version.stdout.trim(), `clotr-guard 0.1.5, engine ${engineVersion}`);
 });
 
 test("the Guard npm package declares its public pages and includes the license", () => {

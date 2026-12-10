@@ -32,6 +32,10 @@ const MAX_CHECK_BYTES = 1024 * 1024;
 const OPENABLE_PATH_LENGTH = process.platform === "win32" ? 32767 : 4096;
 // A text this long or longer is checked in a worker thread the hook can stop at its deadline (see checkBy).
 const CHECK_WORKER_MIN_CHARS = 64 * 1024;
+// A staged file's added text this long is scanned in a worker that commit-check stops at HOOK_CHECK_MAX_MS,
+// since the engine's own limit on so long a text can run past it. A shorter one is scanned in place, where a
+// worker would cost more to start than the scan.
+const COMMIT_FILE_WORKER_MIN_CHARS = 1024 * 1024;
 
 // ---------- Hook and Git time limits ----------
 
@@ -39,6 +43,15 @@ const CHECK_WORKER_MIN_CHARS = 64 * 1024;
 // read, and an assistant that gives up on the hook reads the file unchecked, so it's generous; a quick
 // check never waits for it.
 const HOOK_TIMEOUT_SECONDS = 15;
+// A Claude Code hook on macOS or Linux runs Guard through a short sh step
+// (lib/setup/hook-crash-step.js). The step sets this variable, and Guard prints the mark as its
+// last line once it has answered. Without the mark the step gives the failed check's answer.
+const ANSWER_MARK_ENV = "CLOTR_GUARD_ANSWER_MARK";
+const ANSWER_MARK = "clotr-guard answered";
+// The step's note when Guard's script is gone, or the Node it names is gone with no node on PATH.
+const GUARD_GONE_MESSAGE =
+  "Clotr Guard was removed or can't find Node.js, so this wasn't checked. " +
+  "To check again, install it and run clotr-guard setup claude. To take the check out, run npx clotr-guard remove claude.";
 // How long one Git call may take. A hook makes up to two of its own. A read hook's search asks Git about the secret
 // files it finds as well: each ask gets at least 250 ms, and a slow Git is waited on past that, or past the walk's own
 // time, only until the search's asks have taken this long in all, however many ignored secret files it finds. All of
@@ -57,6 +70,8 @@ const SEARCH_REACHABILITY_TIMEOUT_MS = 250;
 // answer a check that ran out of time gets. The length is the other hooks' whole input (MAX_STDIN_BYTES).
 const SEARCH_FILTER_MAX_LENGTH = 1024 * 1024;
 const SEARCH_FILTER_MAX_COUNT = 100000;
+// Past either cap, how long the filters' text is read for one that names a secret file, by name alone.
+const SEARCH_FILTER_SCAN_MAX_MS = 1500;
 const SEARCH_WALK_LIMIT_NOTE =
   "Clotr couldn't finish checking this search for secret-file paths within its limits, so the search went through.";
 
@@ -150,6 +165,9 @@ module.exports = {
   MAX_CHECK_BYTES,
   OPENABLE_PATH_LENGTH,
   HOOK_TIMEOUT_SECONDS,
+  ANSWER_MARK_ENV,
+  ANSWER_MARK,
+  GUARD_GONE_MESSAGE,
   GIT_TIMEOUT_MS,
   GIT_LATE_NOTE,
   SEARCH_WALK_MAX_ENTRIES,
@@ -157,6 +175,7 @@ module.exports = {
   SEARCH_REACHABILITY_TIMEOUT_MS,
   SEARCH_FILTER_MAX_LENGTH,
   SEARCH_FILTER_MAX_COUNT,
+  SEARCH_FILTER_SCAN_MAX_MS,
   SHELL_WALK_MAX_ENTRIES,
   SHELL_WALK_MAX_MS,
   SHELL_TREE_WALK_MAX_ENTRIES,
@@ -179,6 +198,7 @@ module.exports = {
   SHELL_UNREAD_VARIABLE,
   ENVIRONMENT_LOCATIONS,
   CHECK_WORKER_MIN_CHARS,
+  COMMIT_FILE_WORKER_MIN_CHARS,
   SEARCH_WALK_LIMIT_NOTE,
   NPX_SETUP_MESSAGE,
   CHOOSE_TOOL,

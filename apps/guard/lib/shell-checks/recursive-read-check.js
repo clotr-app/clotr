@@ -112,7 +112,8 @@ function describedOnce(value) {
 function secretInRecursiveRead(targets, reader, cwd, shell) {
   const { budget } = shell;
   const name = reader.toLowerCase();
-  for (const target of targets.flatMap((item) => drivePathTargets(item, cwd, budget))) {
+  for (const item of targets.flatMap((each) => drivePathTargets(each, cwd, budget))) {
+    const target = withTypeFilter(item, shell);
     const filePath = target.path.replace(/\\/g, "/");
     const expands = !target.literal && /[*?[]/.test(filePath);
     // A path already found to hold nothing, or no folder, has nothing below it to read, unless it's named as
@@ -156,6 +157,14 @@ function secretInRecursiveRead(targets, reader, cwd, shell) {
     if (walked) return walked;
   }
   return null;
+}
+
+// The target with rg's own globs for its `-t` types as its filter (see builtinTypeGlobs), when it has no
+// globs of its own, whose mix with types isn't read here, and no rg config file is named.
+function withTypeFilter(target, shell) {
+  const filters = target.filters;
+  if (!filters?.builtinTypeGlobs || filters.include.length || shell.rgConfig) return target;
+  return { ...target, filters: { ...filters, include: filters.builtinTypeGlobs } };
 }
 
 // A target judged by name, not walked: a glob by the secret names it could match, a folder by its name, then
@@ -212,7 +221,10 @@ function secretInWalkedFolders(folders, target, { expands, glob, name, cwd, budg
       if (!budget.directories.get(directory)) continue;
       const started = Date.now();
       const reachability = target.reachability || {};
-      const found = findSecretInSearchTree(directory, target.filters, "shell", name, reachability, { budget });
+      const found = findSecretInSearchTree(directory, target.filters, "shell", name, reachability, {
+        budget,
+        eventCwd: cwd,
+      });
       // The walk's time is given back to the lookups after it (all inside the check's own deadline), so a
       // path named after a big folder is still looked up rather than stopping the command.
       budget.lookupDeadline += Date.now() - started;

@@ -1,0 +1,672 @@
+{
+  "linux": {
+    "claude": {
+      "plain": {
+        "hooks": {
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "/home/made-up/.nvm/versions/node/v22.11.0/bin/node",
+                  "args": [
+                    "/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js",
+                    "hook",
+                    "claude",
+                    "--min-severity",
+                    "medium"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "^(?:Read|Grep)$",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "/home/made-up/.nvm/versions/node/v22.11.0/bin/node",
+                  "args": [
+                    "/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js",
+                    "read",
+                    "claude",
+                    "--min-severity",
+                    "medium"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            },
+            {
+              "matcher": "^(?:Bash|PowerShell)$",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "/home/made-up/.nvm/versions/node/v22.11.0/bin/node",
+                  "args": [
+                    "/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js",
+                    "shell",
+                    "claude",
+                    "--min-severity",
+                    "medium"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            },
+            {
+              "matcher": "^mcp__",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "/home/made-up/.nvm/versions/node/v22.11.0/bin/node",
+                  "args": [
+                    "/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js",
+                    "tool",
+                    "claude",
+                    "--min-severity",
+                    "medium"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "personal-details": {
+        "hooks": {
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "/home/made-up/.nvm/versions/node/v22.11.0/bin/node",
+                  "args": [
+                    "/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js",
+                    "hook",
+                    "claude",
+                    "--min-severity",
+                    "high",
+                    "--personal-details"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "^(?:Read|Grep)$",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "/home/made-up/.nvm/versions/node/v22.11.0/bin/node",
+                  "args": [
+                    "/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js",
+                    "read",
+                    "claude",
+                    "--min-severity",
+                    "high",
+                    "--personal-details"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            },
+            {
+              "matcher": "^(?:Bash|PowerShell)$",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "/home/made-up/.nvm/versions/node/v22.11.0/bin/node",
+                  "args": [
+                    "/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js",
+                    "shell",
+                    "claude",
+                    "--min-severity",
+                    "high",
+                    "--personal-details"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            },
+            {
+              "matcher": "^mcp__",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "/home/made-up/.nvm/versions/node/v22.11.0/bin/node",
+                  "args": [
+                    "/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js",
+                    "tool",
+                    "claude",
+                    "--min-severity",
+                    "high",
+                    "--personal-details"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "cursor": {
+      "plain": {
+        "version": 1,
+        "hooks": {
+          "beforeSubmitPrompt": [
+            {
+              "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'hook' 'cursor' '--min-severity' 'medium'"
+            }
+          ],
+          "beforeReadFile": [
+            {
+              "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'read' 'cursor' '--min-severity' 'medium'"
+            }
+          ],
+          "beforeMCPExecution": [
+            {
+              "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'tool' 'cursor' '--min-severity' 'medium'"
+            }
+          ],
+          "beforeShellExecution": [
+            {
+              "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'shell' 'cursor' '--min-severity' 'medium'"
+            }
+          ]
+        }
+      },
+      "personal-details": {
+        "version": 1,
+        "hooks": {
+          "beforeSubmitPrompt": [
+            {
+              "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'hook' 'cursor' '--min-severity' 'high' '--personal-details'"
+            }
+          ],
+          "beforeReadFile": [
+            {
+              "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'read' 'cursor' '--min-severity' 'high' '--personal-details'"
+            }
+          ],
+          "beforeMCPExecution": [
+            {
+              "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'tool' 'cursor' '--min-severity' 'high' '--personal-details'"
+            }
+          ],
+          "beforeShellExecution": [
+            {
+              "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'shell' 'cursor' '--min-severity' 'high' '--personal-details'"
+            }
+          ]
+        }
+      }
+    },
+    "gemini": {
+      "plain": {
+        "hooks": {
+          "BeforeAgent": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'hook' 'gemini' '--min-severity' 'medium'",
+                  "timeout": 15000
+                }
+              ]
+            }
+          ],
+          "BeforeTool": [
+            {
+              "matcher": "^(?:read_file|read_many_files|search_file_content|grep_search)$",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'read' 'gemini' '--min-severity' 'medium'",
+                  "timeout": 15000
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "personal-details": {
+        "hooks": {
+          "BeforeAgent": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'hook' 'gemini' '--min-severity' 'high' '--personal-details'",
+                  "timeout": 15000
+                }
+              ]
+            }
+          ],
+          "BeforeTool": [
+            {
+              "matcher": "^(?:read_file|read_many_files|search_file_content|grep_search)$",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'read' 'gemini' '--min-severity' 'high' '--personal-details'",
+                  "timeout": 15000
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "codex": {
+      "plain": {
+        "hooks": {
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'hook' 'codex' '--min-severity' 'medium'",
+                  "timeout": 15
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "personal-details": {
+        "hooks": {
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'hook' 'codex' '--min-severity' 'high' '--personal-details'",
+                  "timeout": 15
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "windsurf": {
+      "plain": {
+        "hooks": {
+          "pre_user_prompt": [
+            {
+              "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'hook' 'windsurf' '--min-severity' 'medium'",
+              "show_output": true
+            }
+          ],
+          "pre_read_code": [
+            {
+              "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'read' 'windsurf' '--min-severity' 'medium'",
+              "show_output": true
+            }
+          ]
+        }
+      },
+      "personal-details": {
+        "hooks": {
+          "pre_user_prompt": [
+            {
+              "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'hook' 'windsurf' '--min-severity' 'high' '--personal-details'",
+              "show_output": true
+            }
+          ],
+          "pre_read_code": [
+            {
+              "command": "'/home/made-up/.nvm/versions/node/v22.11.0/bin/node' '/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js' 'read' 'windsurf' '--min-severity' 'high' '--personal-details'",
+              "show_output": true
+            }
+          ]
+        }
+      }
+    }
+  },
+  "win32": {
+    "claude": {
+      "plain": {
+        "hooks": {
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "C:\\Program Files\\nodejs\\node.exe",
+                  "args": [
+                    "C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js",
+                    "hook",
+                    "claude",
+                    "--min-severity",
+                    "medium"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "^(?:Read|Grep)$",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "C:\\Program Files\\nodejs\\node.exe",
+                  "args": [
+                    "C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js",
+                    "read",
+                    "claude",
+                    "--min-severity",
+                    "medium"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            },
+            {
+              "matcher": "^(?:Bash|PowerShell)$",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "C:\\Program Files\\nodejs\\node.exe",
+                  "args": [
+                    "C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js",
+                    "shell",
+                    "claude",
+                    "--min-severity",
+                    "medium"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            },
+            {
+              "matcher": "^mcp__",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "C:\\Program Files\\nodejs\\node.exe",
+                  "args": [
+                    "C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js",
+                    "tool",
+                    "claude",
+                    "--min-severity",
+                    "medium"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "personal-details": {
+        "hooks": {
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "C:\\Program Files\\nodejs\\node.exe",
+                  "args": [
+                    "C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js",
+                    "hook",
+                    "claude",
+                    "--min-severity",
+                    "high",
+                    "--personal-details"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "^(?:Read|Grep)$",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "C:\\Program Files\\nodejs\\node.exe",
+                  "args": [
+                    "C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js",
+                    "read",
+                    "claude",
+                    "--min-severity",
+                    "high",
+                    "--personal-details"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            },
+            {
+              "matcher": "^(?:Bash|PowerShell)$",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "C:\\Program Files\\nodejs\\node.exe",
+                  "args": [
+                    "C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js",
+                    "shell",
+                    "claude",
+                    "--min-severity",
+                    "high",
+                    "--personal-details"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            },
+            {
+              "matcher": "^mcp__",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "C:\\Program Files\\nodejs\\node.exe",
+                  "args": [
+                    "C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js",
+                    "tool",
+                    "claude",
+                    "--min-severity",
+                    "high",
+                    "--personal-details"
+                  ],
+                  "timeout": 15
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "cursor": {
+      "plain": {
+        "version": 1,
+        "hooks": {
+          "beforeSubmitPrompt": [
+            {
+              "command": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'hook' 'cursor' '--min-severity' 'medium'"
+            }
+          ],
+          "beforeReadFile": [
+            {
+              "command": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'read' 'cursor' '--min-severity' 'medium'"
+            }
+          ],
+          "beforeMCPExecution": [
+            {
+              "command": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'tool' 'cursor' '--min-severity' 'medium'"
+            }
+          ],
+          "beforeShellExecution": [
+            {
+              "command": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'shell' 'cursor' '--min-severity' 'medium'"
+            }
+          ]
+        }
+      },
+      "personal-details": {
+        "version": 1,
+        "hooks": {
+          "beforeSubmitPrompt": [
+            {
+              "command": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'hook' 'cursor' '--min-severity' 'high' '--personal-details'"
+            }
+          ],
+          "beforeReadFile": [
+            {
+              "command": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'read' 'cursor' '--min-severity' 'high' '--personal-details'"
+            }
+          ],
+          "beforeMCPExecution": [
+            {
+              "command": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'tool' 'cursor' '--min-severity' 'high' '--personal-details'"
+            }
+          ],
+          "beforeShellExecution": [
+            {
+              "command": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'shell' 'cursor' '--min-severity' 'high' '--personal-details'"
+            }
+          ]
+        }
+      }
+    },
+    "gemini": {
+      "plain": {
+        "hooks": {
+          "BeforeAgent": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'hook' 'gemini' '--min-severity' 'medium'",
+                  "timeout": 15000
+                }
+              ]
+            }
+          ],
+          "BeforeTool": [
+            {
+              "matcher": "^(?:read_file|read_many_files|search_file_content|grep_search)$",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'read' 'gemini' '--min-severity' 'medium'",
+                  "timeout": 15000
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "personal-details": {
+        "hooks": {
+          "BeforeAgent": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'hook' 'gemini' '--min-severity' 'high' '--personal-details'",
+                  "timeout": 15000
+                }
+              ]
+            }
+          ],
+          "BeforeTool": [
+            {
+              "matcher": "^(?:read_file|read_many_files|search_file_content|grep_search)$",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'read' 'gemini' '--min-severity' 'high' '--personal-details'",
+                  "timeout": 15000
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "codex": {
+      "plain": {
+        "hooks": {
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'hook' 'codex' '--min-severity' 'medium'",
+                  "commandWindows": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'hook' 'codex' '--min-severity' 'medium'",
+                  "timeout": 15
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "personal-details": {
+        "hooks": {
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'hook' 'codex' '--min-severity' 'high' '--personal-details'",
+                  "commandWindows": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'hook' 'codex' '--min-severity' 'high' '--personal-details'",
+                  "timeout": 15
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "windsurf": {
+      "plain": {
+        "hooks": {
+          "pre_user_prompt": [
+            {
+              "command": "'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'hook' 'windsurf' '--min-severity' 'medium'",
+              "powershell": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'hook' 'windsurf' '--min-severity' 'medium'",
+              "show_output": true
+            }
+          ],
+          "pre_read_code": [
+            {
+              "command": "'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'read' 'windsurf' '--min-severity' 'medium'",
+              "powershell": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'read' 'windsurf' '--min-severity' 'medium'",
+              "show_output": true
+            }
+          ]
+        }
+      },
+      "personal-details": {
+        "hooks": {
+          "pre_user_prompt": [
+            {
+              "command": "'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'hook' 'windsurf' '--min-severity' 'high' '--personal-details'",
+              "powershell": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'hook' 'windsurf' '--min-severity' 'high' '--personal-details'",
+              "show_output": true
+            }
+          ],
+          "pre_read_code": [
+            {
+              "command": "'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'read' 'windsurf' '--min-severity' 'high' '--personal-details'",
+              "powershell": "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js' 'read' 'windsurf' '--min-severity' 'high' '--personal-details'",
+              "show_output": true
+            }
+          ]
+        }
+      }
+    }
+  }
+}

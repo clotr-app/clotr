@@ -199,7 +199,7 @@ function readUnmarkedUtf16(bytes) {
   const [fewer, more] = zeros[0] < zeros[1] ? zeros : [zeros[1], zeros[0]];
   if (!more || fewer * 10 > more) return {};
   const bigEndian = zeros[0] > zeros[1];
-  if (!asciiBesideZeros(bytes, bigEndian)) return linesInBinary(bytes);
+  if (!asciiBesideZeros(bytes, bigEndian) && !latinLines(bytes, bigEndian)) return linesInBinary(bytes);
   return readUtf16(bytes, 0, false, bigEndian);
 }
 
@@ -227,6 +227,85 @@ function asciiBesideZeros(bytes, bigEndian) {
     if ((letter >= 0x20 && letter <= 0x7e) || letter === 9 || letter === 10 || letter === 13) ascii += 1;
   }
   return ascii * 4 >= pairs * 3;
+}
+
+// Whether the UTF-16 is lines of Latin-1 letters and signs (é, ü, ç, ×), with few ASCII letters.
+// Three in four of the pairs with a zero byte on the UTF-16 side hold ASCII text or a letter from U+00A0 up,
+// and one is a line break. 16-bit pixels that fit in a byte read the same way, but hold no line break.
+function latinLines(bytes, bigEndian) {
+  let pairs = 0;
+  let latin = 0;
+  let lineBreak = false;
+  for (let index = bigEndian ? 0 : 1; index < bytes.length; index += 2) {
+    if (bytes[index] !== 0) continue;
+    const letter = bytes[bigEndian ? index + 1 : index - 1];
+    if (letter === undefined) continue;
+    pairs += 1;
+    if (letter === 10) lineBreak = true;
+    if ((letter >= 0x20 && letter <= 0x7e) || letter >= 0xa0 || letter === 9 || letter === 10 || letter === 13) {
+      latin += 1;
+    }
+  }
+  return lineBreak && latin * 4 >= pairs * 3;
+}
+
+// The lines of UTF-16 ASCII in bytes that aren't text as a whole, like a key line beside big-endian UTF-16
+// in the other byte order. A line has 16 letters or more, each beside a zero byte, and ends at a UTF-16 line
+// break or the file's end, as in linesInBinary. Little-endian lines are taken first, so their bytes aren't
+// read again as big-endian ones a byte out of step.
+function utf16Lines(bytes) {
+  const latin1 = bytes.toString("latin1");
+  const little = linesEndingAt(latin1, /(?:[\t\x20-\x7e]\0){16,}/g, /^(?:\r\0\n\0|\n\0|$)/);
+  // One pass blanks the little-endian lines, so the search stays linear.
+  let rest = "";
+  let from = 0;
+  for (const line of little) {
+    rest += latin1.slice(from, line.at) + "\x01".repeat(line.length);
+    from = line.at + line.length;
+  }
+  rest += latin1.slice(from);
+  const big = linesEndingAt(rest, /(?:\0[\t\x20-\x7e]){16,}/g, /^(?:\0\r\0\n|\0\n|$)/);
+  const lines = [...little, ...big].map((line) => line.text.replace(/\0/g, ""));
+  return lines.length ? { text: lines.join("\n"), whole: false } : {};
+}
+
+// The longest runs of `run` that end where `end` matches. Each run is taken whole and its end checked after,
+// so a long run that ends some other way costs one pass, not a pass for every place it could start.
+function linesEndingAt(latin1, run, end) {
+  const lines = [];
+  for (const match of latin1.matchAll(run)) {
+    const after = latin1.slice(match.index + match[0].length, match.index + match[0].length + 4);
+    if (end.test(after)) lines.push({ at: match.index, length: match[0].length, text: match[0] });
+  }
+  return lines;
+}
+
+// Whether little-endian UTF-16 without a byte order mark reads as 16-bit pixels: 1,024 letters or more,
+// no line break, and a C1 control character (U+0080 to U+009F), which text doesn't hold.
+// Pixels whose values fit in a byte read as UTF-16 letters, but never break a line.
+function pixelsAsUtf16(bytes) {
+  if (bytes.length < 2048 || !bytes.includes(0) || bytes[0] === 0xff || bytes[0] === 0xfe) return false;
+  if (!looksLikeUtf16(bytes)) return false;
+  let control = false;
+  for (let index = 0; index + 1 < bytes.length; index += 2) {
+    if (bytes[index + 1] !== 0) continue;
+    if (bytes[index] === 10 || bytes[index] === 13) return false;
+    if (bytes[index] >= 0x80 && bytes[index] <= 0x9f) control = true;
+  }
+  return control;
+}
+
+// Whether the bytes hold a UTF-16 CR LF in either byte order, on a code unit's boundary.
+// A text file read as UTF-16 in full is called clean only then.
+// Windows tools end lines that way, and 16-bit pixels and samples don't.
+function hasUtf16LineBreak(bytes) {
+  const latin1 = bytes.toString("latin1");
+  for (const pair of ["\r\0\n\0", "\0\r\0\n"]) {
+    for (let at = latin1.indexOf(pair); at >= 0; at = latin1.indexOf(pair, at + 1)) {
+      if (at % 2 === 0) return true;
+    }
+  }
+  return false;
 }
 
 // Whether at most one character in ten, NULs aside, is a control character or a byte that isn't UTF-8. A compressed
@@ -261,5 +340,9 @@ module.exports = {
   looseText,
   utf16Shaped,
   readUnmarkedUtf16,
+  latinLines,
+  utf16Lines,
+  pixelsAsUtf16,
+  hasUtf16LineBreak,
   mostlyText,
 };

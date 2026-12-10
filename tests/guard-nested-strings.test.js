@@ -162,3 +162,21 @@ for (const [form, shell, make] of BACKSLASH_RUNS) {
     assert.strictEqual(result.action, "allow", JSON.stringify(result));
   });
 }
+
+// `include` or `require` before a long run of spaces or line breaks, with no name after it, is read once, as in
+// these PHP and Python texts. The same run ending in a quoted name still reads the name.
+const INCLUDE_RUNS = [
+  ["PHP spaces", (run) => `php -r 'include${run}'`, " ".repeat(15000)],
+  ["Python line breaks", (run) => `python3 -c 'x = 1  # require${run}'`, "\n".repeat(20000)],
+];
+for (const [form, make, run] of INCLUDE_RUNS) {
+  test(`include or require before a long run is read inside half a second: ${form}`, (t) => {
+    const command = make(run);
+    const started = process.hrtime.bigint();
+    assert.deepStrictEqual(embeddedReaders(command), []);
+    const ms = Number(process.hrtime.bigint() - started) / 1e6;
+    assert.ok(ms < 500, `took ${ms.toFixed(0)} ms`);
+    assert.strictEqual(answer("Bash", command, project(t)).action, "allow");
+    assert.ok(embeddedReaders(`php -r 'include${run}".env";'`).includes(".env"));
+  });
+}

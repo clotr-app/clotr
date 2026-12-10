@@ -1,5 +1,5 @@
 "use strict";
-/* global require, module, Buffer */
+/* global require, module, process, Buffer */
 
 const fs = require("fs");
 const path = require("path");
@@ -13,6 +13,24 @@ const {
   RIPGREP_IGNORE_FILES,
 } = require("../limits-and-messages.js");
 const { searchFileFilters } = require("./search-filters.js");
+const { programOutside } = require("../git-repository.js");
+const { spawnQuietGit } = require("../quiet-git.js");
+
+// ---------- Starting rg and Git ----------
+
+// Runs `name` (rg or git) with spawnSync's `options`, its `cwd` the folder searched. The program comes from
+// a PATH folder outside the project of that folder, the hook's own folder and the folder the tool call
+// ran in (`listing.avoid`; see foldersToAvoid), so one the project ships never runs. Without one, the
+// answer is the one a PC without it gets: spawnSync's own for a program it can't find. Git gets the quiet
+// arguments, so a repository's config never starts a program (see quiet-git.js).
+function runSearchProgram(name, args, options, listing) {
+  const program = programOutside(name, [options.cwd, process.cwd(), ...(listing?.avoid || [])]);
+  if (program && name === "git") return spawnQuietGit(program, args, options);
+  if (program) return spawnSync(program, args, options);
+  const error = new Error(`${name} wasn't found on an absolute PATH entry`);
+  error.code = "ENOENT";
+  return { error, status: null, stdout: null, stderr: null };
+}
 
 // ---------- What rg and Git list ----------
 
@@ -24,7 +42,7 @@ const { searchFileFilters } = require("./search-filters.js");
 // can't tell whether the file is also ignored on its own, and the file is taken to be listed.
 function ripgrepRulesCanList(root, relativePath, { hidden, geminiIgnore, respectGitIgnore, deadline, listing }) {
   // A walk that found many secret files has Git asked about them all at once (see gitIgnoreAnswers).
-  const gitIgnore = listing?.gitIgnore || ((wanted) => gitGrepCanList(root, wanted, deadline));
+  const gitIgnore = listing?.gitIgnore || ((wanted) => gitGrepCanList(root, wanted, deadline, false, listing));
   const wanted = relativePath.replace(/\\/g, "/").replace(/^\.\//, "");
   const parts = wanted.split("/");
   if (parts.some((part) => part === ".git" || part === "node_modules")) return { reachable: false };
@@ -102,13 +120,14 @@ function ripgrepListing(root, { hidden, geminiIgnore, respectGitIgnore, deadline
   if (listing?.cache.get(RIPGREP_MISSING)) return { missing: true };
   const tooBigKey = `${key}\0too big`;
   if (listing?.cache.get(tooBigKey)) return { tooBig: true };
-  const result = spawnSync("rg", args, {
+  const options = {
     cwd: root,
     encoding: "buffer",
     timeout,
     maxBuffer: listing?.maxBuffer || 512 * 1024,
     windowsHide: true,
-  });
+  };
+  const result = runSearchProgram("rg", args, options, listing);
   if (result.error?.code === "ENOENT") {
     listing?.cache.set(RIPGREP_MISSING, true);
     return { missing: true };
@@ -138,18 +157,19 @@ function ripgrepListing(root, { hidden, geminiIgnore, respectGitIgnore, deadline
   return { files };
 }
 
-function gitGrepCanList(root, relativePath, deadline = Date.now() + SEARCH_REACHABILITY_TIMEOUT_MS, noIndex = false) {
+function gitGrepCanList(
+  root,
+  relativePath,
+  deadline = Date.now() + SEARCH_REACHABILITY_TIMEOUT_MS,
+  noIndex = false,
+  listing = undefined,
+) {
   const timeout = deadline - Date.now();
   if (timeout <= 0) return { limited: true };
   const args = ["check-ignore", "-q"];
   if (noIndex) args.push("--no-index");
   args.push("--", relativePath);
-  const result = spawnSync("git", args, {
-    cwd: root,
-    encoding: "utf8",
-    timeout,
-    windowsHide: true,
-  });
+  const result = runSearchProgram("git", args, { cwd: root, encoding: "utf8", timeout, windowsHide: true }, listing);
   if (result.error?.code === "ETIMEDOUT") return { limited: true };
   if (result.error) return { unavailable: true };
   if (result.status === 0) return { reachable: false };
@@ -160,32 +180,34 @@ function gitGrepCanList(root, relativePath, deadline = Date.now() + SEARCH_REACH
 // gitGrepCanList's answer for each of a walk's secret `files` (relative to `root`), with Git asked about them
 // all in one process, the first time one is wanted. Any other path, the folder's own (`../name`) among them,
 // is asked on its own, once; so is every file when Git can't answer the batch.
-function gitIgnoreAnswers(root, files, deadline) {
+function gitIgnoreAnswers(root, files, deadline, listing) {
   const wanted = new Set(files);
   const asked = new Map();
   let batch;
   return (relativePath) => {
     if (wanted.has(relativePath)) {
-      if (batch === undefined) batch = gitIgnoredBatch(root, [...wanted], deadline);
+      if (batch === undefined) batch = gitIgnoredBatch(root, [...wanted], deadline, listing);
       if (batch?.limited || batch?.unavailable) return batch;
       if (batch) return { reachable: !batch.ignored.has(relativePath) };
     }
-    if (!asked.has(relativePath)) asked.set(relativePath, gitGrepCanList(root, relativePath, deadline));
+    if (!asked.has(relativePath)) asked.set(relativePath, gitGrepCanList(root, relativePath, deadline, false, listing));
     return asked.get(relativePath);
   };
 }
 
-function gitIgnoredBatch(root, files, deadline) {
+function gitIgnoredBatch(root, files, deadline, listing) {
   const timeout = deadline - Date.now();
   if (timeout <= 0) return { limited: true };
-  const result = spawnSync("git", ["check-ignore", "-z", "--stdin"], {
+  const args = ["check-ignore", "-z", "--stdin"];
+  const options = {
     cwd: root,
     input: files.map((file) => `${file}\0`).join(""),
     encoding: "utf8",
     timeout,
     maxBuffer: SHELL_RIPGREP_MAX_BUFFER,
     windowsHide: true,
-  });
+  };
+  const result = runSearchProgram("git", args, options, listing);
   if (result.error?.code === "ETIMEDOUT") return { limited: true };
   if (result.error?.code === "ENOENT") return { unavailable: true };
   // 0: some are ignored, 1: none are. Anything else (outside a repository, say) is asked a file at a time
@@ -197,16 +219,12 @@ function gitIgnoredBatch(root, files, deadline) {
 // The folders below `root` that Git ignores whole (`target/`, or one holding nothing but ignored files),
 // relative to it, for a walk to leave out; null when Git can't say, or when `root` is ignored itself, which
 // rg reads all the same.
-function gitIgnoredFolders(root, deadline) {
+function gitIgnoredFolders(root, deadline, listing) {
   const timeout = deadline - Date.now();
   if (timeout <= 0) return null;
-  const result = spawnSync("git", ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"], {
-    cwd: root,
-    encoding: "utf8",
-    timeout,
-    maxBuffer: SHELL_RIPGREP_MAX_BUFFER,
-    windowsHide: true,
-  });
+  const args = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"];
+  const options = { cwd: root, encoding: "utf8", timeout, maxBuffer: SHELL_RIPGREP_MAX_BUFFER, windowsHide: true };
+  const result = runSearchProgram("git", args, options, listing);
   if (result.error || result.status !== 0) return null;
   const folders = new Set();
   for (const entry of result.stdout.split("\0")) {
@@ -265,7 +283,10 @@ function searchFileIsReachable(tool, toolName, args, root, relativePath, deadlin
   }
   if (tool === "gemini" && ["search_file_content", "grep_search"].includes(toolName)) {
     if (args.no_ignore === true) return { reachable: true };
-    const ignored = gitGrepCanList(root, relativePath, deadline);
+    // Once a walk asks Git about its last files in one call (see probeWalkReachable), the answers are there.
+    const ignored = listing?.gitIgnore
+      ? listing.gitIgnore(relativePath)
+      : gitGrepCanList(root, relativePath, deadline, false, listing);
     if (ignored.limited) return ignored;
     if (ignored.unavailable) return { reachable: true };
     if (!ignored.reachable) return ignored;
@@ -274,7 +295,7 @@ function searchFileIsReachable(tool, toolName, args, root, relativePath, deadlin
   if (tool === "gemini" && toolName === "read_many_files") {
     const filtering = args.file_filtering_options || {};
     if (filtering.respect_git_ignore !== false) {
-      const ignored = gitGrepCanList(root, relativePath, deadline, true);
+      const ignored = gitGrepCanList(root, relativePath, deadline, true, listing);
       if (ignored.limited) return ignored;
       // An ignored file is one Gemini leaves out, so the walk goes on to the next; without Git there's no
       // answer.

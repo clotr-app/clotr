@@ -296,5 +296,6 @@ function firstLineEnd(text, at, end) {
 }
 
 module.exports = {
+  markQuotedText,
   withoutCommitMessages,
 };

@@ -27,8 +27,9 @@ const PS_ASSIGNED = /^\$[A-Za-z_]\w*(?::[A-Za-z_]\w*)?$/;
 
 const PS_ASSIGN = /^(?:[-+*/%]|\?\?)?=$/;
 
-// Select-String's patterns in `( )` or `@( )`: quoted words joined by commas.
-const QUOTED_LIST = /^(?:,|"[^"]*"|'[^']*')+$/;
+// Select-String's patterns in `( )` or `@( )`: quoted words or variables, joined by commas. A variable may
+// have members (`$u.env`), which name no file.
+const QUOTED_LIST = /^(?:,|"[^"]*"|'[^']*'|\$[A-Za-z_]\w*(?:\.\w+)*)+$/;
 
 // Select-String's parameters that take the next word as their value, its own and PowerShell's common ones
 // with their aliases. PowerShell takes any unique start of a name.
@@ -182,6 +183,11 @@ function searchPatternLeading(search, text) {
 // commas. Anything else in a group is read as a command. After a group that was another parameter's value,
 // the reader goes back to Select-String.
 function openSearchPatternGroup(search) {
+  // A group just inside the pattern's group is still the pattern's place: `sls (("$u.env"))`.
+  if (search.group === "start") {
+    search.groups.push({ nested: true });
+    return;
+  }
   const sls = search.tool === "select-string" && !search.redirect;
   const patternNext = sls && (search.value === "regexp" || (!search.value && !search.given));
   let saved = null;
@@ -194,6 +200,7 @@ function openSearchPatternGroup(search) {
 
 function closeSearchPatternGroup(search) {
   const saved = search.groups.pop();
+  if (saved && saved.nested) return;
   const keep = saved && (saved.value || search.group === "pattern");
   resetSearchPattern(search);
   if (keep) [search.tool, search.given] = [saved.tool, saved.given];
@@ -400,8 +407,9 @@ function searchTextKey(word) {
 // searchPatternWords), or the value of an option that is a glob, a file type or a replacement (`rg -g`,
 // `--type-add`, grep's `--include`). Each is kept as searchTextKey writes it. A word written the same way
 // anywhere else in the command, where it may be a file, is left out. Words are split at spaces and the
-// shell's separators, outside quotes.
-function searchTextWords(command, kind) {
+// shell's separators, outside quotes. With `findstr` true, findstr's pattern counts too.
+function searchTextWords(command, kind, { findstr = false } = {}) {
+  const searchers = findstr ? /^(?:grep|rg|select-string|findstr)$/ : /^(?:grep|rg|select-string)$/;
   const search = searchPatternWords(kind);
   const text = new Set();
   const other = new Set();
@@ -427,7 +435,7 @@ function searchTextWords(command, kind) {
     const valued = valueNext;
     valueNext = false;
     const options = SEARCH_TEXT_OPTIONS[tool];
-    let isText = (pattern && /^(?:grep|rg|select-string)$/.test(tool)) || (valued && Boolean(options));
+    let isText = (pattern && searchers.test(tool)) || (valued && Boolean(options));
     if (options && !valued && options.long.test(plain)) {
       if (plain.includes("=")) text.add(searchTextKey(plain.slice(plain.indexOf("=") + 1)));
       else valueNext = true;

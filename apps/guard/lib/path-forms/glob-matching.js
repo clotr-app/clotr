@@ -16,6 +16,8 @@ const GLOB_GLOBSTAR = 2;
 const GLOB_GLOBSTAR_SLASH = 3;
 // What brace alternatives can add up to (`{a,b}` is two globs), and the longest glob whose tokens are kept for reuse.
 const GLOB_MAX_LEAVES_LENGTH = 1024 * 1024;
+// The most alternatives a glob's only brace group is expanded to (see compileGlob).
+const GLOB_MAX_BRACE_ALTERNATIVES = 64;
 const GLOB_CACHE_MAX_LENGTH = 4096;
 // The longest `[...]` class read as written; past it a class matches any letter but a slash.
 const GLOB_CLASS_MAX_LENGTH = 256;
@@ -251,10 +253,11 @@ function globLeafMatches(leaf, folded) {
   return leaf.globstar ? globAllMatch(leaf.tokens, folded) : globStarsMatch(leaf.tokens, folded);
 }
 
-// Braces are expanded as they always were here: up to four groups deep and sixteen alternatives a group; past that a
-// brace is itself, and the glob is marked `unexpanded`, as a search expands them all. Null when the alternatives would
-// add up to more than Guard compiles for one glob. A caller walking many files gives its own `cache`, which keeps a
-// glob of any length.
+// Braces are expanded up to four groups deep and 16 alternatives a group, or 64 in a glob's only group;
+// past that a brace is itself, and the glob is marked `unexpanded`, as a search expands them all. A search's
+// list of file types runs past 16. Each alternative copies the glob, so a group far longer would take seconds. Null when the
+// alternatives would add up to more than Guard compiles for one glob. A caller walking many files gives its
+// own `cache`, which keeps a glob of any length.
 function compileGlob(pattern, classes = false, cache = null) {
   const key = `${classes ? 1 : 0}${pattern}`;
   if (cache?.has(key)) return cache.get(key);
@@ -265,13 +268,15 @@ function compileGlob(pattern, classes = false, cache = null) {
   const leaves = [];
   let length = 0;
   let unexpanded = false;
+  // Only a glob with one brace group gets the longer limit: groups multiply, and three of 64 cost seconds.
+  const braceLimit = (pattern.match(/\{/g) || []).length === 1 ? GLOB_MAX_BRACE_ALTERNATIVES : 16;
   const visit = (value, depth) => {
     let normalized = value.replace(/\\/g, "/").replace(/^\.\//, "");
     if (normalized.startsWith("!")) normalized = normalized.slice(1);
     const braces = normalized.match(/\{([^{}]+)\}/);
     if (braces) {
       const alternatives = braces[1].split(",");
-      if (depth < 4 && alternatives.length <= 16) {
+      if (depth < 4 && alternatives.length <= braceLimit) {
         return alternatives.every((alternative) => visit(normalized.replace(braces[0], alternative), depth + 1));
       }
       unexpanded = true;

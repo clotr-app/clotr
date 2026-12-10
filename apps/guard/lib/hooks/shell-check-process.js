@@ -12,6 +12,7 @@ const {
 const { clotrIgnoreFor, gitWasLate } = require("../git-repository.js");
 const { withGitLateNote, hookInputFailureOutput, validHookEvent } = require("./hook-output.js");
 const { parseInput } = require("../commands/piped-input.js");
+const { ownTreeOptions, endProcessTree } = require("../process-tree.js");
 
 // ---------- The shell hook's process ----------
 
@@ -28,11 +29,13 @@ const SHELL_CHECK_MAX_REPLY_BYTES = 64 * 1024 * 1024;
 
 // What the shell check's process answers: the outcome, less the engine's result, which the hook's answer
 // doesn't use, whether the repository's .clotrignore holds a raw value, and whether a Git call ran out of
-// time, which the hook mentions.
-function shellCheckReply({ tool, event, options }) {
+// time, which the hook mentions. The hook sends the event as the text it read (`eventText`), since an event
+// nested deeper than JSON.stringify can go would fail to send.
+function shellCheckReply({ tool, event, eventText, options }) {
   // Loaded here, in the check's own process: the hook that starts it doesn't need the shell check.
   const { inspectShell } = require("../shell-checks/shell-check.js");
-  const outcome = { ...inspectShell(tool, event, options) };
+  const checked = typeof eventText === "string" ? JSON.parse(eventText) : event;
+  const outcome = { ...inspectShell(tool, checked, options) };
   delete outcome.result;
   const rawValue = clotrIgnoreFor(options.cwd).config.reason === "raw-value";
   return { outcome, rawValue, gitLate: gitWasLate() };
@@ -51,17 +54,39 @@ function shellCheckFlags(execArgv = process.execArgv) {
   return flags;
 }
 
+// Whether Node's permission model is on without leave to start a process (`--permission` with no
+// `--allow-child-process`).
+function childProcessesBarred() {
+  try {
+    return Boolean(process.permission) && !process.permission.has("child");
+  } catch {
+    return false;
+  }
+}
+
+// The shell check run in the hook's own process, for when it can't start one. Its own deadline still holds
+// (see checkShellDeadline), but a lookup the system never answers can hold it there.
+function inProcessShellCheck() {
+  return {
+    async result(request) {
+      return JSON.parse(JSON.stringify(shellCheckReply(request)));
+    },
+    stop() {},
+  };
+}
+
 // Starts the shell check's process. result() sends it the request and gives its reply, or null when it
 // couldn't start, crashed, or didn't answer with a reply; stop() ends it if it's still running.
 function startShellCheck() {
   const failed = { result: async () => null, stop() {} };
+  if (childProcessesBarred()) return inProcessShellCheck();
   let child;
   try {
     // --input-type: NODE_OPTIONS can say code given with -e is a module, where `require` isn't defined.
     child = spawn(
       process.execPath,
       [...shellCheckFlags(), "--input-type=commonjs", "-e", SHELL_CHECK_SOURCE, GUARD_SCRIPT],
-      { stdio: ["pipe", "pipe", "ignore"], windowsHide: true },
+      { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, ...ownTreeOptions() },
     );
   } catch {
     return failed;
@@ -89,8 +114,9 @@ function startShellCheck() {
       }
       return reply;
     },
+    // Ends the check and any Git or other process it started, even one left behind after the check ended.
     stop() {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      endProcessTree(child);
       child.stdin.destroy();
       child.stdout.destroy();
       child.unref();
@@ -133,6 +159,23 @@ function hookCwdOf(event, cwd) {
   return workspaceRoot || cwd;
 }
 
+// The check runs in a process group of its own, so a Ctrl-C or a kill sent to the hook's group doesn't reach it.
+// On those signals the hook ends the check and all it started, then ends itself by the same signal.
+const HOOK_STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
+
+function endCheckOnSignal(checker) {
+  function onSignal(signal) {
+    remove();
+    checker.stop();
+    process.kill(process.pid, signal);
+  }
+  function remove() {
+    for (const signal of HOOK_STOP_SIGNALS) process.removeListener(signal, onSignal);
+  }
+  for (const signal of HOOK_STOP_SIGNALS) process.on(signal, onSignal);
+  return { remove };
+}
+
 // The shell hook's answer, given by its deadline whatever happens. The check runs in a process of its own,
 // started before the event is read so that its start-up overlaps the read; one still running at the deadline,
 // or a read of the event still waiting then, is stopped there, and so is the command. (A worker thread can't
@@ -146,6 +189,7 @@ async function shellHookOutput(tool, outputFor, { startedAt, cwd, minimum, inclu
   } catch {
     checker = { result: async () => null, stop() {} };
   }
+  const stopOnSignal = endCheckOnSignal(checker);
   let timer;
   const timeUp = new Promise((resolve) => {
     timer = setTimeout(
@@ -155,14 +199,16 @@ async function shellHookOutput(tool, outputFor, { startedAt, cwd, minimum, inclu
   });
   const checked = (async () => {
     let event;
+    let eventText;
     try {
-      event = JSON.parse(await parseInput(MAX_STDIN_BYTES));
+      eventText = await parseInput(MAX_STDIN_BYTES);
+      event = JSON.parse(eventText);
     } catch (error) {
       return hookInputFailureOutput(tool, "shell", { tooLarge: error?.message === "stdin-too-large" });
     }
     if (!validHookEvent("shell", tool, event)) return hookInputFailureOutput(tool, "shell");
     const options = { startedAt, cwd: hookCwdOf(event, cwd), minimum, includePersonalDetails };
-    const reply = await checker.result({ tool, event, options });
+    const reply = await checker.result({ tool, eventText, options });
     const outcome = reply?.outcome;
     if (!outcome || typeof outcome !== "object" || (outcome.action !== "allow" && outcome.action !== "block")) {
       return outputFor(SHELL_FAILED_OUTCOME);
@@ -174,6 +220,7 @@ async function shellHookOutput(tool, outputFor, { startedAt, cwd, minimum, inclu
     return await Promise.race([checked, timeUp]);
   } finally {
     clearTimeout(timer);
+    stopOnSignal.remove();
     checker.stop();
     process.stdin.destroy();
   }

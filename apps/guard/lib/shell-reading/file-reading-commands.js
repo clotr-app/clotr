@@ -7,6 +7,8 @@
 const SHELL_READER_NAMES = [
   "cat|type|Get-Content|less|more|head|tail|grep|sed|awk|base64|xxd|strings|gc|cp|copy|source|tac|nl|od",
   "hexdump|rev|paste|fold|cut|sort|uniq|diff|bat|Select-String|sls|findstr|rg",
+  // PowerShell's imports print what they read: `Import-Csv .env` shows each line as a row.
+  "Import-Csv|ipcsv|Import-PowerShellDataFile",
 ].join("|");
 const SHELL_READER_NAME = new RegExp(`^(?:${SHELL_READER_NAMES})$`, "i");
 // A blank that isn't a line break.

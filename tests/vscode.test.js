@@ -2891,7 +2891,8 @@ test("hooks with two sets of options are left for the question, and Escape anywh
     fixture.setUpOld(["setup", "codex"]);
     const claudeFile = path.join(home, ".claude", "settings.json");
     const claude = JSON.parse(fs.readFileSync(claudeFile, "utf8"));
-    claude.hooks.PreToolUse[0].hooks[0].args[4] = "low";
+    const preToolArgs = claude.hooks.PreToolUse[0].hooks[0].args;
+    preToolArgs[preToolArgs.length - 1] = "low";
     fs.writeFileSync(claudeFile, `${JSON.stringify(claude, null, 2)}\n`);
     const before = fs.readFileSync(claudeFile, "utf8");
     assert.equal(guard.managedHooks("claude", { home }).length, 2);

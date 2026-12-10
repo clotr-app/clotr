@@ -2,6 +2,7 @@
 /* global require, module, Buffer */
 
 const path = require("path");
+const { languageParts } = require("./run-places.js");
 
 // ---------- Command names and words ----------
 
@@ -40,7 +41,7 @@ function commandStart(words, dialect, from = 0) {
       dialect === "powershell" &&
       /^\$\S+$/.test(value) &&
       hasNext &&
-      /^[-+*/%?]?=$/.test(words[index + 1].value)
+      /^(?:\?\?|[-+*/%?])?=$/.test(words[index + 1].value)
     ) {
       index += 2;
     } else if (/^cmd$/i.test(commandName(value)) && hasNext && CMD_SWITCHES.test(words[index + 1].value)) {
@@ -77,7 +78,8 @@ const POWERSHELL_COMMAND_SWITCH = /^[-/]c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?$/i
 // Shells that run the text they're given: the switch that names that text, and the quote rules it's read
 // with.
 const SHELL_INVOKERS = [
-  { name: /^(?:ba|z|da|k|mk|a|fi)?sh$/i, dialect: "bash", run: /^-[A-Za-z]*c[A-Za-z]*$/ },
+  // xonsh runs the commands in its -c text as a shell does: `xonsh -c "cat .env"`.
+  { name: /^(?:(?:ba|z|da|k|mk|a|fi)?sh|xonsh)$/i, dialect: "bash", run: /^-[A-Za-z]*c[A-Za-z]*$/ },
   { name: /^(?:pwsh|powershell)$/i, dialect: "powershell", run: POWERSHELL_COMMAND_SWITCH },
   { name: /^cmd$/i, dialect: "cmd", run: /^\/\/?[ckr]$/i },
   { name: /^wsl$/i, dialect: "bash", run: /^(?:-e|--exec|--)$/ },
@@ -126,6 +128,12 @@ function nestedShellTexts(words, nameAt, dialect, heredocs) {
       .map((word) => word.value)
       .join(" "),
   );
+  // An empty quoted word, `find /v "" .env`'s string, is kept as `""` in one more reading, so the words
+  // after it keep their places.
+  const run = rest.slice(at + 1);
+  if (invoker.dialect === "cmd" && run.some((word) => word.quoted && word.value === "")) {
+    texts.push(run.map((word) => (word.quoted && word.value === "" ? '""' : word.value)).join(" "));
+  }
   // cmd also finds /c or /k glued to the text it runs or to the switches before it: `cmd /c"type .env"`,
   // `cmd /ctype .env`, `cmd /d/c type .env`.
   if (invoker.dialect === "cmd") {
@@ -207,6 +215,12 @@ function leadInRuns(words, nameAt, name, dialect) {
   function from(at) {
     return { from: at, to: words.length };
   }
+  const afterEnvOrTime = nameAt > 0 && !words[nameAt].quoted && /^-./.test(words[nameAt].value);
+  const before = afterEnvOrTime ? commandName(words[nameAt - 1].value).toLowerCase() : "";
+  if (before === "env") return from(pastAssignments(words, pastOptions(words, nameAt, ENV_OPTIONS)));
+  if (before === "time") return from(pastOptions(words, nameAt, TIME_OPTIONS));
+  const wrapped = wrapperRuns(words, nameAt, name);
+  if (wrapped) return wrapped;
   if (name === "nice") return from(pastOptions(words, nameAt + 1, { short: "n", long: ["--adjustment"] }));
   if (name === "timeout") {
     // The time limit comes after the options, then the command.
@@ -230,6 +244,55 @@ function leadInRuns(words, nameAt, name, dialect) {
   const container = name === "docker" || name === "podman" || name === "docker-compose";
   if (container) return containerRuns(words, nameAt, name);
   return null;
+}
+
+// ---------- Wrappers that run the command after them ----------
+
+// Each wrapper's options that take the next word as their value, and how many words it takes after them
+// before the command: `chrt -i 0 cat`, `taskset -c 0 cat`, `flock /tmp/l cat`. These are the common Linux
+// wrappers that run a program as given. A wrapper missing here is read by its own name, as before.
+const WRAPPERS = {
+  stdbuf: { options: { short: "ioe", long: ["--input", "--output", "--error"] }, skip: 0 },
+  ionice: { options: { short: "cnpPuWt", long: ["--class", "--classdata", "--pid", "--pgid", "--uid"] }, skip: 0 },
+  chrt: { options: { short: "TPD", long: ["--sched-runtime", "--sched-period", "--sched-deadline"] }, skip: 1 },
+  taskset: { options: { short: "", long: [] }, skip: 1 },
+  setsid: { options: { short: "", long: [] }, skip: 0 },
+  flock: { options: { short: "wE", long: ["--timeout", "--conflict-exit-code"] }, skip: 1 },
+  strace: {
+    options: { short: "abeEIoOpPsSuUX", long: ["--output", "--attach", "--string-limit", "--user", "--trace"] },
+    skip: 0,
+  },
+  ltrace: { options: { short: "aAeEflnopsSuDLx", long: ["--output"] }, skip: 0 },
+  unbuffer: { options: { short: "", long: [] }, skip: 0 },
+  doas: { options: { short: "uC", long: [] }, skip: 0 },
+  runuser: { options: { short: "ugGwc", long: ["--user", "--group", "--supp-group", "--command"] }, skip: 0 },
+  busybox: { options: { short: "", long: [] }, skip: 0 },
+};
+// env's and time's options, for `env -i cat` and `time -p cat`.
+const ENV_OPTIONS = { short: "uCS", long: ["--unset", "--chdir", "--split-string"] };
+const TIME_OPTIONS = { short: "of", long: ["--output", "--format"] };
+
+// The words a wrapper runs, past its options and the words it takes before the command, or null for a word
+// that isn't a wrapper. `taskset -p` and `chrt -p` act on a running process, and `flock` with `-c` runs a
+// line, which is read as a shell's.
+function wrapperRuns(words, nameAt, name) {
+  const wrapper = WRAPPERS[name];
+  if (!wrapper) return null;
+  const at = pastOptions(words, nameAt + 1, wrapper.options);
+  const optionWords = words.slice(nameAt + 1, at).map((word) => word.value);
+  if (/^(?:taskset|chrt)$/.test(name) && optionWords.some((value) => /^-[a-z]*p|^--pid$/.test(value))) return null;
+  const runAt = at + wrapper.skip;
+  const runsLine = /^(?:-c|--command)$/.test(words[runAt]?.value ?? "");
+  if (name === "flock" && runsLine) return lineOf(words.slice(runAt + 1));
+  if (name === "runuser" && optionWords.some((value) => /^(?:-c|--command)$/.test(value))) return null;
+  return runAt < words.length ? { from: runAt, to: words.length } : null;
+}
+
+// The first word past `NAME=value` words, as env takes them before its command.
+function pastAssignments(words, from) {
+  let at = from;
+  while (at < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[at].value)) at += 1;
+  return at;
 }
 
 // find's tests that run a command on what it finds.
@@ -357,6 +420,8 @@ const CODE_SET_STRING = new RegExp(CODE_STRING, "y");
 // The file names inline code in a command opens: `python -c "print(open(\".env\").read())"`, pathlib, a
 // joined path, node's `fs.readFileSync(".env")` or one given through a variable. A joined path keeps only its
 // quoted parts, so `__dirname` joined with `'.env'` is `.env`, as `__dirname` is the working folder for `node -e`.
+// These are read anywhere in the command. The reads of other languages are read only in
+// the part a language runs (see languageReaders).
 function embeddedReaders(command) {
   const names = [];
   for (const match of command.matchAll(CODE_OPEN_STRING)) names.push(match[2]);
@@ -370,6 +435,7 @@ function embeddedReaders(command) {
     values = values || codeAssignments(command);
     if (values.has(match[1])) names.push(values.get(match[1]));
   }
+  for (const part of languageParts(command)) names.push(...languageReaders(part.code, part.name));
   return names;
 }
 
@@ -384,6 +450,494 @@ function codeAssignments(command) {
     if (set) values.set(match[1], set[2]);
   }
   return values;
+}
+
+// ---------- Other languages' reads ----------
+
+// A quoted name as CODE_STRING reads it, and also with PowerShell's backtick before each quote:
+// `` File.read(`".env`") `` inside `pwsh -Command "…"`.
+const BACKTICK = "`";
+const LANGUAGE_QUOTE_OPEN = String.raw`(?<!\\)(?:\\*|${BACKTICK}(?=["']))`;
+const LANGUAGE_QUOTE_CLOSE = String.raw`(?:\\*|${BACKTICK})`;
+const LANGUAGE_QUOTED_TEXT = String.raw`([^'"${BACKTICK}]*?[^'"${BACKTICK}\\]|\\)`;
+const LANGUAGE_STRING = String.raw`${LANGUAGE_QUOTE_OPEN}(['"${BACKTICK}])${LANGUAGE_QUOTED_TEXT}${LANGUAGE_QUOTE_CLOSE}\1`;
+// The calls that read a whole file in the languages one-liners are often written in: Python's and Lua's open,
+// Node's fs, PHP's file_get_contents and the calls that print or parse a file, R's readLines and
+// readChar, Lua's io.lines, Deno's read calls, and Ruby's File and IO reads.
+const LANGUAGE_READ_CALLS = [
+  "open|readFileSync|readFile|createReadStream|file_get_contents|highlight_file|show_source|parse_ini_file",
+  "readLines|readChar|readTextFileSync|readTextFile",
+  String.raw`io\s*\.\s*lines`,
+  String.raw`(?:File|IO)\s*\.\s*(?:read|readlines|foreach|binread)!?`,
+  // Ruby's YAML and JSON loaders, which read the whole file, and Bun's mapped file.
+  String.raw`(?:YAML|Psych|JSON)\s*\.\s*(?:load_file|safe_load_file|unsafe_load_file)|Bun\s*\.\s*mmap`,
+].join("|");
+const LANGUAGE_OPENS = String.raw`\b(?:${LANGUAGE_READ_CALLS})\s*\(\s*`;
+const LANGUAGE_OPEN_STRING = new RegExp(LANGUAGE_OPENS + LANGUAGE_STRING, "gi");
+// Ruby's call with no brackets: `File.read ".env"`.
+const RUBY_BARE_READ = new RegExp(
+  String.raw`\b(?:File|IO)\s*\.\s*(?:read|readlines|foreach|binread)\s+${LANGUAGE_STRING}`,
+  "g",
+);
+// Perl's open of a handle, with a mode or without: `open(F, ".env")`, `open my $f, '<', '.env'`. The handle
+// is a bareword in capitals or a `$` variable, as Perl writes them.
+const PERL_HANDLE = String.raw`(?:(?:my\s+)?[$]\w+|[A-Z][A-Z0-9_]*)`;
+// A read mode may name layers: `"<:encoding(UTF-8)"`, `'<:raw'`.
+const PERL_MODE = String.raw`\\*['"][<+]?(?::[\w-]+(?:\([\w-]*\))?)*\\*['"]\s*,\s*`;
+const PERL_OPEN_HANDLE = String.raw`\bopen\s*\(?\s*${PERL_HANDLE}\s*,\s*`;
+const CODE_PERL_OPEN = new RegExp(String.raw`${PERL_OPEN_HANDLE}(?:${PERL_MODE})?${LANGUAGE_STRING}`, "g");
+// PHP's file(), which reads the whole file: `file('.env')`. Lower case, as PHP writes it, so Java's and
+// Groovy's `new File(...)`, which opens nothing, isn't one.
+const CODE_FILE_CALL = new RegExp(String.raw`(?<![\w$.])file\s*\(\s*${LANGUAGE_STRING}`, "g");
+// Groovy's and Kotlin's read of a File: `new File(".env").text`, `.readLines()`, `.getText()`, and Groovy's
+// readers, `.eachLine { … }`, `.newReader()`, `.withReader { … }`.
+const GROOVY_FILE_READS = [
+  "text|getText|readLines|readBytes|bytes",
+  "eachLine|newReader|withReader|newInputStream|withInputStream|eachByte",
+].join("|");
+const CODE_FILE_TEXT = new RegExp(
+  String.raw`\bnew\s+File\s*\(\s*${LANGUAGE_STRING}\s*\)\s*\.\s*(?:${GROOVY_FILE_READS})\b`,
+  "g",
+);
+// Ruby's File.new and Pathname read with a method after them: `File.new(".env").read`,
+// `Pathname(".env").read`.
+// A read mode may follow the name (`File.new(".env", "r")`, `mode: "rb"`); a write mode (`"w"`) doesn't
+// match, so a write isn't one.
+const RUBY_READ_MODE = String.raw`(?:\s*,\s*(?:mode\s*:\s*)?\\*['"]r[bt]?\+?(?::[\w-]+)?\\*['"])?`;
+const RUBY_OBJECT_READ = new RegExp(
+  String.raw`\b(?:File\s*\.\s*new|Pathname(?:\s*\.\s*new)?)\s*\(\s*` +
+    String.raw`${LANGUAGE_STRING}${RUBY_READ_MODE}\s*\)\s*\.\s*` +
+    String.raw`(?:read|readlines|each_line|gets|readline|binread|lines)\b`,
+  "g",
+);
+// Opens with a read mode or none: PHP's `fopen(".env", "r")`, Node's `fs.openSync('.env', 'r')`.
+const MODE_OPEN = new RegExp(
+  String.raw`\b(?:fopen|openSync)\s*\(\s*${LANGUAGE_STRING}\s*(?:\)|,\s*\\*['"${BACKTICK}]r)`,
+  "g",
+);
+// PHP's include and require, which print a file with no PHP in it, and its SplFileObject.
+// The space after `(` is read only when there is a `(`, so a long run of spaces is read once.
+const PHP_RUNS_FILE = new RegExp(
+  String.raw`(?:\b(?:include|require)(?:_once)?\s*(?:\(\s*)?|\bnew\s+SplFileObject\s*\(\s*)${LANGUAGE_STRING}`,
+  "g",
+);
+// Bun's import of a file as text: `await import("./.env", { with: { type: "text" } })`.
+const TEXT_IMPORT = new RegExp(
+  String.raw`\bimport\s*\(\s*${LANGUAGE_STRING}\s*,\s*\{\s*(?:with|assert)\s*:\s*\{\s*type\s*:\s*\\*['"]text`,
+  "g",
+);
+// Reads whose name is too common to look for in every language: Perl's Path::Tiny and File::Slurp, R's scan.
+const PERL_MODULE_READ = new RegExp(
+  String.raw`(?:\bpath\s*\(\s*${LANGUAGE_STRING}\s*\)\s*->\s*(?:slurp|lines|openr|filehandle)|` +
+    String.raw`\b(?:read_file|read_lines|read_text|read_binary)\s*\(\s*${LANGUAGE_STRING.replace("\\1", "\\3")})`,
+  "g",
+);
+const R_SCAN = new RegExp(String.raw`\bscan\s*\(\s*${LANGUAGE_STRING}`, "g");
+// Nushell's open, its name quoted or not: `nu -c 'open .env'`.
+const NU_OPEN = /\bopen\s+(?:-r\s+|--raw\s+)*\\*['"]?([^\s'"|;)\\]+)/g;
+// Ruby's other ways to write a name: `%q(.env)`, `%q[.env]`, and a name joined to the working folder,
+// `Dir.pwd + "/.env"` or `File.join(Dir.pwd, ".env")`. Each is written back as a plain quoted name.
+const RUBY_PERCENT_STRING = /%[qQ]?(?:\(([^()'"]*)\)|\[([^[\]'"]*)\]|\{([^{}'"]*)\})/g;
+const RUBY_PWD = String.raw`(?:Dir\s*\.\s*(?:pwd|getwd)|__dir__)`;
+const RUBY_PWD_PLUS = new RegExp(String.raw`${RUBY_PWD}\s*\+\s*(\\*['"])\/`, "g");
+const RUBY_PWD_JOIN = new RegExp(String.raw`File\s*\.\s*join\s*\(\s*${RUBY_PWD}\s*,\s*([^(),]+?)\s*\)`, "g");
+// Tcl's open, its name unquoted: `[open .env]`.
+const CODE_TCL_OPEN = /\[\s*open\s+"?([^\s"[\]]+)/g;
+// A name joined from quoted pieces in the call that reads it, with `+` or PHP's `.`: `open('.e'+'nv')`,
+// `file_get_contents('.e'.'nv')`.
+const LANGUAGE_OPENS_AT = new RegExp(LANGUAGE_OPENS, "gi");
+const CODE_PIECE = String.raw`(?:'[^']*'|"[^"]*")`;
+const CODE_PIECES = new RegExp(String.raw`^\s*${CODE_PIECE}(?:\s*[+.]\s*${CODE_PIECE})+\s*$`);
+// How far a call's first argument is read for pieces, and how many calls are, so a long command costs no
+// more.
+const CODE_ARGUMENT_MAX = 400;
+const CODE_JOINED_CALLS_MAX = 32;
+
+// The call's first argument when it's quoted pieces joined with `+` or `.`, joined; otherwise null. Escapes
+// before a quote, a backslash or PowerShell's backtick, are taken off first.
+function joinedArgument(command, from) {
+  const text = command.slice(from, from + CODE_ARGUMENT_MAX).replace(/(?:\\+|`)(?=['"])/g, "");
+  let quote = null;
+  let end = 0;
+  for (; end < text.length; end += 1) {
+    const character = text[end];
+    if (quote) {
+      if (character === quote) quote = null;
+    } else if (character === "'" || character === '"') quote = character;
+    else if (character === "," || character === ")") break;
+  }
+  const argument = text.slice(0, end);
+  if (!CODE_PIECES.test(argument)) return null;
+  return [...argument.matchAll(/'([^']*)'|"([^"]*)"/g)].map((piece) => piece[1] ?? piece[2]).join("");
+}
+
+// The file names the read calls of Ruby, PHP, Perl, R, Lua, Deno, Bun, Groovy and Tcl open in code a
+// language runs, and a name joined from quoted pieces in any of them, Python's and Node's too.
+function languageReaders(written, language = "") {
+  const code = plainRubyNames(written);
+  const names = [];
+  const patterns = [LANGUAGE_OPEN_STRING, RUBY_BARE_READ, CODE_PERL_OPEN, CODE_FILE_CALL, CODE_FILE_TEXT];
+  patterns.push(RUBY_OBJECT_READ, MODE_OPEN, PHP_RUNS_FILE, TEXT_IMPORT);
+  if (language === "perl") patterns.push(PERL_MODULE_READ);
+  if (language === "rscript") patterns.push(R_SCAN);
+  for (const pattern of patterns) {
+    for (const match of code.matchAll(pattern)) names.push(match[2] ?? match[4]);
+  }
+  if (language === "nu") for (const match of code.matchAll(NU_OPEN)) names.push(match[1]);
+  for (const match of code.matchAll(CODE_TCL_OPEN)) names.push(match[1]);
+  names.push(...bunReads(code));
+  let calls = 0;
+  for (const match of code.matchAll(LANGUAGE_OPENS_AT)) {
+    const joined = joinedArgument(code, match.index + match[0].length);
+    if (joined) names.push(joined);
+    calls += 1;
+    if (calls >= CODE_JOINED_CALLS_MAX) break;
+  }
+  return names;
+}
+
+// The code with Ruby's percent strings and names joined to the working folder written as plain quoted names.
+function plainRubyNames(code) {
+  if (!/%|Dir|__dir__/.test(code)) return code;
+  return code
+    .replace(RUBY_PERCENT_STRING, (_, ...inner) => `"${inner.slice(0, 3).find((text) => text !== undefined)}"`)
+    .replace(RUBY_PWD_JOIN, "$1")
+    .replace(RUBY_PWD_PLUS, "$1");
+}
+
+// ---------- Bun's file ----------
+
+// Bun.file() opens nothing until something reads it, so code that only checks the file (`.exists()`, `.size`,
+// `.type`) reads nothing. A read is one of its read methods, after any `.slice(…)`, or the file handed on:
+// to a call, into a list or object, or returned, as in `Bun.write("out", Bun.file(".env"))`.
+const BUN_CALL_ARGUMENTS = String.raw`\((?:[^()]|\([^()]*\))*\)`;
+const BUN_MORE_ARGUMENTS = String.raw`(?:,(?:[^()]|\([^()]*\))*)?`;
+const BUN_FILE_CALL = new RegExp(
+  String.raw`\bBun\s*\.\s*file\s*\(\s*${LANGUAGE_STRING}\s*${BUN_MORE_ARGUMENTS}\)`,
+  "g",
+);
+const BUN_SLICES = String.raw`(?:\s*\??\.\s*slice\s*${BUN_CALL_ARGUMENTS})*`;
+const BUN_READ_NAMES = "text|json|arrayBuffer|bytes|stream|formData";
+// A read method named in brackets may be in a template, escaped or not (`` [`text`] ``), or named by a
+// variable and called, `f[read]()`, which may be any method.
+const BUN_KEY_QUOTE = String.raw`\\*['"\x60]`;
+const BUN_READ_CALL = [
+  String.raw`\??\.\s*(?:${BUN_READ_NAMES})\b`,
+  String.raw`\[\s*${BUN_KEY_QUOTE}(?:${BUN_READ_NAMES})${BUN_KEY_QUOTE}\s*\]`,
+  String.raw`\[\s*[A-Za-z_$][\w$]*\s*\]\s*\(`,
+].join("|");
+const BUN_READ_METHOD = String.raw`${BUN_SLICES}\s*(?:${BUN_READ_CALL})`;
+const BUN_READ_AFTER = new RegExp("^" + BUN_READ_METHOD);
+const BUN_HANDED_OPEN = String.raw`(?:[(,[{:]|=>|\breturn)\s*(?:await\s+)?`;
+const BUN_HANDED_CLOSE = String.raw`${BUN_SLICES}\s*[,)\]};]`;
+const BUN_HANDED_BEFORE = new RegExp(BUN_HANDED_OPEN + "$");
+const BUN_HANDED_AFTER = new RegExp("^" + BUN_HANDED_CLOSE);
+// `if (f)` and `while (f)` test that the file is there. They don't read it or hand it on. A method of the
+// same name, as in `o.if(f)`, is a call.
+const BUN_TESTED_BEFORE = /(?<![\w$]|\.\s*)(?:if|while)\s*\(\s*$/;
+// `assert(f)` and `Boolean(f)` test it too, when their answer isn't handed on: at a statement's start, after
+// `!`, `&&`, `||` or `?`, as the test of an `if` or `while`, or printed by a console call.
+const BUN_TEST_CALL_BEFORE = new RegExp(
+  String.raw`(?:^|[;{}\n!?]|&&|\|\||(?<![\w$.])(?:if|while)\s*\()\s*(?<![\w$.])(?:assert|Boolean)\s*\(\s*$`,
+);
+const BUN_TEST_CALL_END = /(?<![\w$.])(?:assert|Boolean)\s*\(\s*$/;
+// A mention of assert or Boolean that isn't a plain call: a parameter, a name set or imported, a key, a
+// function's name. Code with one may make the call hand the file back.
+const BUN_TEST_NAME_NOT_CALLED = /(?<![\w$.])(?:assert|Boolean)(?![\w$])(?!\s*\()|\bfunction\s+(?:assert|Boolean)\b/;
+// Bun.write's first argument is where the data goes, so the file there is written, not read.
+const BUN_WRITTEN_BEFORE = /(?<![\w$.])Bun\s*\.\s*write\s*\(\s*$/;
+// Code that may change a global or one of Bun's members: Bun or Bun.write set or handed on, a key named
+// write, or the calls that change any object's members. There the calls above may do something else.
+const BUN_GLOBALS_CHANGED = new RegExp(
+  String.raw`(?<![\w$.])Bun\s*(?:[^\s.]|\.\s*[\w$]+\s*=(?!=))|\bwrite\s*:|['"\x60]write['"\x60]|` +
+    String.raw`\b(?:globalThis|window|self|Proxy|Reflect|defineProperty|defineProperties|assign|eval|Function)\b`,
+);
+// The members that give a plain value, not the file's text: whether the file is there, its size, type, name,
+// time and stat, a writer to it, or deleting it. A name set to one of them doesn't hold the file.
+const BUN_VALUE_NAMES = "exists|size|type|name|lastModified|stat|writer|delete";
+const BUN_VALUE_MEMBER = String.raw`\??\.\s*(?:${BUN_VALUE_NAMES})\b|\[\s*['"](?:${BUN_VALUE_NAMES})['"]\s*\]`;
+const BUN_VALUE_AFTER = new RegExp("^" + BUN_SLICES + String.raw`\s*(?:${BUN_VALUE_MEMBER})`);
+// The rest of a statement, and a second Bun.file call in it. A comma before `name =` starts the next name
+// of a declaration, as in `const a = …, b = …`.
+const BUN_STATEMENT = /^[^;\n]*/;
+const BUN_NEXT_DECLARED = /,\s*[A-Za-z_$][\w$]*\s*=(?![=>])/g;
+const BUN_FILE_WORD = /\bBun\s*\.\s*file\b/;
+// Printing a Bun file shows its name and type, not what it holds. The file is among a console call's
+// arguments.
+const BUN_PRINTED_BEFORE = /\bconsole\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*$/;
+// `const file = Bun.file(".env")`: the name the file is kept in, read on in the rest of the code. A name may
+// be written in another script (`文件`), or be an object's member (`o.f`).
+const BUN_LETTER = String.raw`A-Za-z_$\u00AA-\uFFFF`;
+const BUN_WORD = String.raw`[${BUN_LETTER}][\w$\u00AA-\uFFFF]*`;
+const BUN_NAME = String.raw`(?<![\w$.\u00AA-\uFFFF])(${BUN_WORD}(?:\.${BUN_WORD})*)`;
+const BUN_SET_TO = String.raw`\s*(?<![=!<>])=\s*(?:await\s+)?`;
+const BUN_KEPT_BEFORE = new RegExp(BUN_NAME + BUN_SET_TO + "$");
+// `const g = f;`: a kept file set to another name, found from the name it's kept in.
+const BUN_SET_AGAIN = String.raw`=\s*(?:await\s+)?`;
+const BUN_STATEMENT_END = String.raw`\s*(?:[;,\n]|$)`;
+// How many Bun.file calls are read, and how far a kept file is followed into other names, so a long command
+// costs no more.
+const BUN_CALLS_MAX = 32;
+const BUN_NAMES_DEEP = 6;
+const BUN_NAMES_WIDE = 4;
+// Steps shared by every kept file in one command: each name followed and each place it's handed on or kept
+// again. A command past it is read as far as it got.
+const BUN_STEPS_MAX = 64;
+const BUN_PRINT_LOOK_BACK = 80;
+
+// True when `kept`, the name a Bun file is kept in, is read later in the code, handed on, or kept in another
+// name that is.
+function keptFileRead(code, kept, steps, depth = 0) {
+  steps.left -= 1;
+  if (steps.left < 0) return false;
+  const name = kept.replace(/[$.]/g, "\\$&");
+  const own = String.raw`(?<![\w$.\u00AA-\uFFFF])${name}(?![\w$\u00AA-\uFFFF])`;
+  if (new RegExp(own + BUN_READ_METHOD).test(code)) return true;
+  // Handed on by `||`, `??`, `&&` or `? :`, which give the file back, read as handed on. Not where a member
+  // follows, as in `f && f.size`: that gives the member, and a read member is found above.
+  const branchBefore = String.raw`(?:\|\||\?\?|&&|(?<![?.])\?(?![.?]))\s*${own}(?!\s*(?:\??\.|\[))`;
+  const branchAfter = String.raw`${own}\s*(?:\|\||\?\?)`;
+  if (new RegExp(`${branchBefore}|${branchAfter}`).test(code)) return true;
+  const handedOn = new RegExp(BUN_HANDED_OPEN + own + BUN_HANDED_CLOSE, "g");
+  for (const handed of code.matchAll(handedOn)) {
+    const before = code.slice(Math.max(0, handed.index - BUN_PRINT_LOOK_BACK), handed.index + 1);
+    const after = code.slice(handed.index + handed[0].length - 1);
+    // A test or a write costs no step, so many `if (f)` can't use up the steps before a read.
+    if (handed[0].startsWith("(") && bunHandedUnread(before, after, steps.testCalls)) continue;
+    steps.left -= 1;
+    if (steps.left < 0) return false;
+    // Only the file itself given to a console call is printed; `console.log([f][0].text())` reads it.
+    if (!/^[(,]/.test(handed[0]) || !BUN_PRINTED_BEFORE.test(before)) return true;
+  }
+  if (depth >= BUN_NAMES_DEEP) return false;
+  // Found from the name itself, which is quicker than trying every word before an `=`.
+  const keptAgain = new RegExp(BUN_SET_AGAIN + own + BUN_SLICES + BUN_STATEMENT_END, "g");
+  let names = 0;
+  for (const again of code.matchAll(keptAgain)) {
+    steps.left -= 1;
+    if (steps.left < 0) return false;
+    const before = code.slice(Math.max(0, again.index - BUN_PRINT_LOOK_BACK), again.index + 1);
+    const other = BUN_KEPT_BEFORE.exec(before);
+    if (!other) continue;
+    names += 1;
+    if (names > BUN_NAMES_WIDE) break;
+    const rest = code.slice(again.index + again[0].length);
+    if (keptFileRead(rest, other[1], steps, depth + 1)) return true;
+  }
+  return false;
+}
+
+// The part of a statement up to the next name a declaration sets, when the comma before it is outside any
+// brackets: in `(a, b = c)` the comma is inside, so it's the whole statement.
+function bunStatementPart(statement) {
+  // Brackets are counted once from left to right, so a long statement costs one pass.
+  // Brackets inside quotes don't count, and a comma inside quotes isn't a new name.
+  let depth = 0;
+  let quote = null;
+  let counted = 0;
+  for (const next of statement.matchAll(BUN_NEXT_DECLARED)) {
+    for (; counted < next.index; counted += 1) {
+      const character = statement[counted];
+      if (quote) {
+        if (character === "\\") counted += 1;
+        else if (character === quote) quote = null;
+      } else if ("'\"`".includes(character)) quote = character;
+      else if ("([{".includes(character)) depth += 1;
+      else if (")]}".includes(character)) depth -= 1;
+    }
+    if (depth === 0 && !quote) return statement.slice(0, next.index);
+  }
+  return statement;
+}
+
+// True when a file handed on at `before` and `handed` only goes where nothing reads it: tested in `if (…)`
+// or written to as Bun.write's first argument. `testCalls` is false when the code may have changed what
+// those calls do, and then only `if` and `while` count.
+function bunHandedUnread(before, handed, testCalls) {
+  if (BUN_TESTED_BEFORE.test(before)) return true;
+  if (!testCalls) return false;
+  if (BUN_TEST_CALL_BEFORE.test(before)) return true;
+  const outside = before.replace(BUN_TEST_CALL_END, "");
+  if (outside !== before && BUN_PRINTED_BEFORE.test(outside)) return true;
+  return BUN_WRITTEN_BEFORE.test(before) && /^\s*,/.test(handed);
+}
+
+// A name set once to a quoted name, to pieces joined with `+`, to the one name of a loop's list, or to a
+// Bun file's `.name`: `const x = ".env"`, `for (const n of [".env"])`, `const n = Bun.file(".env").name`.
+const BUN_PATH_PIECES = String.raw`(${CODE_PIECE}(?:\s*\+\s*${CODE_PIECE})*)`;
+const BUN_PATH_SET = new RegExp(
+  String.raw`\b(?:const|let|var)\s+(${BUN_WORD})\s*=\s*(?:${BUN_PATH_PIECES}|Bun\s*\.\s*file\s*\(\s*(${CODE_PIECE})\s*\)\s*\.\s*name\b)|` +
+    String.raw`\bfor\s*\(\s*(?:const|let|var)\s+(${BUN_WORD})\s+of\s*\[\s*(${CODE_PIECE})\s*\]\s*\)`,
+  "g",
+);
+
+// The code with `Bun.file(x)` written as `Bun.file("…")` where x is a name set once to a name (see
+// BUN_PATH_SET).
+function bunNamesWritten(code) {
+  if (!/\bBun\s*\.\s*file\s*\(\s*[^\s'"`]/.test(code)) return code;
+  const values = new Map();
+  const unquote = (piece) => piece.replace(/\\(?=['"])/g, "").slice(1, -1);
+  for (const match of code.matchAll(BUN_PATH_SET)) {
+    const name = match[1] ?? match[4];
+    const pieces = match[2] ?? match[3] ?? match[5];
+    const value = pieces
+      .split(/\s*\+\s*/)
+      .map(unquote)
+      .join("");
+    values.set(name, values.has(name) ? null : value);
+  }
+  if (!values.size) return code;
+  const call = new RegExp(String.raw`\bBun\s*\.\s*file\s*\(\s*(${BUN_WORD})\s*(?=[,)])`, "g");
+  return code.replace(call, (whole, name) => {
+    const value = values.get(name);
+    if (!value || /["\\]/.test(value)) return whole;
+    return `Bun.file("${value}"`;
+  });
+}
+
+// The names Bun.file opens in code that reads them.
+function bunReads(written) {
+  const code = bunNamesWritten(written);
+  const names = [];
+  const unread = new Set();
+  const changed = BUN_GLOBALS_CHANGED.test(code) || BUN_TEST_NAME_NOT_CALLED.test(code);
+  const steps = { left: BUN_STEPS_MAX, testCalls: !changed };
+  let calls = 0;
+  for (const match of code.matchAll(BUN_FILE_CALL)) {
+    calls += 1;
+    if (calls > BUN_CALLS_MAX) break;
+    const before = code.slice(Math.max(0, match.index - BUN_PRINT_LOOK_BACK), match.index);
+    const rest = code.slice(match.index + match[0].length);
+    if (BUN_READ_AFTER.test(rest)) {
+      names.push(match[2]);
+      continue;
+    }
+    const handed = BUN_HANDED_BEFORE.test(before) && BUN_HANDED_AFTER.test(rest);
+    if (handed && bunHandedUnread(before, rest, steps.testCalls)) continue;
+    if (handed && !BUN_PRINTED_BEFORE.test(before)) {
+      names.push(match[2]);
+      continue;
+    }
+    // `Bun.file(p).name && Bun.file(p)` can still leave the file in the name.
+    const statement = bunStatementPart(BUN_STATEMENT.exec(rest)[0]);
+    if (BUN_VALUE_AFTER.test(rest) && !BUN_FILE_WORD.test(statement)) continue;
+    const kept = BUN_KEPT_BEFORE.exec(before);
+    // A name not read after an earlier call isn't read after a later one either, so it's looked for once.
+    if (!kept || unread.has(kept[1])) continue;
+    if (keptFileRead(rest, kept[1], steps)) names.push(match[2]);
+    else unread.add(kept[1]);
+  }
+  return names;
+}
+
+// ---------- Perl and Ruby given files ----------
+
+// Perl's and Ruby's switches that take the next word as their value when nothing is glued on: the code for
+// -e (and Perl's -E), and Ruby's -r, -I, -C and -E.
+const SCRIPT_CODE_SWITCH = { perl: "eE", ruby: "e" };
+const SCRIPT_VALUE_SWITCH = { perl: "", ruby: "rICE" };
+// Switches whose value is the rest of their word: `-MFoo`, `-i.bak`, `-F,`.
+const SCRIPT_GLUED_SWITCH = { perl: "MmIiFxCdDV", ruby: "iFxK" };
+// Switches that may take digits glued on and are followed by more switches: `-l0ne`, `-0777ne`, `-W0ne`.
+const SCRIPT_DIGITS_SWITCH = { perl: "l0", ruby: "0WT" };
+// Code that reads the files after it: Perl's `<>`, `<<>>`, `<ARGV>` and readline, Ruby's ARGF, `$<`, its
+// gets, readline and readlines with no receiver, and a file named by ARGV handed to a read.
+const ARGV_READ_CALL = String.raw`\.\s*(?:read|readlines|foreach|binread|new|open)\s*`;
+const ARGV_READ = String.raw`(?:File|IO|Pathname)\s*(?:${ARGV_READ_CALL})?\(?\s*ARGV\b`;
+const SCRIPT_READS_ARGUMENTS = new RegExp(
+  String.raw`<<?>>?|<ARGV>|\bARGF\b|\$<|(?<![\w.$:>])(?:gets|readlines|readline)\b|${ARGV_READ}`,
+);
+// With -i, what the loop prints goes back into the file. Code that is one plain substitution prints nothing
+// else: Perl's `s/a/b/` and Ruby's `sub(/a/, "b")` or `gsub`. No `$`, `@`, `#`, `(` or backslash in the
+// parts, so no variable, interpolated code, `(?{…})` or `/e` can print the file somewhere else.
+// Switches that load or run code of their own: Perl's -M, -m and -d (the debugger), Ruby's -r.
+const SCRIPT_LOADS_CODE = { perl: "Mmd", ruby: "r" };
+// Variables set before the program that load code or a debugger into it.
+const SCRIPT_SETUP_VARIABLE = /^(?:PERL5OPT|PERL5DB|PERL5LIB|PERLLIB|RUBYOPT|RUBYLIB)=/;
+const SCRIPT_PLAIN_SUBSTITUTION = {
+  perl: /^s([/|#!,:])(?:(?!\1)[^$@\\(])*\1(?:(?!\1)[^$@\\(])*\1[gimsx]*;?$/,
+  ruby: /^g?sub\s*\(\s*\/[^#\\(/]*\/[imx]*\s*,\s*(?:"[^"#\\]*"|'[^'\\]*')\s*\)\s*;?$/,
+};
+
+// The words naming files a Perl or Ruby one-liner reads: those after its code when -n or -p loops over them
+// (`perl -ne print .env`, `ruby -pe '' .env`) or its code reads them (`perl -e 'print <>' .env`, `ruby -e
+// 'puts ARGF.read' .env`). A script run from a file reads the words after it with -n or -p. Null when it
+// reads none.
+function scriptReadOperands(words, nameAt) {
+  // A version after the name is the same language: `perl5.36`, `ruby3.3`. JRuby reads as Ruby does.
+  const language = commandName(words[nameAt].value)
+    .toLowerCase()
+    .replace(/[\d.]+$/, "")
+    .replace(/^jruby$/, "ruby");
+  if (language === "php") return phpScriptFile(words, nameAt);
+  if (language !== "perl" && language !== "ruby") return null;
+  let loops = false;
+  let inPlace = false;
+  let loadsModule = false;
+  let keepsCopy = false;
+  let codeParts = 0;
+  let code = null;
+  let at = nameAt + 1;
+  for (; at < words.length && !words[at].quoted && /^-./.test(words[at].value); at += 1) {
+    const { value } = words[at];
+    if (value === "--") {
+      at += 1;
+      break;
+    }
+    if (value.startsWith("--")) continue;
+    for (let letter = 1; letter < value.length; letter += 1) {
+      const switchLetter = value[letter];
+      const rest = value.slice(letter + 1);
+      if ("np".includes(switchLetter)) loops = true;
+      // `-i.bak` keeps a copy of the file under another name, so only a bare -i counts. A module loaded
+      // with -M or -m can run code of its own.
+      if (switchLetter === "i" && !rest) inPlace = true;
+      if (switchLetter === "i" && rest) keepsCopy = true;
+      if (SCRIPT_LOADS_CODE[language].includes(switchLetter)) loadsModule = true;
+      const takesCode = SCRIPT_CODE_SWITCH[language].includes(switchLetter);
+      if (takesCode || SCRIPT_VALUE_SWITCH[language].includes(switchLetter)) {
+        const given = rest || words[at + 1]?.value || "";
+        if (takesCode) codeParts += 1;
+        if (takesCode) code = (code ?? "") + given;
+        if (!rest) at += 1;
+        break;
+      }
+      if (SCRIPT_GLUED_SWITCH[language].includes(switchLetter)) break;
+      if (SCRIPT_DIGITS_SWITCH[language].includes(switchLetter)) {
+        const digits = /^(?:x[0-9a-fA-F]+|[0-9]*)/.exec(rest)[0];
+        letter += digits.length;
+      }
+    }
+  }
+  // With no -e, the first word left is the script's file.
+  const files = code === null ? words.slice(at + 1) : words.slice(at);
+  if (!loops && !(code !== null && SCRIPT_READS_ARGUMENTS.test(code))) return null;
+  // Two or more -e parts are joined by a line break, which can turn part of one into a comment.
+  const plain = codeParts === 1 && SCRIPT_PLAIN_SUBSTITUTION[language].test(code.trim());
+  const setUp = words.slice(0, nameAt).some((word) => SCRIPT_SETUP_VARIABLE.test(word.value));
+  if (inPlace && plain && !loadsModule && !setUp && !keepsCopy) return null;
+  return files;
+}
+
+// ---------- PHP given a file ----------
+
+// PHP's switches that take the next word as their value, and those that give it code to run instead of a
+// file.
+const PHP_VALUE_SWITCH = /^-[cdzt]$|^-S$/;
+const PHP_CODE_SWITCH = /^(?:-[rBRE]|-a|--run|--process-begin|--process-code|--process-end|--interactive)$/;
+
+// The file PHP runs, which prints any text outside `<?php` as it is: `php .env`, `php -f .env`. Null when PHP
+// is given code or no file.
+function phpScriptFile(words, nameAt) {
+  for (let at = nameAt + 1; at < words.length; at += 1) {
+    const { value, quoted } = words[at];
+    if (quoted || !/^-./.test(value)) return [words[at]];
+    if (value === "--") return words[at + 1] ? [words[at + 1]] : null;
+    if (PHP_CODE_SWITCH.test(value)) return null;
+    if (value === "-f" || value === "--file") return words[at + 1] ? [words[at + 1]] : null;
+    if (PHP_VALUE_SWITCH.test(value)) at += 1;
+  }
+  return null;
 }
 
 module.exports = {
@@ -406,5 +960,7 @@ module.exports = {
   pastOptions,
   leadInRuns,
   startedProcess,
+  START_PROCESS,
   embeddedReaders,
+  scriptReadOperands,
 };
