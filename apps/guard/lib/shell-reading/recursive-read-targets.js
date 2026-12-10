@@ -333,7 +333,30 @@ function rgFilters(parsed) {
     .map(([, glob]) => glob);
   filters.include = withUnescapedGlobs(filters.include);
   filters.typeGlobs = withUnescapedGlobs(filters.typeGlobs);
+  filters.builtinTypeGlobs = builtinTypeGlobs(parsed, types);
   return filters;
+}
+
+// rg's own globs for a few common file types, as `rg --type-list` prints them.
+const RG_BUILTIN_TYPES = {
+  js: ["*.cjs", "*.js", "*.jsx", "*.mjs", "*.vue"],
+  ts: ["*.cts", "*.mts", "*.ts", "*.tsx"],
+  py: ["*.py", "*.pyi"],
+  go: ["*.go"],
+  rust: ["*.rs"],
+  md: ["*.markdown", "*.md", "*.mdown", "*.mdwn", "*.mkd", "*.mkdn", "*.mdx"],
+};
+
+// The files `-t` limits rg to, when every type given is one of those above and the command neither adds to
+// nor clears any type: `rg --hidden -tjs x` reads only JavaScript files. Null otherwise. A config file can
+// still add to a type, so the walk uses these only when no config is named (see secretInRecursiveRead). Not
+// with `-L`.
+function builtinTypeGlobs(parsed, types) {
+  if (!types.length || parsed.has("type-add", "type-clear")) return null;
+  // Following links, rg can reach a secret file through a link with a type's name (`a.js -> ../.env`).
+  if (parsed.has("L", "follow")) return null;
+  if (!types.every((type) => Object.prototype.hasOwnProperty.call(RG_BUILTIN_TYPES, type))) return null;
+  return types.flatMap((type) => RG_BUILTIN_TYPES[type]);
 }
 
 // findstr's switches start with `/` (or `-`): flags can share one switch (`/si`), and `/c:`, `/g:`, `/f:`,
@@ -413,6 +436,7 @@ module.exports = {
   GREP_LONG_OPTIONS,
   parseShellArgs,
   GREP_PARSE,
+  RG_PARSE,
   stdinIsFile,
   recursiveReadTargets,
   copySources,

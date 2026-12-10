@@ -9,7 +9,7 @@ const SERVER_NAME = "clotr";
 
 // MCP's own number, typed in since server.json isn't in the npm package; tests keep it equal to
 // server.json's.
-const SERVER_VERSION = "0.1.4";
+const SERVER_VERSION = "0.1.5";
 const CURRENT_PROTOCOL = "2026-07-28";
 const LEGACY_PROTOCOLS = new Set(["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]);
 const PROTOCOL_META = "io.modelcontextprotocol/protocolVersion";

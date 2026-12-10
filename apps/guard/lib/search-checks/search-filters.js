@@ -97,12 +97,23 @@ function searchFileFilters(tool, toolName, args) {
   if (tool === "cline" && toolName === "search_files" && typeof args.file_pattern === "string") {
     include = [args.file_pattern];
   }
+  let slashTidied = null;
+  // read_many_files takes its `paths` as globs too, and reads what either list names.
   if (tool === "gemini" && toolName === "read_many_files") {
-    include = filterItems(args.include);
-    exclude.push(...(Array.isArray(args.exclude) ? args.exclude : []));
+    include = [...filterItems(args.include), ...filterItems(args.paths)];
+    const ownExcludes = Array.isArray(args.exclude) ? args.exclude : [];
+    exclude.push(...ownExcludes);
     if (args.useDefaultExcludes !== false) exclude.push(...GEMINI_DEFAULT_EXCLUDES);
+    slashTidied = geminiSlashTidiedFilters(include, ownExcludes);
   }
-  include = [...new Set(include.filter((pattern) => typeof pattern === "string" && pattern))];
+  const filters = tidiedFilters(include, exclude);
+  return slashTidied ? { ...filters, slashTidied } : filters;
+}
+
+// A filter list with blank and non-text patterns dropped, and `!` includes moved to the excludes.
+function tidiedFilters(given, givenExclude) {
+  const include = [...new Set(given.filter((pattern) => typeof pattern === "string" && pattern))];
+  const exclude = [...givenExclude];
   for (let index = exclude.length - 1; index >= 0; index -= 1) {
     if (typeof exclude[index] !== "string" || !exclude[index]) exclude.splice(index, 1);
   }
@@ -110,6 +121,41 @@ function searchFileFilters(tool, toolName, args) {
     if (include[index].startsWith("!")) exclude.push(include.splice(index, 1)[0]);
   }
   return { include: withUnescapedGlobs(include), exclude };
+}
+
+// ---------- Gemini's doubled slashes ----------
+
+// A slash run inside an include, past its first character.
+const DOUBLED_SLASH = /(?<=.)\/{2,}/;
+const DOUBLED_SLASHES = /(?<=.)\/{2,}/g;
+// A path that starts with two slashes is a share or a device path, which has checks of its own.
+const SHARE_START = /^[\\/]{2}/;
+
+// Gemini's read_many_files looks an include up with path.join, and its glob drops empty parts, so
+// `config//.env` reads `config/.env`. Guard's copy of Gemini's default excludes isn't trusted to leave out a
+// file named that way, so these includes, with slashes tidied, are checked with the call's own excludes only.
+// Null when no include has a doubled slash.
+function geminiSlashTidiedFilters(include, ownExcludes) {
+  const doubled = include.filter(
+    (pattern) =>
+      typeof pattern === "string" &&
+      !pattern.startsWith("!") &&
+      !SHARE_START.test(pattern) &&
+      DOUBLED_SLASH.test(pattern),
+  );
+  if (!doubled.length) return null;
+  return tidiedFilters(doubled.map(tidiedInclude), ownExcludes);
+}
+
+// A glob's wildcard, after which a `..` can't be worked out from the text.
+const GLOB_MAGIC = /[*?[{]/;
+
+// An include as Gemini's path.join reads it: slash runs as one, `.` parts dropped, and `..` worked out when no
+// wildcard is in the way.
+function tidiedInclude(pattern) {
+  const collapsed = pattern.replace(DOUBLED_SLASHES, "/");
+  if (!GLOB_MAGIC.test(collapsed)) return path.posix.normalize(collapsed);
+  return collapsed.replace(/(?<=\/)(?:\.\/)+/g, "");
 }
 
 // An include glob is read in the way that matches more (a `[...]` class or the brackets themselves, and every
@@ -127,8 +173,10 @@ function filePassesSearchFilters(file, filters, root, absoluteFile) {
     return globMatchesPath(pattern, absoluteFile || path.resolve(root, file), options);
   }
   const included = !filters.include.length || filters.include.some((pattern) => matches(pattern, true));
-  if (!included) return false;
-  return !filters.exclude.some((pattern) => matches(pattern, false));
+  if (included && !filters.exclude.some((pattern) => matches(pattern, false))) return true;
+  // Gemini's include with a doubled slash, read with the slashes tidied (see geminiSlashTidiedFilters).
+  if (!filters.slashTidied) return false;
+  return filePassesSearchFilters(file, filters.slashTidied, root, absoluteFile);
 }
 
 // One search's filters, compiled once for its whole walk: a glob too long for compileGlob's own cache would
@@ -141,6 +189,43 @@ function searchFilterCache(filters) {
     searchFilterCaches.set(filters, cache);
   }
   return cache;
+}
+
+// ---------- Filters past the caps ----------
+
+// A search's filters past the caps, as given and with nothing compiled, for a quick look at whether one of
+// them names a secret file (see secretNamedInBigFilters). Every filter key is read for every tool, and each
+// string is split as Claude Code splits Grep's glob, so an include is never missed; an exclude split the same
+// way only leaves out more, which can only keep the answer a search past the caps gets. The includes come
+// one at a time, and the excludes are listed only when asked for.
+function* bigSearchIncludes(args) {
+  for (const key of SEARCH_FILTER_KEYS) {
+    if (key === "exclude") continue;
+    for (const item of filterItems(args[key])) {
+      if (typeof item !== "string") continue;
+      for (const piece of filterPieces(item)) if (!piece.startsWith("!")) yield piece;
+    }
+  }
+}
+
+function bigSearchExcludes(toolName, args) {
+  const exclude = [];
+  for (const key of SEARCH_FILTER_KEYS) {
+    for (const item of filterItems(args[key])) {
+      if (typeof item !== "string") continue;
+      for (const piece of filterPieces(item)) if (key === "exclude" || piece.startsWith("!")) exclude.push(piece);
+    }
+  }
+  if (toolName === "read_many_files" && args.useDefaultExcludes !== false) exclude.push(...GEMINI_DEFAULT_EXCLUDES);
+  return exclude;
+}
+
+// A filter as Claude Code splits Grep's glob: on blank space, then a piece without a `{...}` on commas. Most
+// filters are one plain piece, which is given back as it is.
+function filterPieces(item) {
+  if (!/[\s,]/.test(item)) return item ? [item] : [];
+  const pieces = item.split(/\s+/).filter(Boolean);
+  return pieces.flatMap((piece) => (hasBracePair(piece) ? [piece] : piece.split(",").filter(Boolean)));
 }
 
 // Compiles a search's filters before its walk's clock starts, false if `late()` says the hook's time is up
@@ -158,11 +243,13 @@ function compileSearchFilters(filters, late) {
       if (include && /^\/(?!\/)/.test(unprefixed)) compileGlob(unprefixed.slice(1), include, cache);
     }
   }
-  return true;
+  return filters.slashTidied ? compileSearchFilters(filters.slashTidied, late) : true;
 }
 
 module.exports = {
   searchFiltersTooBig,
+  bigSearchIncludes,
+  bigSearchExcludes,
   searchFileFilters,
   filePassesSearchFilters,
   searchFilterCaches,

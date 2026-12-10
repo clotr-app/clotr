@@ -13,8 +13,8 @@ const { trimEndOf, withoutStream } = require("../path-forms/windows-paths.js");
 let secretGlobCandidates = null;
 
 // A shell check's `budget` (see shellWalkBudget) is checked between names: one glob of a megabyte is one
-// operand.
-function globCouldMatchSecret(filePath, budget) {
+// operand. Names in `except` (lower case) aren't tried.
+function globCouldMatchSecret(filePath, budget, except = null) {
   const normalized = filePath.replace(/\\/g, "/");
   if (!/[*?[]/.test(normalized)) return false;
   const basenamePattern = normalized.split("/").pop();
@@ -25,6 +25,7 @@ function globCouldMatchSecret(filePath, budget) {
   if (!secretGlobCandidates) secretGlobCandidates = secretNameCandidates();
   return secretGlobCandidates.some(({ candidate, name }) => {
     if (budget) checkShellDeadline(budget);
+    if (except?.has(name.toLowerCase())) return false;
     return whole.test(candidate) || whole.test(name) || lastPart.test(name);
   });
 }

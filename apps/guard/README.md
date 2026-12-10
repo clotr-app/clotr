@@ -76,15 +76,29 @@ clotr-mcp --print-config cursor
 clotr-mcp --print-config gemini
 clotr-mcp --print-config codex
 clotr-mcp --print-config windsurf
+clotr-mcp --print-config antigravity
 clotr-mcp --print-config cline
 clotr-mcp --print-config vscode
+clotr-mcp --print-config opencode
+clotr-mcp --print-config openclaw
 ```
 
 Add the snippet to Claude Code's `.mcp.json` or its MCP settings, Cursor's project or user MCP settings, Gemini CLI's
-`~/.gemini/settings.json` or project `.gemini/settings.json`, Windsurf's MCP settings, Cline's MCP Servers settings
-or `~/.cline/data/settings/cline_mcp_settings.json` for the CLI, VS Code's `.vscode/mcp.json` under `servers`, or
-Codex CLI's `~/.codex/config.toml` under `[mcp_servers.clotr]`.
+`~/.gemini/settings.json` or project `.gemini/settings.json`, Windsurf's MCP settings, Antigravity's
+`~/.gemini/config/mcp_config.json`, Cline's MCP Servers settings or `~/.cline/data/settings/cline_mcp_settings.json` for
+the CLI, VS Code's `.vscode/mcp.json` under `servers`, Codex CLI's `~/.codex/config.toml` under `[mcp_servers.clotr]`,
+OpenCode's `~/.config/opencode/opencode.json` or project `opencode.json` under `mcp`, or OpenClaw's
+`~/.openclaw/openclaw.json` under `mcp.servers`. In OpenClaw, `openclaw mcp set clotr '<json>'` with the inner `clotr`
+object works too.
 [Gemini CLI's MCP guide](https://geminicli.com/docs/tools/mcp-server/) describes its `mcpServers` settings.
+
+Or let Guard add it for you. `clotr-guard setup <tool> --mcp` sets up the hooks and adds the `clotr` server to that
+tool's own MCP settings, and `clotr-guard remove <tool> --mcp` takes both out again. It works for claude, cursor,
+gemini, codex, windsurf, cline and antigravity. Antigravity, and Cline on Windows, get the server only, since Guard has
+no hooks for them there. Codex gets the same block `--print-config codex` prints, added at the end of
+`~/.codex/config.toml`. Claude Code's server goes in `~/.claude.json`, which gets no backup copy because it holds your
+account details, so Guard changes the `clotr` key and nothing else. A `clotr` server you wrote yourself, like the npx
+one below, stays as it is. Add `--json` to setup or remove to get the answer as JSON.
 
 To skip the global install, point the assistant at npx instead, and npm downloads Guard into its cache the first time
 the server starts:
@@ -127,13 +141,47 @@ clotr-guard setup git
 ```
 
 These commands add the prompt hook and, where supported, the file-read hook to your user settings. Run the command
-inside a project with `--project` to add them to that project's settings instead. For now, a `--project` setup only
-works on the PC that made it. It saves that PC's paths, so on a teammate's PC the check doesn't run and nothing warns
-them. Until that's fixed, have each person run `clotr-guard setup <tool>` themselves. Use `--dry-run` to preview the
-change. Run `clotr-guard remove <tool>` to remove Clotr's hooks, or add `--project` to remove its project hooks.
+inside a project with `--project` to add them to that project's settings instead. A project's hooks run
+`clotr-guard` by name and hold no path from your PC, so you can commit them, and they work for each teammate who has
+Clotr Guard installed. On Windows they call `clotr-guard.cmd`, which PowerShell runs under its default settings. Cursor
+and Gemini CLI take a single command. A project set up for them on Windows runs `clotr-guard` on a teammate's Mac or
+Linux PC, and if Guard isn't installed there, the hook stops the prompt and says to run setup again on that PC. One
+set up for them on a Mac or Linux PC is for Mac and Linux PCs. Setup writes the `clotr-guard` line only when it finds
+`clotr-guard` on your PATH. Otherwise it names your PC's node and Guard and tells you the hook works on this PC only.
+On a Mac or Linux PC, setup also writes `~/.config/clotr/guard`, a short launcher naming the node and Guard it ran
+with, so a project hook started from the Dock or a desktop menu, or after you switch Node with nvm, still finds Guard.
+Run setup again after you install Guard under a new Node. It refuses to write through a symlinked `~/.config/clotr`.
+`remove` leaves the launcher, since other projects may use it, so delete the file yourself when you uninstall Guard.
+On Windows, setup writes `%APPDATA%\clotr\guard.cmd` the same way, and a project hook for Codex CLI, Windsurf, Cursor
+or Gemini CLI runs it before `clotr-guard.cmd`, so it works where your editor's PATH lacks npm's folder. There,
+`remove` takes the launcher away once the project has no hook left that runs it.
+A hook that can't find `clotr-guard` or the launcher when it runs stops the prompt or file read and says how to set it up again. Use `--dry-run` to
+preview the change. Run `clotr-guard remove <tool>` to remove Clotr's hooks, or add `--project` to remove its project hooks.
+Run `clotr-guard status` to see what's set up in each tool, or `clotr-guard status --json` for the same as JSON. It
+reads the settings files and changes nothing.
 Before a change is written, Clotr saves a copy of an existing settings file beside it with `.clotr-guard.bak` on the
-end, and a `.bak` of your own is left alone. `setup git` installs a local pre-commit hook in the current repository;
-`remove git` removes it or restores the hook that was there before.
+end, and a `.bak` of your own is left alone. Remove takes Clotr's entries out and leaves the settings file, even
+one setup made for a tool that had none, which is then left with no Guard entries (`{}` for most tools).
+`setup git` installs a local pre-commit hook in the current repository; `remove git` removes it or restores the
+hook that was there before.
+
+Claude Code normally asks before it reads an ordinary file with a credential, or sends flagged shell or MCP
+arguments. A background session, like `claude --bg`, has nobody to answer that question, so it waits on it. For a
+Claude setup used by unattended runs, add `--unattended` to `clotr-guard setup claude`. Guard then
+denies those actions and gives Claude Code a reason it can report. A denied file stays unread. The option applies to
+every session using those configured hooks, so use `--project` to keep it to one project. Without the option, Guard
+keeps asking as before. The option leaves prompt checks as they are.
+
+On macOS and Linux, Claude Code's hook runs Guard through a short sh step. If Guard crashes before it can answer,
+say from a broken install, the step stops the prompt or shell command and asks about the read or tool call, the same
+as when Guard's own check fails. If you uninstall Guard and leave the hook, Claude Code goes ahead with a note on how
+to set Guard up again or take the hook out. It does the same when the Node the hook names is gone after an upgrade.
+On Windows the hook runs Node through `cmd.exe`, which clears `NODE_OPTIONS` first.
+
+The other tools' hooks on macOS and Linux pass the node and Guard they name to `/bin/sh`. Every hook Guard writes
+there clears `NODE_OPTIONS` first, so a Node preload that prints can't get in the way of Guard's answer. A hook only
+ever runs the node and Guard it names, never a `node` or `clotr-guard` it finds on your PATH, since that could be one
+your project ships. So after a Node upgrade that removes the old Node, run `clotr-guard setup <tool>` again.
 
 Claude Code uses `~/.claude/settings.json` and its `UserPromptSubmit` hook. Cursor uses `~/.cursor/hooks.json` and
 `beforeSubmitPrompt`. Gemini CLI uses `~/.gemini/settings.json` and `BeforeAgent`. Codex CLI uses
@@ -166,8 +214,9 @@ one too big or slow for that stops the command, as does a check that runs past 1
 
 File-read hooks check Claude Code's `Read`, Cursor's Agent file reads, Gemini CLI's `read_file`, Windsurf Cascade's
 `pre_read_code` and Cline's `PreToolUse`. A secret file is denied in every tool, with a reason for the assistant. In
-Claude Code an ordinary file with credentials asks you first. The other tools stop it, and reading it again won't get it
-through. Binary files and folders pass. Text in UTF-16 or an older code page is checked like any other, and so is a
+Claude Code an ordinary file with credentials asks you first by default. With `setup claude --unattended`, it stops
+the read with a reason Claude can report. The other tools stop it, and reading it again won't get it through. Binary
+files and folders pass. Text in UTF-16 or an older code page is checked like any other, and so is a
 UTF-8 line another tool added to a UTF-16 file with a byte order mark. Past 256 KiB only the start is checked, with a
 note saying so.
 
@@ -247,7 +296,12 @@ Run `clotr-guard commit-check` to check staged changes before committing. It che
 plus staged secret-file names. A staged secret file stops the commit even when Git ignores it, since a forced add is
 how it got there; take it out of the commit instead. Credential findings print a quoted file name, line, kind and
 masked value. Git treats a file saved as UTF-16 as binary, so Clotr reads that file from the staging area and checks
-the lines the last commit didn't have. Personal details do not stop a commit unless you add `--personal-details`. The
+the lines the last commit didn't have. Any other file Git calls binary, like an image, a database or a compiled file,
+is read the way `check` reads it, along with its runs of plain text. Those runs aren't sentences, so only a value with
+a shape of its own stops the commit there: a service's key or token, a private key's header, a login in a connection
+link, a password or token right after its setting name (`aws_secret_access_key=...`), a card number, and an SSN when
+you check personal details. A file like that over 16 MiB has only its first 16 MiB checked, with a line saying so. If Git can't hand over a staged file,
+the commit stops. Personal details do not stop a commit unless you add `--personal-details`. The
 working copy is not scanned. `git commit --no-verify` skips Git hooks, as Git allows.
 
 Guard reads each staged diff separately. If one is larger than 16 MiB, it checks the first 256 KiB of added text,
@@ -262,8 +316,12 @@ the hook and calls it after the staged check passes. That hook still runs when N
 saying Clotr's check was skipped. Use `clotr-guard remove git` to restore that hook. A hook Clotr didn't write, such
 as one you wrote around `clotr-guard commit-check`, stays as it is. If an older backup is still beside the hook, setup
 stops and asks you to move it first. Repositories with a custom `core.hooksPath` are left unchanged. Running setup
-again points the hook at the Guard you ran it from. If the hook's Guard has been removed, commits go through with a
-line asking you to set the check up again, and the same goes for a check that fails to run.
+again points the hook at the Guard and the node you ran it from. If the hook's Guard or node has been removed, say by
+a Node upgrade, commits go through with a line asking you to set the check up again, and the same goes for a check
+that fails to run. Setup and remove still know a hook whose node is gone as Clotr's, so either one fixes it. Add
+`--personal-details` to `setup git` and the hook checks personal details too. If you added it by hand to a hook Guard
+0.1.4 wrote, setup keeps it. The Git check stops findings of medium
+severity and up, so `setup git` refuses `--min-severity`.
 
 For the pre-commit framework, add this to your `.pre-commit-config.yaml`:
 
@@ -281,7 +339,7 @@ repos:
 
 It runs the `clotr-guard` you installed globally.
 
-Using Guard on a team? Add your team to [ADOPTERS.md](https://github.com/clotr-app/clotr/blob/main/ADOPTERS.md), or email [support@clotr.app](mailto:support@clotr.app?subject=We%20use%20Clotr%20at%20work&body=How%20many%20people%20use%20Clotr%20at%20your%20work%3F%20%28just%20me%20%2F%202-5%20%2F%206-25%20%2F%2026-100%20%2F%20more%20than%20100%29%0A%0AWhich%20Clotr%20tools%20do%20you%20use%3F%20%28Guard%2C%20MCP%2C%20VS%20Code%2C%20JetBrains%2C%20the%20engine%2C%20the%20browser%20extension%2C%20Windows%2C%20Android%29%0A%0AIs%20anything%20missing%20that%20your%20team%20would%20need%3F%20%28optional%29%0A%0ACan%20I%20add%20you%20to%20ADOPTERS.md%3F%20%28yes%20%2F%20no%29%0A%0AIf%20yes%2C%20should%20I%20list%20your%20organization%27s%20name%20or%20just%20what%20it%20does%3F%20%28optional%29%0A%0A) with the subject "We use Clotr at work".
+Using Guard on a team? Add your team to [ADOPTERS.md](https://github.com/clotr-app/clotr/blob/main/docs/project/ADOPTERS.md), or email [support@clotr.app](mailto:support@clotr.app?subject=We%20use%20Clotr%20at%20work&body=How%20many%20people%20use%20Clotr%20at%20your%20work%3F%20%28just%20me%20%2F%202-5%20%2F%206-25%20%2F%2026-100%20%2F%20more%20than%20100%29%0A%0AWhich%20Clotr%20tools%20do%20you%20use%3F%20%28Guard%2C%20MCP%2C%20VS%20Code%2C%20JetBrains%2C%20the%20engine%2C%20the%20browser%20extension%2C%20Windows%2C%20Android%29%0A%0AIs%20anything%20missing%20that%20your%20team%20would%20need%3F%20%28optional%29%0A%0ACan%20I%20add%20you%20to%20ADOPTERS.md%3F%20%28yes%20%2F%20no%29%0A%0AIf%20yes%2C%20should%20I%20list%20your%20organization%27s%20name%20or%20just%20what%20it%20does%3F%20%28optional%29%0A%0A) with the subject "We use Clotr at work".
 
 ## `.clotrignore`
 

@@ -8,15 +8,15 @@ This file is for the repo and isn't in the npm package.
 
 | Folder | What it does | Files |
 | --- | --- | --- |
-| `lib/` | What more than one folder uses, and what other products read | `limits-and-messages.js`, `check-budget.js`, `clotrignore.js`, `secret-files.js`, `git-repository.js`, `safe-file-writes.js` |
-| `text-checks/` | Runs the engine on a text | `engine-loader.js`, `check-text.js`, `text-decode.js` |
-| `commands/` | What each `clotr-guard` command does | `check-command.js`, `commit-check.js`, `ignore-value-command.js`, `piped-input.js`, `command-help.js` |
-| `setup/` | Puts Guard's hooks into each assistant's settings and takes them out | `assistant-settings-paths.js`, `assistant-settings.js`, `cline-hooks.js`, `git-hook-setup.js`, `hook-command-writer.js`, `hook-command-reader.js`, `installed-hooks.js` |
-| `shell-reading/` | Reads a command line the way each shell would | `command-line-parser.js`, `shell-quoting.js`, `empty-variable-spellings.js`, `file-reading-commands.js`, `nested-commands.js`, `copy-commands.js`, `recursive-read-targets.js`, `search-pattern-words.js`, `commit-message-words.js` |
+| `lib/` | What more than one folder uses, and what other products read | `limits-and-messages.js`, `check-budget.js`, `clotrignore.js`, `secret-files.js`, `git-repository.js`, `quiet-git.js`, `safe-file-writes.js`, `process-tree.js` |
+| `text-checks/` | Runs the engine on a text | `engine-loader.js`, `check-text.js`, `text-decode.js`, `ordinary-word-findings.js`, `sqlite-text.js`, `binary-finds.js` |
+| `commands/` | What each `clotr-guard` command does | `check-command.js`, `commit-check.js`, `ignore-value-command.js`, `status-command.js`, `mcp-setup-command.js`, `piped-input.js`, `command-help.js` |
+| `setup/` | Puts Guard's hooks and MCP entry into each assistant's settings and takes them out | `assistant-settings-paths.js`, `assistant-settings.js`, `cline-hooks.js`, `git-hook-setup.js`, `guard-launcher.js`, `hook-command-writer.js`, `hook-command-reader.js`, `installed-hooks.js`, `hook-crash-step.js`, `mcp-settings-paths.js`, `mcp-settings.js`, `installed-mcp-entry.js` |
+| `shell-reading/` | Reads a command line the way each shell would | `command-line-parser.js`, `shell-quoting.js`, `empty-variable-spellings.js`, `file-reading-commands.js`, `dotnet-file-reads.js`, `nested-commands.js`, `git-config-commands.js`, `copy-commands.js`, `recursive-read-targets.js`, `search-pattern-words.js`, `commit-message-words.js`, `brace-and-folder-spellings.js`, `built-code.js`, `run-places.js`, `creds-search-files.js`, `rsync-filter-rules.js`, `written-text.js` |
 | `path-forms/` | The many ways one path can be written | `windows-paths.js`, `path-readings.js`, `glob-matching.js`, `glob-expansion.js`, `drive-top-folders.js`, `network-mounts.js` |
 | `secret-paths/` | Decides whether a path is a secret file, however it's written | `secret-path-check.js`, `secret-name-matching.js` |
 | `search-checks/` | Checks a search that could print secret files | `search-check.js`, `search-filters.js`, `ripgrep-and-git-listing.js` |
-| `shell-checks/` | Decides whether a shell command opens a secret file | `shell-check.js` (the way in), `command-line-readings.js`, `secret-in-command.js`, `opened-file-check.js`, `recursive-read-check.js`, `folder-changes-and-variables.js`, `xargs-find-and-copies.js`, `environment-dumps.js` |
+| `shell-checks/` | Decides whether a shell command opens a secret file | `shell-check.js` (the way in), `command-line-readings.js`, `secret-in-command.js`, `opened-file-check.js`, `recursive-read-check.js`, `folder-changes-and-variables.js`, `xargs-find-and-copies.js`, `git-and-gh-reads.js`, `read-only-git.js`, `environment-dumps.js`, `variable-path-reads.js`, `listing-pipes.js` |
 | `hooks/` | An assistant's hook, from its event to Guard's answer | `hook-output.js`, `file-read-check.js`, `file-read-tools.js`, `shell-check-process.js` |
 | `mcp-server/` | The MCP server | `mcp-tools.js`, `mcp-requests.js`, `mcp-line-reader.js` |
 

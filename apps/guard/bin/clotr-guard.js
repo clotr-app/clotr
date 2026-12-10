@@ -13,6 +13,8 @@ const {
   SHELL_FAILED_OUTCOME,
   NPX_SETUP_MESSAGE,
   CHOOSE_TOOL,
+  ANSWER_MARK_ENV,
+  ANSWER_MARK,
 } = require("../lib/limits-and-messages.js");
 const { assertNoSymlinkComponents } = require("../lib/safe-file-writes.js");
 const { onMountedVolume } = require("../lib/path-forms/windows-paths.js");
@@ -80,12 +82,12 @@ const { userHome, toolSettingsPath } = onFirstUse("../lib/setup/assistant-settin
   "userHome",
   "toolSettingsPath",
 ]);
-const { checkIgnore, checkText, checkFiles, readCheckFile } = onFirstUse("../lib/commands/check-command.js", [
-  "checkIgnore",
-  "checkText",
-  "checkFiles",
-  "readCheckFile",
-]);
+const { checkIgnore, checkText, checkFiles, readCheckFile, readCheckInput } = onFirstUse(
+  "../lib/commands/check-command.js",
+  ["checkIgnore", "checkText", "checkFiles", "readCheckFile", "readCheckInput"],
+);
+const { runStatus } = onFirstUse("../lib/commands/status-command.js", ["runStatus"]);
+const { runMcpSetup } = onFirstUse("../lib/commands/mcp-setup-command.js", ["runMcpSetup"]);
 const { addIgnoredValue, ignoreValue } = onFirstUse("../lib/commands/ignore-value-command.js", [
   "addIgnoredValue",
   "ignoreValue",
@@ -133,6 +135,7 @@ async function main(
   if (action === "commit-check") return runCommitCheck(rest, cwd);
   const isHookCommand = action === "hook" || action === "read" || action === "shell" || action === "tool";
   if (isHookCommand) return runHookCommand(action, rest, { cwd, minimum, startedAt, lastResort });
+  if (action === "status") return runStatus(rest, { cwd, home, platform, scriptPath, version: VERSION });
   if (action === "setup" || action === "remove") {
     return runSetup(action, rest, { cwd, home, platform, minimum, scriptPath });
   }
@@ -174,7 +177,7 @@ async function runCheck(rest, { cwd, minimum }) {
   if (files.length > 1) return checkFiles(files, { cwd, minimum, json });
   try {
     const ignore = checkIgnore(cwd);
-    const read = files.length ? readCheckFile(files[0]) : { text: await parseInput(), notText: false };
+    const read = files.length ? readCheckFile(files[0]) : readCheckInput(await parseInput(undefined, undefined, true));
     return checkText(read, { ignore, minimum, json });
   } catch {
     console.error("Clotr couldn't check this text.");
@@ -213,11 +216,16 @@ async function runHookCommand(action, rest, { cwd, minimum, startedAt, lastResor
     return 2;
   }
   function outputFor(outcome) {
-    if (action === "read") return readHookOutput(tool, outcome);
-    if (action === "shell") return boundaryOutput(tool, outcome, "shell");
-    if (action === "tool") return boundaryOutput(tool, outcome, "tool");
+    const unattended = tool === "claude" && rest.includes("--unattended");
+    if (action === "read") return readHookOutput(tool, outcome, { unattended });
+    if (action === "shell") return boundaryOutput(tool, outcome, "shell", { unattended });
+    if (action === "tool") return boundaryOutput(tool, outcome, "tool", { unattended });
     return hookOutput(tool, outcome);
   }
+  // Run through the crash step, the answer ends with its mark.
+  // The checks' own processes don't get the variable.
+  const marked = process.env[ANSWER_MARK_ENV] === "1";
+  delete process.env[ANSWER_MARK_ENV];
   // One answer a hook: whatever comes first is printed, and anything after it is left out.
   let answered;
   function answer(output) {
@@ -225,6 +233,7 @@ async function runHookCommand(action, rest, { cwd, minimum, startedAt, lastResor
     answered = output;
     if (output.stdout) console.log(output.stdout);
     if (output.stderr) console.error(output.stderr);
+    if (marked) console.log(ANSWER_MARK);
     return output.code;
   }
   if (lastResort) answerOnCrash(action, outputFor, answer, () => answered.code);
@@ -246,11 +255,22 @@ async function runHookCommand(action, rest, { cwd, minimum, startedAt, lastResor
     );
   } catch (error) {
     // Input still open at the hook's deadline gets the answer a check that ran out of time gets.
-    if (error?.message === "stdin-late") return answer(outputFor({ action: "block", unfinished: true }));
+    if (error?.message === "stdin-late") {
+      return answer(outputFor({ action: "block", unfinished: true, what: unfinishedInputName(error.partial) }));
+    }
     return answer(hookInputFailureOutput(tool, action, { tooLarge: error?.message === "stdin-too-large" }));
   }
   if (!validHookEvent(action, tool, event)) return answer(hookInputFailureOutput(tool, action));
   return answerCheckedHook(action, tool, event, { outputFor, answer }, { rest, cwd, minimum, startedAt });
+}
+
+// What the prompt hook's input was, judged from the part read before its deadline: a tool event's keys name
+// "these tool arguments", as the tool hook would; anything else is "this prompt". The keys are the ones the
+// tool hooks read: Windsurf's tool_info and Cline's preToolUse besides the others' tool_name and tool_input.
+const TOOL_EVENT_KEY = /"(?:tool_name|tool_input|tool_info|preToolUse)"\s*:/;
+function unfinishedInputName(partial) {
+  if (typeof partial !== "string" || !TOOL_EVENT_KEY.test(partial)) return undefined;
+  return "these tool arguments";
 }
 
 // The assistants read a hook's answer only when it exits 0 (or 2); a hook that crashes exits 1, which they
@@ -301,6 +321,34 @@ function promptTextOf(tool, event) {
   return event?.prompt;
 }
 
+// Setup can't find clotr-guard on PATH, so the project hook names this PC's node and Guard.
+const THIS_PC_ONLY =
+  "clotr-guard isn't on PATH here, so this project's hook names this PC's node and Guard and works on this PC only.";
+
+// Setup on a Mac or Linux PC writes a launcher for project hooks run without Guard on their PATH.
+function launcherWritten(file) {
+  return `Project hooks on this PC run Guard through ${file} when clotr-guard and node aren't on their PATH.`;
+}
+
+function launcherNotWritten(file) {
+  return (
+    `Clotr couldn't write ${file}, so this project's hook works on this PC only where clotr-guard and node ` +
+    "are on the hook's PATH. Check that the folder isn't a link, then run setup again."
+  );
+}
+
+// Setup on Windows writes a launcher that project hooks run before the clotr-guard.cmd on PATH.
+function windowsLauncherWritten(file) {
+  return `Project hooks on this PC run Guard through ${file}, so they work where clotr-guard.cmd isn't on their PATH.`;
+}
+
+function windowsLauncherNotWritten(file) {
+  return (
+    `Clotr couldn't write ${file}, so this project's hook works on this PC only where clotr-guard.cmd is on ` +
+    "the hook's PATH. Check that the folder isn't a link, then run setup again."
+  );
+}
+
 // `setup` and `remove <tool|git>`: an assistant's settings, or the Git hook.
 function runSetup(action, rest, { cwd, home, platform, minimum, scriptPath }) {
   if (action === "setup" && isNpxCachePath(scriptPath)) {
@@ -308,6 +356,10 @@ function runSetup(action, rest, { cwd, home, platform, minimum, scriptPath }) {
     return 2;
   }
   const tool = rest.find((arg, index) => !arg.startsWith("--") && rest[index - 1] !== "--min-severity");
+  if (rest.includes("--mcp") || rest.includes("--json") || tool === "antigravity") {
+    const helpers = { printHookLines, settingsSetupMessage };
+    return runMcpSetup(action, tool, rest, { cwd, home, platform, minimum, scriptPath, helpers });
+  }
   if (tool === "git") return runGitSetup(action, rest, cwd);
   const refused = setupToolRefused(tool, rest);
   if (refused !== null) return refused;
@@ -321,24 +373,45 @@ function runSetup(action, rest, { cwd, home, platform, minimum, scriptPath }) {
       platform,
       minimum,
       includePersonalDetails: rest.includes("--personal-details"),
+      unattended: rest.includes("--unattended"),
       windsurfJetBrains: rest.includes("--windsurf-jetbrains"),
     });
-    if (tool === "gemini" && action === "setup" && !result.dryRun) {
-      console.log(
-        "Gemini CLI loads .env files by default. Turn this off with advanced.ignoreLocalEnv in settings.json.",
-      );
-    }
-    printSetupResult(tool, action, result, cwd);
+    printHookLines(tool, action, rest, result, cwd);
     return 0;
   } catch (error) {
     return settingsSetupError(error);
   }
 }
 
+// The lines setup and remove print for an assistant's hooks.
+function printHookLines(tool, action, rest, result, cwd) {
+  if (tool === "gemini" && action === "setup" && !result.dryRun) {
+    console.log("Gemini CLI loads .env files by default. Turn this off with advanced.ignoreLocalEnv in settings.json.");
+  }
+  printSetupResult(tool, action, result, cwd);
+  if (tool === "claude" && action === "setup" && !rest.includes("--unattended")) console.log(UNATTENDED_HINT);
+  if (result.thisPcOnly) console.log(THIS_PC_ONLY);
+  if (result.launcher) console.log(launcherWritten(result.launcher));
+  if (result.launcherNotWritten) console.log(launcherNotWritten(result.launcherNotWritten));
+  if (result.windowsLauncher) console.log(windowsLauncherWritten(result.windowsLauncher));
+  if (result.windowsLauncherNotWritten) console.log(windowsLauncherNotWritten(result.windowsLauncherNotWritten));
+  if (result.launcherRemoved) console.log(`Removed ${result.launcherRemoved}, since no project hook here runs it.`);
+}
+
 // `setup git` and `remove git`: the repository's pre-commit hook.
+// The Git check stops medium and above, as commit-check does, so setup refuses a level rather than drop it.
 function runGitSetup(action, rest, cwd) {
+  if (action === "setup" && rest.includes("--min-severity")) {
+    console.error("The Git check stops medium-severity finds and above, so setup git doesn't take --min-severity.");
+    return 1;
+  }
   try {
-    const result = setupGit({ cwd, remove: action === "remove", dryRun: rest.includes("--dry-run") });
+    const result = setupGit({
+      cwd,
+      remove: action === "remove",
+      dryRun: rest.includes("--dry-run"),
+      includePersonalDetails: rest.includes("--personal-details"),
+    });
     if (result.kept) {
       console.log(`Clotr left the pre-commit hook at ${result.hook} as it was, since Clotr didn't write it.`);
       return 0;
@@ -346,6 +419,7 @@ function runGitSetup(action, rest, cwd) {
     console.log(
       `${action === "remove" ? "Removed" : "Set up"} Git pre-commit hook at ${result.hook}${result.changed ? "." : " (no change)."}`,
     );
+    if (result.keptPersonalDetails) console.log("It still checks personal details, as you set the hook to.");
     return 0;
   } catch (error) {
     console.error(gitSetupError(error));
@@ -367,8 +441,16 @@ function setupToolRefused(tool, rest) {
     console.error("--windsurf-jetbrains is only for Windsurf.");
     return 2;
   }
+  if (rest.includes("--unattended") && tool !== "claude") {
+    console.error("--unattended is only for Claude Code.");
+    return 2;
+  }
   return null;
 }
+
+// A default Claude setup asks about a flagged read or command, and a background run has nobody to answer.
+const UNATTENDED_HINT =
+  "For claude --bg or other runs nobody watches, run clotr-guard setup claude --unattended, so Guard stops instead of asking.";
 
 // What setup did, and with a dry run, the hooks it would write.
 function printSetupResult(tool, action, result, cwd) {
@@ -385,37 +467,50 @@ function printSetupResult(tool, action, result, cwd) {
       : {
           file: result.file,
           ...(result.settings.version === undefined ? {} : { version: result.settings.version }),
-          hooks: previewManagedHooks(result.settings, tool, cwd),
+          hooks: previewManagedHooks(result.settings, tool, cwd, result.project),
         };
   console.log(JSON.stringify(preview, null, 2));
 }
 
 // The exit code for a settings update that failed, with its line printed.
 function settingsSetupError(error) {
+  const { message, code } = settingsSetupMessage(error);
+  console.error(message);
+  return code;
+}
+
+// The line and exit code for a settings update that failed.
+function settingsSetupMessage(error) {
   if (error.message === "cline-hooks-unsupported-on-windows") {
-    console.error("Cline hooks are supported on macOS and Linux only.");
-    return 2;
+    return { message: "Cline hooks are supported on macOS and Linux only.", code: 2 };
   }
   if (error.message === "cline-hook-backup-exists") {
-    console.error(
-      "An older Clotr backup sits beside a Cline hook. Move the .clotr-guard.bak file away, then run setup again.",
-    );
-    return 1;
+    return {
+      message:
+        "An older Clotr backup sits beside a Cline hook. Move the .clotr-guard.bak file away, then run setup again.",
+      code: 1,
+    };
   }
+  return { message: settingsFileMessage(error), code: 1 };
+}
+
+function settingsFileMessage(error) {
   if (error.code === "settings-jsonc") {
-    console.error(
-      `Clotr Guard didn't change ${error.file}: it isn't plain JSON (a comment or a trailing comma), so edit it by hand or remove them first.`,
-    );
-  } else if (error.code === "settings-empty") {
-    console.error(
-      `Clotr Guard didn't change ${error.file}: it's empty. Put {} in it or delete it, then run setup again.`,
-    );
-  } else if (error.code === "settings-hooks-shape") {
-    console.error(
-      `Clotr Guard didn't change ${error.file}: its "hooks" entry isn't laid out the way Clotr Guard can read. Fix or remove that entry, then run setup again.`,
-    );
-  } else console.error("Clotr couldn't update that settings file.");
-  return 1;
+    return `Clotr Guard didn't change ${error.file}: it isn't plain JSON (a comment or a trailing comma), so edit it by hand or remove them first.`;
+  }
+  if (error.code === "settings-empty") {
+    return `Clotr Guard didn't change ${error.file}: it's empty. Put {} in it or delete it, then run setup again.`;
+  }
+  if (error.code === "settings-hooks-shape") {
+    return `Clotr Guard didn't change ${error.file}: its "hooks" entry isn't laid out the way Clotr Guard can read. Fix or remove that entry, then run setup again.`;
+  }
+  if (error.code === "settings-mcp-shape") {
+    return `Clotr Guard didn't change ${error.file}: its MCP servers aren't laid out the way Clotr Guard can read. Add the clotr server by hand.`;
+  }
+  if (error.code === "settings-not-round-trip") {
+    return `Clotr Guard didn't change ${error.file}: writing it back would change more than the clotr entry. Add the clotr server by hand.`;
+  }
+  return "Clotr couldn't update that settings file.";
 }
 
 function gitSetupError(error) {

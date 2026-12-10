@@ -1356,13 +1356,11 @@ test("every command is also read as Guard first read it, so none it stopped goes
     ...NESTED_QUOTING_BLOCKS,
     ...carryOnBlocks(),
     ...paramQuoteAndFilterBlocks(),
-    // Ones Guard first stopped. The sudo line reads .env, and the shell's own reading now stops it too, past sudo's
-    // options. The rest don't read it, and are stopped as they were before: the reader's words ran over a line break,
-    // into a comment, or past a quoted `|`.
+    // The sudo line reads .env, and the shell's own reading stops it past sudo's options. The rest don't read it,
+    // and stay stopped because the first reading's words run over a line break or into a comment.
     ["gc README.md\nWrite-Output .env", "PowerShell"],
     ["gc README.md # mentions .env", "PowerShell"],
     ["cat README.md\nsudo -u root cat .env", "Bash"],
-    ["grep -rn 'a|b' src", "Bash"],
   ];
   let firstStops = 0;
   for (const [command, toolName] of cases) {
@@ -2050,15 +2048,15 @@ test("common commands with a separator inside quotes go through when they read n
       assert.equal(shell(command, toolName).action, "block", `${toolName} ${JSON.stringify(command)}`);
     }
   }
-  // Guard's first reading cut a search's words at the quoted `|` and took it to search the whole folder, .env with it.
-  // That reading still runs, so these are still stopped, though the shell's own reading lets them through.
+  // A search with a quoted `|` reads only the folder it names: the first reading's words run on past a stop
+  // inside a quote, so both readings let these through.
   const quotedPipeSearches = [
     ["grep -rn 'a|b' src", "Bash"],
     ["grep -rnE '^(foo|bar)' src", "Cursor"],
   ];
   for (const [command, toolName] of quotedPipeSearches) {
     assert.equal(quotedSeparatorShell(root, "new")(command, toolName).action, "allow", `new: ${command}`);
-    assert.equal(shell(command, toolName).action, "block", `${toolName} ${JSON.stringify(command)}`);
+    assert.equal(shell(command, toolName).action, "allow", `${toolName} ${JSON.stringify(command)}`);
   }
 
   // A glob's `*` right after a quote was once read as a glob of its own, which found the secret file beside it. Bash
@@ -2100,10 +2098,10 @@ test("common commands with a separator inside quotes go through when they read n
   }
   assert.equal(inProject('cat "notes/dev-kit/READ ME"*', "Cursor").action, "block", "Cursor");
   assert.equal(inProject('cat "notes/dev-kit/READ ME"*', "PowerShell").action, "block", "PowerShell");
-  // The quoted-`|` searches above, here too.
+  // The quoted-`|` searches above, here too: they search src only.
   for (const command of ["rg 'foo|bar' src", "grep -rn 'a|b' src"]) {
     assert.equal(quotedSeparatorShell(project, "new")(command, "Bash").action, "allow", `new: ${command}`);
-    assert.equal(inProject(command, "Bash").action, "block", command);
+    assert.equal(inProject(command, "Bash").action, "allow", command);
   }
   assert.equal(inProject("rg 'foo|bar'", "Bash").action, "block", "a search of the whole folder still finds the file");
 });
@@ -3855,7 +3853,7 @@ test("many broad shell globs in one command are checked in a bounded number of s
   const root = tempDir(t);
   for (let index = 0; index < 400; index += 1) fs.writeFileSync(path.join(root, `f${index}.txt`), "x\n");
   const distinct = Array.from({ length: 5000 }, (_, index) => `*x${index}`).join(" ");
-  // The same glob over and over, which judging a glob by name alone used to stop at the first.
+  // The same glob over and over: each copy is judged, so a glob judged by name alone can't stop at the first.
   const repeated = "* ".repeat(100_000);
   const roomy = { shellOperandMaxMs: 600_000, shellCheckMaxMs: 600_000, searchWalkMaxMs: 600_000 };
   for (const [name, globs, maxLookups, maxSteps] of [

@@ -18,6 +18,11 @@ const EMPTY_VARIABLE = new RegExp(
 const EMPTY_CMD_VARIABLE = /%[A-Za-z_]\w{0,63}%/y;
 
 const WORD_BREAK = /[\s;&|<>()`]/;
+// `cmd /c "…"` with its quoted text, which runs as a command once cmd takes the outer quotes off.
+const LINE_BLANKS = String.raw`[^\S\r\n]+`;
+const CMD_SWITCH = String.raw`\/[a-z](?::\S*)?` + LINE_BLANKS;
+const CMD_LEAD = String.raw`\bcmd(?:\.exe)?` + LINE_BLANKS + `(?:${CMD_SWITCH})*`;
+const CMD_QUOTED_RUN = new RegExp(`(${CMD_LEAD}\\/[ck]${LINE_BLANKS})"([^\\r\\n]*)"`, "i");
 
 // The command with each variable taken out of a word that has other text in it (`cat $u.env` read as `cat
 // .env`, `cat .e"$u"nv` as `cat .e""nv`), or the command itself when no word has one. A word that is only a
@@ -150,7 +155,15 @@ function powershellWordsSplit(spelling) {
 
 // The command with its variables empty (see withEmptyVariables), or the command itself when it has none.
 function emptiedCommand(command, kind) {
-  return /[$%]/.test(command) ? withEmptyVariables(command, kind) : command;
+  if (!/[$%]/.test(command)) return command;
+  const quoted = kind === "any" ? CMD_QUOTED_RUN.exec(command) : null;
+  if (!quoted) return withEmptyVariables(command, kind);
+  // `cmd /c "findstr %u%.env *.md"`: cmd takes the outer quotes off, so the text inside is read as its own
+  // command, where a search's pattern is seen as one.
+  const before = command.slice(0, quoted.index) + quoted[1];
+  const after = command.slice(quoted.index + quoted[0].length);
+  const inside = withEmptyVariables(quoted[2], kind);
+  return `${withEmptyVariables(before, kind)}"${inside}"${withEmptyVariables(after, kind)}`;
 }
 
 // A command's spellings (see spellingsOf), and where a word has a variable in it, also those of the command
@@ -163,8 +176,22 @@ function shellSpellings(command, kind) {
   return spellings;
 }
 
+// ---------- Trimmed variables ----------
+
+// `${0%/*}`, `${BASH_SOURCE[0]%/*}` and `${name##*/}` trim the variable's value by a pattern, so their `*` is
+// no wildcard, and the word opens no more than `${name}` would: Bash cuts the value, and PowerShell reads all
+// of `${...}` as one variable's name. Only a pattern of letters, digits and `./*?-_` is read, so nothing in it
+// is a separator to cmd.
+const TRIMMED_VARIABLE = /\$\{([A-Za-z_]\w{0,63}|[0-9])(?:\[[0-9@*]{1,8}\])?(?:%%?|##?)[\w./*?-]*\}/g;
+
+// The command with each trimmed variable written as the variable alone.
+function withTrimmedVariablesPlain(command) {
+  return command.replace(TRIMMED_VARIABLE, (_, name) => `\${${name}}`);
+}
+
 module.exports = {
   EMPTY_VARIABLE,
+  withTrimmedVariablesPlain,
   EMPTY_CMD_VARIABLE,
   WORD_BREAK,
   withEmptyVariables,

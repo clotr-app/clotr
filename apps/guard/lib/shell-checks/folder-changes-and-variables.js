@@ -12,6 +12,9 @@ const { commandName, commandStart } = require("../shell-reading/nested-commands.
 // A value with nothing the shell fills in when it runs. The parser puts a `\u2026` mark where a `( … )`, `$(
 // … )` or backtick group sat, so a word holding one isn't plain either.
 const FOLLOW_PLAIN = /^[^$`\u2026%]+$/;
+// A value that starts with the working folder and is plain after it, `$PWD\.env`, is kept as written: a
+// reader given it opens that path, as it does `$PWD\.env` written out.
+const FOLLOW_IN_FOLDER = /^\$(?:PWD|\{PWD\})[\\/][^$`\u2026%]+$/i;
 const FOLDER_CHANGES = /^(?:cd|pushd|chdir|set-location|sl|push-location)$/;
 const FOLDER_RETURNS = /^(?:popd|pop-location)$/;
 const DECLARES = /^(?:export|declare|typeset|local|readonly)$/;
@@ -89,9 +92,11 @@ function followedWords(words, dialect, follow) {
   let changed = false;
   const followed = words.map((word) => {
     const value = followedValue(word.value, dialect, follow, !word.quoted && word.value.startsWith("-"));
-    if (value === word.value) return word;
+    // The words inside a word's brackets too: `gc ($f)`, `[IO.File]::ReadAllText($f)`.
+    const values = word.values ? followedWords(word.values, dialect, follow) : word.values;
+    if (value === word.value && values === word.values) return word;
     changed = true;
-    return { ...word, value };
+    return word.values ? { ...word, value, values } : { ...word, value };
   });
   return changed ? followed : words;
 }
@@ -175,7 +180,7 @@ function endSubshells(words, follow) {
 }
 
 function setFollowedVar(follow, key, value) {
-  if (FOLLOW_PLAIN.test(value)) follow.vars.set(key, value);
+  if (FOLLOW_PLAIN.test(value) || FOLLOW_IN_FOLDER.test(value)) follow.vars.set(key, value);
   else follow.vars.delete(key);
 }
 

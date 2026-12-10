@@ -19,7 +19,12 @@ const {
   isRemotePath,
 } = require("../path-forms/windows-paths.js");
 const { searchTextKey } = require("../shell-reading/search-pattern-words.js");
-const { looseWordCouldBe, globSecretByName } = require("./secret-name-matching.js");
+const {
+  looseWordCouldBe,
+  globSecretByName,
+  globCouldMatchSecret,
+  filterNamesSecret,
+} = require("./secret-name-matching.js");
 const {
   chargeGlobListing,
   expandShellGlob,
@@ -360,9 +365,14 @@ function secretByName(filePath, cwd, budget) {
     globSecretByName(filePath, budget) ||
     hasShortNamePart(filePath) ||
     opensUnknownDevice(filePath) ||
-    driveRelativeFromRemote(filePath, cwd);
+    (driveRelativeFromRemote(filePath, cwd) && !readAsSearchText(filePath, budget));
   budget?.verdicts.set(key, verdict);
   return verdict;
+}
+
+// A word a search reads as its pattern or a filter (see searchTextWords), like grep's `a:b`, opens no file.
+function readAsSearchText(filePath, budget) {
+  return Boolean(budget?.searchText?.has(searchTextKey(filePath)));
 }
 
 // A drive-relative path (`D:.env`) opens below its drive's current folder (see driveRelativePlace). On
@@ -381,10 +391,29 @@ function driveRelativeVerdict(filePath, cwd, byName, budget) {
   if (!/[*?[]/.test(parts.rest)) return byName(parts.rest) ? true : undefined;
   // Off Windows the word names a file in the working folder, judged as written.
   if (process.platform !== "win32") return undefined;
-  if (budget?.searchText?.has(searchTextKey(filePath))) return undefined;
+  if (readAsSearchText(filePath, budget)) return undefined;
   const found = unplacedDriveGlob(filePath, budget);
-  if (found === null) return byName(parts.rest) ? true : undefined;
-  return found || undefined;
+  if (found !== null) return found || undefined;
+  if (!byName(parts.rest)) return undefined;
+  if (unlistedDriveGlobIsSecret(parts.rest, byName)) return true;
+  // It runs, but its files went unchecked, so the person gets the "couldn't check" note (see inspectShell).
+  if (budget) budget.uncheckedDriveGlob = true;
+  return undefined;
+}
+
+// PowerShell's history file is kept deep in a profile, under AppData, so it's never at a drive's top.
+const PROFILE_ONLY_SECRET_NAMES = new Set(["consolehost_history.txt"]);
+
+// A wildcard behind a drive whose top Guard couldn't list in time is judged by name. One with a written-out
+// ending whose only secret match is a profile-only name (`*.txt`) runs with a note. `*`, `*.env`, `*.json`
+// (`credentials.json`) and one that singles out the profile-only name (`Console*.txt`) are still stopped.
+function unlistedDriveGlobIsSecret(glob, byName) {
+  if (!byName(glob)) return false;
+  if (isSecretFile(glob) || filterNamesSecret(glob)) return true;
+  // Only an ending written out (`.txt`, not `*t` or `.tx?`) says which names it can match.
+  const ending = path.win32.extname(glob);
+  if (!ending || /[*?[]/.test(ending)) return true;
+  return globCouldMatchSecret(glob, null, PROFILE_ONLY_SECRET_NAMES);
 }
 
 // ---------- Drive top folders ----------

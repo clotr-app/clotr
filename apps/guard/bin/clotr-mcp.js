@@ -23,15 +23,36 @@ function configFor(tool, scriptPath = __dirname) {
   if (tool === "codex") {
     return `[mcp_servers.clotr]\ncommand = ${JSON.stringify(command)}\nargs = [${JSON.stringify(script)}]\n`;
   }
+  // OpenCode keys servers under mcp, and a local server's command holds the program and its arguments together.
+  if (tool === "opencode") {
+    return JSON.stringify({ mcp: { clotr: { type: "local", command: [command, script] } } }, null, 2);
+  }
+  // OpenClaw keys servers under mcp.servers, and a local server needs only command and args there.
+  if (tool === "openclaw") {
+    return JSON.stringify({ mcp: { servers: { clotr: server } } }, null, 2);
+  }
   const root = tool === "vscode" ? "servers" : "mcpServers";
   const config = { [root]: { clotr: tool === "vscode" ? { type: "stdio", ...server } : server } };
   return JSON.stringify(config, null, 2);
 }
 
 function printConfig(tool, { scriptPath = __dirname, stdout = process.stdout, stderr = process.stderr } = {}) {
-  const supported = new Set(["claude", "cursor", "gemini", "windsurf", "cline", "vscode", "codex"]);
+  const supported = new Set([
+    "claude",
+    "cursor",
+    "gemini",
+    "windsurf",
+    "antigravity",
+    "cline",
+    "vscode",
+    "codex",
+    "opencode",
+    "openclaw",
+  ]);
   if (!supported.has(tool)) {
-    stderr.write("Choose claude, cursor, gemini, windsurf, cline, vscode, or codex.\n");
+    stderr.write(
+      "Choose claude, cursor, gemini, windsurf, antigravity, cline, vscode, codex, opencode, or openclaw.\n",
+    );
     return 2;
   }
   // The printed path is what the assistant starts on every session, and npm clears its npx cache, so a path

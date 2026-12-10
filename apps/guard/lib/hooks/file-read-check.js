@@ -25,10 +25,11 @@ const { decodeText } = require("../text-checks/text-decode.js");
 const { clotrIgnoreFor } = require("../git-repository.js");
 const {
   TOOL_ARGS_MAX_DEPTH,
-  ADDON_FILE_READS,
+  MANY_FILE_READS,
   CLAUDE_OPENED_READS,
   CURSOR_DISK_READ,
   addOnFileRead,
+  namedReadPaths,
 } = require("./file-read-tools.js");
 
 // ---------- Reading the hook's event ----------
@@ -51,7 +52,7 @@ function readInvocation(tool, event) {
   if (tool === "windsurf") return { name: "read_file", args: { file_path: event?.tool_info?.file_path } };
   if (tool === "cline") {
     const args = parseToolInput(event?.preToolUse?.parameters);
-    const namesFile = args?.path || args?.file_path || args?.absolute_path;
+    const namesFile = args && namedReadPaths(args)?.length;
     return { name: event?.preToolUse?.toolName || (namesFile ? "read_file" : ""), args };
   }
   return { name: event?.tool_name, args: parseToolInput(event?.tool_input) };
@@ -123,8 +124,16 @@ function networkMountFor(filePath, options) {
 
 // ---------- The read check ----------
 
-// The tool names that read one file, and those that search or read many.
-const READ_NAMES = new Set(["read", "read_file", "read_files", "read_text_file", "read_media_file", "read_resource"]);
+// The tool names that read the files they name, and those that search or read many.
+const READ_NAMES = new Set([
+  "read",
+  "read_file",
+  "read_files",
+  "read_text_file",
+  "read_media_file",
+  "read_multiple_files",
+  "read_resource",
+]);
 const SEARCH_NAMES = new Set([
   "grep",
   "search_files",
@@ -151,18 +160,21 @@ function inspectReadInvocation(tool, event, invocation, options) {
   // repo's file does; the reads Claude Code's tool hook always opened keep their note.
   const addOn = invocation.addOn ? null : addOnFileRead(tool, invocation.name);
   if (addOn) {
-    const name = ADDON_FILE_READS.get(addOn) === "paths" ? "read_multiple_files" : "read_file";
     const byName = !(tool === "claude" && CLAUDE_OPENED_READS.has(addOn));
-    return inspectReadInvocation(tool, event, { ...invocation, name, addOn: true, byName }, options);
+    const many = MANY_FILE_READS.has(addOn);
+    return inspectReadInvocation(tool, event, { ...invocation, name: "read_file", addOn: true, byName, many }, options);
   }
   const toolName = String(invocation.name || "")
     .toLowerCase()
     .split("__")
     .pop();
-  if (toolName === "read_multiple_files") return inspectEachListedPath(tool, event, invocation, options, cwd);
   if (!READ_NAMES.has(toolName) && !SEARCH_NAMES.has(toolName)) return { action: "allow", unsupported: true };
+  if (!SEARCH_NAMES.has(toolName)) {
+    const many = invocation.many || MANY_FILE_READS.has(toolName);
+    return inspectNamedFiles(tool, event, { ...invocation, many }, options, cwd);
+  }
   if (!invocation.single) {
-    const eachReading = inspectEachReading(tool, event, invocation, options, cwd, toolName);
+    const eachReading = inspectEachReading(tool, event, invocation, options, cwd);
     if (eachReading) return eachReading;
   }
 
@@ -171,46 +183,50 @@ function inspectReadInvocation(tool, event, invocation, options) {
   const requestedPath = [invocation.args.file_path, invocation.args.absolute_path, invocation.args.path].find(
     (value) => typeof value === "string" && value,
   );
-  if (SEARCH_NAMES.has(toolName)) return inspectSearchRead(tool, invocation, options, cwd, toolName, requestedPath);
-  if (typeof requestedPath !== "string" || !requestedPath) {
-    return { action: "allow" };
-  }
-  return inspectFileRead(tool, event, invocation, options, cwd, requestedPath);
+  return inspectSearchRead(tool, invocation, options, cwd, toolName, requestedPath);
 }
 
-// The filesystem MCP server's read_multiple_files reads each of its `paths`: each is checked as a read of its
-// own.
-function inspectEachListedPath(tool, event, invocation, options, cwd) {
-  const paths = Array.isArray(invocation.args.paths) ? invocation.args.paths : [];
+// A read opens the files it names, under whatever field (see namedReadPaths), and which one a tool opens when
+// given more than one differs between tools, so each is checked as a read of its own. A path under the home
+// folder (`~/...`) is checked as the file a tool that expands `~` opens (see homeReadings).
+function inspectNamedFiles(tool, event, invocation, options, cwd) {
+  const exists = (value) => homeReadings([value], cwd).some((reading) => localFileExists(reading, cwd));
+  const named = namedReadPaths(invocation.args, { many: invocation.many, exists });
+  if (named === null) return { action: "block", unfinished: true, location: cwd };
+  const readings = named.flatMap((item) => homeReadings([item.path], cwd).map((reading) => ({ ...item, reading })));
   const outcomes = [];
   const late = deadlineCheck(options);
   // A network mount that answered once is taken as answering for the rest of the call (see
   // networkMountFor).
   const each = { ...options, mountsAnswered: options.mountsAnswered || new Set() };
-  for (const item of paths) {
-    if (late()) return { action: "block", unfinished: true, location: cwd };
-    if (typeof item !== "string" || !item) continue;
-    const outcome = inspectReadInvocation(
-      tool,
-      event,
-      { ...invocation, name: "read_file", args: { path: item } },
-      each,
-    );
+  for (const { reading, quiet } of readings) {
+    if (late()) return { action: "block", unfinished: true, location: reading };
+    const one = { ...invocation, byName: invocation.byName || quiet };
+    const outcome = inspectFileRead(tool, event, one, each, cwd, reading);
     if (outcome.action !== "allow") return outcome;
     outcomes.push(outcome);
   }
   return mergedReadOutcomes(outcomes);
 }
 
-// A tool may take its path under any of these keys, and which one it reads when given more than one differs
-// between tools and versions (an MCP server reads `path`, Claude's Read `file_path`), so each path given is
-// checked; a path under the home folder (`~/...`) as the file a tool that expands `~` opens (see
-// pathReadings), and as written only when the working folder has a `~` of its own. Each is checked as a
-// read or search of that path alone. Null when there's one path, as given, to check below.
-function inspectEachReading(tool, event, invocation, options, cwd, toolName) {
-  const keys = SEARCH_NAMES.has(toolName)
-    ? ["path", "dir_path", "directory", "root", "file_path", "absolute_path"]
-    : ["file_path", "absolute_path", "path"];
+// Whether a file is there by this exact name. A file on another computer is never looked up (see
+// isRemotePath), so its name is taken as written.
+function localFileExists(reading, cwd) {
+  if (remoteLocation(reading, cwd)) return false;
+  try {
+    return fs.existsSync(path.resolve(cwd, reading));
+  } catch {
+    return false;
+  }
+}
+
+// A search may take where it looks under any of these keys, and which one it reads when given more than one
+// differs between tools and versions, so each is checked; a path under the home folder (`~/...`) as the
+// folder a tool that expands `~` searches (see pathReadings), and as written only when the working folder has
+// a `~` of its own. Each is checked as a search of that path alone. Null when there's one path, as given, to
+// check below.
+function inspectEachReading(tool, event, invocation, options, cwd) {
+  const keys = ["path", "dir_path", "directory", "root", "file_path", "absolute_path"];
   const given = keys.map((key) => invocation.args[key]).filter((value) => typeof value === "string" && value);
   const readings = homeReadings(given, cwd);
   if (!(readings.length > 1 || (readings.length === 1 && readings[0] !== given[0]))) return null;
@@ -232,7 +248,8 @@ function inspectEachReading(tool, event, invocation, options, cwd, toolName) {
 function inspectSearchRead(tool, invocation, options, cwd, toolName, requestedPath) {
   if (!readsContent(tool, toolName, invocation.args)) return { action: "allow" };
   const geminiReadMany = tool === "gemini" && toolName === "read_many_files";
-  if (geminiReadMany && !hasIncludePattern(invocation.args.include)) return { action: "allow" };
+  const { include, paths } = invocation.args;
+  if (geminiReadMany && !hasIncludePattern(include) && !hasIncludePattern(paths)) return { action: "allow" };
   const secret = secretSearchFile(tool, invocation.name, invocation.args, cwd, {
     ...options,
     deadline: hookDeadline(options),
@@ -497,7 +514,7 @@ function readsContent(tool, toolName, args) {
   return !(geminiSearch && args.names_only === true);
 }
 
-// Whether read_many_files' `include` gives a pattern: a string, or a list with one.
+// Whether read_many_files' `include` or `paths` gives a pattern: a string, or a list with one.
 function hasIncludePattern(include) {
   if (Array.isArray(include)) return include.some((pattern) => typeof pattern === "string" && pattern);
   return typeof include === "string" && include;

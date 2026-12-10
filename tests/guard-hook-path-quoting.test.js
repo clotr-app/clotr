@@ -18,7 +18,7 @@ if (!fs.existsSync(path.join(GUARD_DIR, "dist", "clotr-engine.js"))) {
   assert.equal(built.status, 0, built.stderr);
 }
 const { gitHookBody } = require("../apps/guard/lib/setup/git-hook-setup.js");
-const { parseHookCommand } = require("../apps/guard/lib/setup/hook-command-reader.js");
+const { parseHookCommand, ownHookWords } = require("../apps/guard/lib/setup/hook-command-reader.js");
 const { hookCommand } = require("../apps/guard/lib/setup/hook-command-writer.js");
 
 // PowerShell's single quote marks: the straight one, and U+2018, U+2019, U+201A and U+201B.
@@ -91,8 +91,10 @@ for (const [label, name] of NAMES) {
     const node = `C:\\Users\\${name}\\node.exe`;
     const script = `C:\\Users\\${name}\\clotr-guard\\bin\\clotr-guard.js`;
     const hook = hookCommand("claude", "prompt", "medium", false, { platform: "win32", node, script });
-    assert.equal(hook.command, node);
-    assert.equal(hook.args[0], path.resolve(script));
+    // cmd.exe clears NODE_OPTIONS, then runs node with the paths as their own words.
+    assert.match(hook.command, /\\System32\\cmd\.exe$/);
+    assert.equal(hook.args[5], node);
+    assert.equal(hook.args[6], path.resolve(script));
   });
 
   test(
@@ -113,7 +115,7 @@ for (const [label, name] of NAMES) {
           const run = spawnSync("/bin/sh", ["-c", hook.command], { encoding: "utf8" });
           assert.equal(run.status, 0, run.stderr);
           assert.deepEqual(run.stdout.split("\n").slice(0, -1), [script, "hook", tool, "--min-severity", "medium"]);
-          assert.deepEqual(parseHookCommand(hook.command), [node, script, "hook", tool, "--min-severity", "medium"]);
+          assert.deepEqual(ownHookWords(hook.command), [node, script, "hook", tool, "--min-severity", "medium"]);
         }
         const body = gitHookBody(path.join(folder, "pre-commit.backup"), script);
         const hookFile = path.join(folder, "pre-commit");
@@ -162,7 +164,9 @@ function hookList(settings) {
 // Settings holding every hook 0.1.3 wrote for this tool on Windows, plus one hook of the person's own.
 function settingsFrom013(setup, tool, node, script) {
   const settings = eachHook(setup.mergeHook({}, tool), (hook) => {
-    const [, , action, , , minimum] = setup.parseHookCommand(hook.command);
+    const words =
+      setup.ownHookWords(hook.command) || setup.parseHookCommand(hook.command) || setup.fallbackWords(hook.command);
+    const [, , action, , , minimum] = words;
     const mode = action === "hook" ? "prompt" : action;
     const old = setup.hookCommand(tool, mode, minimum, false, { platform: "win32", node, script });
     old[POWERSHELL_KEYS[tool]] = powershell013([node, script, action, tool, "--min-severity", minimum]);

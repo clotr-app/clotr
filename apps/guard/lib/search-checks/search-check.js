@@ -4,16 +4,18 @@
 const fs = require("fs");
 const path = require("path");
 const { isSecretFile } = require("../secret-files.js");
-const { isSecretOperand } = require("../secret-paths/secret-path-check.js");
+const { isSecretOperand, secretByName } = require("../secret-paths/secret-path-check.js");
 const {
   secretFolderByName,
   globNamesSecretFolder,
   filterNamesSecret,
 } = require("../secret-paths/secret-name-matching.js");
-const { globMatchesPath } = require("../path-forms/glob-matching.js");
+const { globMatchesPath, foldGlobText } = require("../path-forms/glob-matching.js");
 const {
   GIT_TIMEOUT_MS,
+  SEARCH_REACHABILITY_TIMEOUT_MS,
   SEARCH_FILTER_MAX_COUNT,
+  SEARCH_FILTER_SCAN_MAX_MS,
   SHELL_RIPGREP_MAX_BUFFER,
   RIPGREP_IGNORE_FILES,
   SEARCH_WALK_MAX_MS,
@@ -35,6 +37,8 @@ const { readerShare } = require("../check-budget.js");
 const { networkMountOf, networkPathAnswers } = require("../path-forms/network-mounts.js");
 const {
   searchFiltersTooBig,
+  bigSearchIncludes,
+  bigSearchExcludes,
   searchFileFilters,
   filePassesSearchFilters,
   compileSearchFilters,
@@ -193,10 +197,14 @@ function startSearchWalk(root, filters, tool, toolName, args, options) {
 // project, since a listing cut short stops the command. A read hook's listing counts in the walk's entries.
 function walkListing(walk) {
   const { budget } = walk;
+  // The folder the tool call ran in, which rg and Git are never started from (see runSearchProgram).
+  const avoid = walk.options.eventCwd ? [walk.options.eventCwd] : [];
   if (budget) {
-    return { cache: budget.listings, charge() {}, maxBuffer: SHELL_RIPGREP_MAX_BUFFER, partial: !budget.elevated };
+    const partial = !budget.elevated;
+    return { cache: budget.listings, charge() {}, maxBuffer: SHELL_RIPGREP_MAX_BUFFER, partial, avoid };
   }
   return {
+    avoid,
     cache: new Map(),
     charge(count) {
       walk.entries += count;
@@ -205,12 +213,23 @@ function walkListing(walk) {
 }
 
 function searchWalkOutOfTime(walk) {
+  if (walk.deferredEarly) return { unfinished: true };
   return walk.heldWhenSpent ? { unfinished: true } : { limited: true };
 }
 
 function probeWalkReachable(walk, relativePath) {
   const { tool, toolName, args, root, listing, options } = walk;
   if (walk.budget) return searchFileIsReachable(tool, toolName, args, root, relativePath, walk.deadline, listing);
+  // A call the Git time left can't cover, going by the slowest so far, would be cut and hold the search.
+  // When Git has already answered more than one call in its time, Gemini's search asks it about this file
+  // and the rest in one call at the end instead, as it does once that time is spent.
+  if (gitTimeLeftTooShort(walk) && asksGitOnceWhenSpent(walk)) {
+    walk.deferred = walk.askedOnceWhenSpent = true;
+    // A walk that asks early, where a cut call would have held the search, still holds it when Git can't
+    // answer about the files it put off (see firstReachableFile).
+    walk.deferredEarly = true;
+    return { deferred: true };
+  }
   const started = Date.now();
   const ownEnd = walkProbeDeadline(walk.deadline, started);
   const left = Math.max(0, walk.deadline - started);
@@ -218,10 +237,21 @@ function probeWalkReachable(walk, relativePath) {
   const reachable = searchFileIsReachable(tool, toolName, args, root, relativePath, probeDeadline, listing);
   const answered = Date.now();
   walk.waited += answered - started;
-  if (walk.waited > GIT_TIMEOUT_MS) walk.deadline = Math.min(walk.deadline, answered);
-  else walk.deadline = Math.min(options.deadline ?? Infinity, Math.max(walk.deadline, answered + left));
+  walk.longestProbe = Math.max(walk.longestProbe || 0, answered - started);
+  walk.probes = (walk.probes || 0) + 1;
+  const keepsWalking = walk.waited <= GIT_TIMEOUT_MS || asksGitOnceWhenSpent(walk);
+  if (keepsWalking) walk.deadline = Math.min(options.deadline ?? Infinity, Math.max(walk.deadline, answered + left));
+  else walk.deadline = Math.min(walk.deadline, answered);
+  // Past GIT_TIMEOUT_MS, Gemini's search walks on and asks Git about the rest in one call at the end.
+  if (walk.waited > GIT_TIMEOUT_MS && keepsWalking) walk.deferred = walk.askedOnceWhenSpent = true;
   if (answered > ownEnd) walk.heldWhenSpent = true;
   return reachable;
+}
+
+// A Git so slow that one call takes most of its time still has the search held when the next is cut.
+function gitTimeLeftTooShort(walk) {
+  if (!walk.probes || walk.probes < 2) return false;
+  return walk.waited + walk.longestProbe > GIT_TIMEOUT_MS;
 }
 
 // Read before each file's filters and reachability are judged too: a slow filter costs a second a file.
@@ -229,19 +259,36 @@ function searchWalkLate(walk) {
   return Date.now() >= walk.deadline || (Boolean(walk.budget) && Date.now() >= walk.budget.checkDeadline);
 }
 
+// Whether a read hook's walk whose Git probes have taken GIT_TIMEOUT_MS in all goes on, to ask Git about the
+// files it finds after that in one call (see firstReachableFile). Only Gemini's content search, whose walk
+// asks Git about each file in turn.
+function asksGitOnceWhenSpent(walk) {
+  if (walk.budget || walk.tool !== "gemini") return false;
+  return ["search_file_content", "grep_search"].includes(walk.toolName) && walk.args.no_ignore !== true;
+}
+
 function firstReachableFile(walk, files) {
   const { tool, toolName, args, root, listing } = walk;
+  // That one call may take as long as the slowest probe before it, and a probe's own time besides.
+  if (walk.askedOnceWhenSpent) {
+    const askDeadline = Date.now() + walk.longestProbe + SEARCH_REACHABILITY_TIMEOUT_MS;
+    walk.deadline = Math.min(walk.options.deadline ?? Infinity, Math.max(walk.deadline, askDeadline));
+  }
   if (walk.deferred && files.length) {
     const relativePaths = files.map((file) => file.relativePath);
-    listing.gitIgnore = gitIgnoreAnswers(root, relativePaths, walk.deadline);
+    listing.gitIgnore = gitIgnoreAnswers(root, relativePaths, walk.deadline, listing);
   }
+  // When the walk put its files off early, an answer Git couldn't give leaves a reachable one unruled out.
+  const cantAnswer = walk.deferredEarly ? { unfinished: true } : { limited: true };
   for (const { relativePath } of files) {
-    if (searchWalkLate(walk)) return { limited: true };
+    if (searchWalkLate(walk)) return cantAnswer;
     const reachable = searchFileIsReachable(tool, toolName, args, root, relativePath, walk.deadline, listing);
-    if (reachable.limited) return { limited: true };
+    if (reachable.limited) return cantAnswer;
     if (reachable.reachable) return { file: relativePath };
   }
-  return {};
+  // Found nothing reachable: answered as a search that went through past its limits, the same answer a
+  // walk that stops at its Git time gives.
+  return walk.askedOnceWhenSpent ? { limited: true } : {};
 }
 
 // A folder walked before in this shell check: its secret files, judged against this reader's filters.
@@ -412,6 +459,10 @@ function visitWalkEntry(walk, entry, { directory, relativeDirectory, takesBack }
     return null;
   }
   const reachable = probeWalkReachable(walk, relativePath);
+  if (reachable.deferred) {
+    walk.matching.push(file);
+    return null;
+  }
   if (reachable.limited) return budget ? { limited: true } : { unfinished: true };
   if (reachable.reachable) return { file: relativePath };
   return null;
@@ -455,7 +506,7 @@ function rgSkipFolder(root, hidden, deadline, listing) {
   if (!listed.missing) return null;
   // Without it, ripgrepRulesCanList takes Git's word for a file under a folder Git ignores, so the walk
   // does too, unless an `.ignore` or `.rgignore` file could take the folder back.
-  const ignored = ripgrepIgnoreFileAbove(root) ? null : gitIgnoredFolders(root, deadline);
+  const ignored = ripgrepIgnoreFileAbove(root) ? null : gitIgnoredFolders(root, deadline, listing);
   if (!ignored) return null;
   return (relativePath, takesBack) => {
     if (takesBack) return false;
@@ -478,12 +529,17 @@ function secretSearchFile(tool, name, args, cwd, given = {}) {
   const pathValue = [args.path, args.dir_path, args.directory, args.root, args.file_path, args.absolute_path].find(
     (value) => typeof value === "string" && value,
   );
-  // Filters past the caps are a search that can't be checked in time (see SEARCH_FILTER_MAX_LENGTH).
-  if (searchFiltersTooBig(args)) return { unfinished: true };
-  const filters = searchFileFilters(tool, toolName, args);
-  if (filters.include.length + filters.exclude.length > SEARCH_FILTER_MAX_COUNT) return { unfinished: true };
   const location = typeof pathValue === "string" && pathValue ? pathValue : cwd;
   const root = path.isAbsolute(location) ? location : path.resolve(cwd, location);
+  const deadline = options.deadline;
+  const late = () => deadline !== undefined && Date.now() >= deadline;
+  // Filters past the caps are a search that can't be checked in time (see SEARCH_FILTER_MAX_LENGTH), unless
+  // one of them names a secret file.
+  if (searchFiltersTooBig(args)) return secretNamedInBigFilters(toolName, args, cwd, root, late);
+  const filters = searchFileFilters(tool, toolName, args);
+  if (filters.include.length + filters.exclude.length > SEARCH_FILTER_MAX_COUNT) {
+    return secretNamedInBigFilters(toolName, args, cwd, root, late);
+  }
   // The folder searched is looked up below, so one on a network share is looked at first where the look can
   // be ended (see networkPathAnswers), once for the walk as well.
   if ((options.mountTypeOf || networkMountOf)(path.resolve(root))) {
@@ -493,8 +549,6 @@ function secretSearchFile(tool, name, args, cwd, given = {}) {
   if (namedPathIsSecret(pathValue, cwd, filters, root)) return { file: pathValue };
   // The hook's deadline holds across the filters, each of which may be looked up: a search given more than
   // can be checked in time is stopped as one that didn't finish.
-  const deadline = options.deadline;
-  const late = () => deadline !== undefined && Date.now() >= deadline;
   const named = includeNamesSecretFile(filters, cwd, root, late);
   if (named) return named;
   const reached = searchRoots(location, root, cwd, filters, late);
@@ -502,12 +556,91 @@ function secretSearchFile(tool, name, args, cwd, given = {}) {
   let { limited } = reached;
   const roots = reached.roots.flatMap((item) => [item, ...(windowsTidiedPaths(item, cwd) || [])]);
   for (const walked of roots) {
-    const found = findSecretInSearchTree(walked, filters, tool, toolName, args, options);
+    const found = findSecretInSearchTree(walked, filters, tool, toolName, args, { ...options, eventCwd: cwd });
     if (found.file || found.unfinished) return found;
     if (late()) return { unfinished: true };
     limited = limited || Boolean(found.limited);
   }
   return limited ? { limited: true } : null;
+}
+
+// ---------- Filters past the caps ----------
+
+// The most text around a brace's alternatives that's read out one alternative at a time.
+const BRACE_READING_MAX_AROUND = 4096;
+
+// A search whose filters are past the caps: `{ file }` when an include names a secret file that the
+// search's excludes leave in, which is denied as it is with fewer filters; otherwise `{ unfinished }`, the
+// answer a search that can't be checked in time gets. Each filter is read by its text alone, without the
+// disk, for SEARCH_FILTER_SCAN_MAX_MS at most.
+function secretNamedInBigFilters(toolName, args, cwd, root, late) {
+  const scanEnd = Date.now() + SEARCH_FILTER_SCAN_MAX_MS;
+  const scanLate = () => late() || Date.now() >= scanEnd;
+  let exclude;
+  for (const pattern of bigSearchIncludes(args)) {
+    for (const reading of braceReadings(pattern)) {
+      if (scanLate()) return { unfinished: true };
+      if (!filterNamesSecretByName(reading, cwd)) continue;
+      const namedFile = namedSecretForPattern(reading);
+      const absoluteFile = path.isAbsolute(namedFile) ? namedFile : path.resolve(root, namedFile);
+      const relativeFile = path.relative(root, absoluteFile).replace(/\\/g, "/") || path.basename(absoluteFile);
+      exclude = exclude || bigSearchExcludes(toolName, args);
+      const mayLeaveOut = excludesThatMayMatch(exclude, relativeFile, scanLate);
+      if (!mayLeaveOut) return { unfinished: true };
+      // Each exclude may expand into thousands of globs, so they are compiled on the same clock as the
+      // includes, and a search that runs out of it gets the time-out answer.
+      const filters = { include: [reading], exclude: mayLeaveOut };
+      if (!compileSearchFilters(filters, scanLate)) return { unfinished: true };
+      if (filePassesSearchFilters(relativeFile, filters, root, absoluteFile)) return { file: namedFile };
+    }
+  }
+  return { unfinished: true };
+}
+
+// The excludes that may leave out `file`, or null past the clock. An exclude with no slash is matched
+// against the file's name, which then starts with the exclude's first plain letters, so one that starts
+// otherwise is dropped before its braces are expanded. Any other exclude is kept.
+function excludesThatMayMatch(excludes, file, late) {
+  const name = foldGlobText(path.posix.basename(file));
+  const kept = [];
+  for (const pattern of excludes) {
+    if (late()) return null;
+    const unprefixed = pattern.startsWith("!") ? pattern.slice(1) : pattern;
+    const plain = /^[^*?[{}\\/!]*/.exec(unprefixed)[0];
+    const nameOnly = !/[/\\]/.test(unprefixed);
+    if (nameOnly && !name.startsWith(foldGlobText(plain))) continue;
+    kept.push(pattern);
+  }
+  return kept;
+}
+
+// Whether a filter names a secret file by its text (see patternNamesSecret), judged by name alone.
+function filterNamesSecretByName(pattern, cwd) {
+  // Most filters are wildcards, told apart without copying them.
+  if (/[*?][^*?/\\]*$/.test(pattern)) return false;
+  const normalized = pattern
+    .replace(/^['"]|['"]$/g, "")
+    .replace(/\\/g, "/")
+    .replace(/^!/, "");
+  if (!normalized || /[*?]/.test(path.posix.basename(normalized))) return false;
+  return secretByName(normalized, cwd);
+}
+
+// A glob's brace alternatives, one glob each (`a{b,c}` is `ab` and `ac`), so a brace of 80,000
+// alternatives costs no more than reading them. Only a glob with one brace is read out: several would
+// multiply (`{a,b}` 40 times is 2^40 globs), and are left as they are, as is a brace with more text around
+// it than BRACE_READING_MAX_AROUND.
+function* braceReadings(pattern) {
+  const open = pattern.indexOf("{");
+  const close = pattern.indexOf("}", open);
+  const single = open >= 0 && close > open && pattern.indexOf("{", open + 1) < 0 && pattern.indexOf("}", close + 1) < 0;
+  if (!single || pattern.length - (close - open + 1) > BRACE_READING_MAX_AROUND) {
+    yield pattern;
+    return;
+  }
+  const before = pattern.slice(0, open);
+  const after = pattern.slice(close + 1);
+  for (const alternative of pattern.slice(open + 1, close).split(",")) yield before + alternative + after;
 }
 
 // Whether the path a search is given names a secret file its filters pass, judged before any walk.

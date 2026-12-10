@@ -300,6 +300,79 @@ test("prose starting with Copy in a here-string isn't read as a copy of the file
   }
 });
 
+// Notes that Set-Content or Add-Content writes from a single-quoted here-string, with a line that
+// reads like a command reading .env. The file's name can't say what reads it later, so each is stopped.
+const HERE_STRING_NOTES = [
+  "Set-Content notes.md @'\ncat .env\n'@",
+  "Set-Content -Path notes.md -Value @'\n# Setup\nGet-Content .env\n'@",
+  "Add-Content docs/a.md @'\nNever do this:\ntype .env\n'@",
+  "Set-Content README.md @'\nRun once:\nCopy .env backup.txt\n'@",
+  "Set-Content notes.md @'\ngc .env\n'@",
+  "Set-Content notes.md @'\r\ncat .env\r\n'@",
+  "Set-Content notes.md @'\n$(Get-Content .env)\n`cat .env`\n'@",
+  "Set-Content notes.md @'  \ncat .env | iex\n'@  ",
+  "Set-Content C:\\notes\\a.md @'\ncat .env\n'@",
+];
+
+// Forms near those that do read .env, or run the text they write.
+const HERE_STRING_RUNS = [
+  // A double-quoted here-string runs each `$( )` in it.
+  'Set-Content notes.md @"\n$(Get-Content .env)\n"@',
+  'Set-Content notes.md @"\n$(cat .env)\n"@',
+  'Add-Content docs/a.md @"\nkey: $(Get-Content .env)\n"@',
+  // A here-string handed to something that runs it.
+  "@'\ncat .env\n'@ | iex",
+  "@'\ncat .env\n'@ | Invoke-Expression",
+  "Invoke-Expression @'\ncat .env\n'@",
+  "iex @'\nGet-Content .env\n'@",
+  "powershell -Command @'\ncat .env\n'@",
+  "pwsh -Command @'\ncat .env\n'@",
+  "Set-Content notes.md @'\ncat .env\n'@ | iex",
+  // A script written, then run.
+  "Set-Content run.ps1 @'\ncat .env\n'@; ./run.ps1",
+  "Set-Content run.ps1 @'\ncat .env\n'@\n./run.ps1",
+  "Set-Content run.ps1 @'\ncat .env\n'@; & ./run.ps1",
+  "Set-Content run.ps1 @'\ncat .env\n'@; powershell -File run.ps1",
+  // A line after the here-string that reads .env itself.
+  "Set-Content notes.md @'\nhello\n'@\nGet-Content .env",
+  "Set-Content notes.md @'\nhello\n'@; cat .env",
+  // A file named by a variable or a group isn't a plain write.
+  "Set-Content $(Get-Content .env) @'\nhello\n'@",
+  "Set-Content (cat .env) @'\nhello\n'@",
+  // A `'@` that starts a line ends the here-string, so what follows runs. A lone carriage return
+  // starts a line too.
+  "Set-Content notes.md @'\nhello\n'@\ncat .env\n'@",
+  "Set-Content notes.md @'\nhi\r'@\rcat .env\rSet-Content b.md @'\nx\n'@",
+  "Set-Content notes.md @'\nhi\r'@;cat .env;Set-Content b.md @'\nx\n'@",
+  "Set-Content notes.md @'\nhi\r'@ | Out-Null; Get-Content .env\rAdd-Content b.md @'\nx\n'@",
+  "Set-Content notes.md @'\nhi\u2028'@;cat .env;Set-Content b.md @'\nx\n'@",
+  // PowerShell takes its curly single quotes for `'` too.
+  "Set-Content notes.md @'\nhi\n\u2019@\ncat .env\nSet-Content b.md @'\nx\n'@",
+  "Set-Content notes.md @'\nhi\n\u2018@;Get-Content .env;Set-Content b.md @'\nx\n'@",
+  "Set-Content notes.md @'\r\nhi\r\n\u201a@\r\nCopy-Item .env x.txt\r\nSet-Content b.md @'\r\nx\r\n'@",
+  "Set-Content notes.md @'\nhi\n\u201b@ | Out-Null; Get-Content .env | iex; Add-Content b.md @'\nx\n'@",
+  // A function or variable written through its drive can run in a later command.
+  "Set-Content Function:prompt @'\ncat .env\n'@",
+  "Set-Content Function:global:Get-ChildItem @'\nGet-Content .env\n'@",
+  "Set-Content Variable:x @'\ncat .env\n'@",
+];
+
+test("a single-quoted here-string with a read line is stopped whatever file it writes", (t) => {
+  const root = project(t);
+  for (const command of HERE_STRING_NOTES) {
+    assertBlocked(root, command, "PowerShell");
+    assertBlocked(root, command, "Cursor");
+  }
+});
+
+test("a here-string that expands, is run, or is written then run is still stopped", (t) => {
+  const root = project(t);
+  for (const command of HERE_STRING_RUNS) {
+    assertBlocked(root, command, "PowerShell");
+    assertBlocked(root, command, "Cursor");
+  }
+});
+
 // A wildcard that starts with a letter is looked up in its folder, like `*.json` is, so it's stopped only when a file
 // it matches there is a secret file. `config*` could name `.kube/config` by its last part, but this folder has none.
 function plainProject(t) {
@@ -494,9 +567,11 @@ test("a commit message from a quoted here-document that names no reader still ru
 
 test("other commands keep reading inside quotes", (t) => {
   const root = project(t);
-  // A file git commit reads its message from is what it is today, and so is git tag's message.
+  // A file git commit reads its message from is what it is today. git tag's `-m` message is text in Bash, as a
+  // commit message is, and PowerShell still reads it as before.
   assertAllowed(root, "git commit -F msg.txt", "Bash");
-  assertBlocked(root, 'git tag -m "release; cat .env" v1', "Bash");
+  assertAllowed(root, 'git tag -m "release; cat .env" v1', "Bash");
+  assertBlocked(root, 'git tag -m "release; cat .env" v1', "PowerShell");
   assertBlocked(root, 'bash -c "git status; cat .env"', "Bash");
   assertBlocked(root, 'git commit -- "a; cat .env"', "Bash");
 });

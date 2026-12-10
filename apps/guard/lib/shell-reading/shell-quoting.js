@@ -113,6 +113,92 @@ function hereDocWord(command, start) {
   return { word, end: Math.min(at, command.length) };
 }
 
+// A plain variable: a name, a digit or one of `@*#?`, bare or in braces (`$x`, `${HOME}`, `$1`, `$@`).
+const SHELL_VARIABLE = String.raw`\$(?:[A-Za-z_]\w*|[\d@*#?]|\{(?:[A-Za-z_]\w*|\d+|[@*#?])\})`;
+const VARIABLE_AT = new RegExp(SHELL_VARIABLE, "y");
+
+// Where the plain variable starting at `at` ends, or `at` when none starts there.
+function variableEnd(command, at) {
+  VARIABLE_AT.lastIndex = at;
+  return VARIABLE_AT.test(command) ? VARIABLE_AT.lastIndex : at;
+}
+
+// How a here-string reads the plain variable at `at`: the value `known` holds for its name, or else
+// `variableAs`. Null when no plain variable starts there.
+function variableRead(command, at, variableAs, known) {
+  const end = variableEnd(command, at);
+  if (end === at) return null;
+  if (!known) return variableAs;
+  const name = command.slice(at + 1, end).replace(/^\{|\}$/g, "");
+  return known.has(name) ? known.get(name) : variableAs;
+}
+
+// A here-string's word as Bash joins it, from just past its `<<<` and the blanks after it: quoted parts and
+// `$'...'` decoded, backslashes taken off (`$'cat .e'nv`, `'cat '".env"`). A plain variable, `$x` or `${x}`,
+// is read as `variableAs`. Empty is how Bash reads one that isn't set, so `'cat .e'$x'nv'` is `cat .env`.
+// A null `variableAs` ends the read at the first variable instead. A variable `known` holds a value for, set
+// earlier in the command, reads as that value. Any other `$` or a backtick ends what can be read, and a
+// double-quoted part holding one is left out. Null when nothing is read.
+function hereStringWord(command, start, variableAs = "", known = null) {
+  let word = "";
+  let at = start;
+  while (at < command.length && !/[ \t\n;&|()<>]/.test(command[at])) {
+    const char = command[at];
+    if (char === "\\") {
+      word += command[at + 1] === "\n" ? "" : (command[at + 1] ?? "");
+      at += 2;
+    } else if (char === "'") {
+      const close = command.indexOf("'", at + 1);
+      if (close < 0) break;
+      word += command.slice(at + 1, close);
+      at = close + 1;
+    } else if (char === "$" && command[at + 1] === "'") {
+      const { text, end } = ansiCQuoted(command, at + 2);
+      word += text;
+      at = end + 1;
+    } else if (char === '"' || (char === "$" && command[at + 1] === '"')) {
+      const part = doubleQuotedPart(command, at + (char === "$" ? 2 : 1), variableAs, known);
+      if (part === null) break;
+      word += part.text;
+      at = part.end + 1;
+    } else if (char === "$" && variableRead(command, at, variableAs, known) !== null) {
+      word += variableRead(command, at, variableAs, known);
+      at = variableEnd(command, at);
+    } else if (char === "$" || char === "`") {
+      break;
+    } else {
+      word += char;
+      at += 1;
+    }
+  }
+  return word === "" ? null : word;
+}
+
+// A double-quoted part's text from just past its quote, and the index of its closing quote; null when it
+// holds a backtick or a `$` other than a plain variable, or never closes. A plain variable reads as
+// `variableAs`, or its value in `known`, and when that is null the part is left out.
+function doubleQuotedPart(command, start, variableAs = "", known = null) {
+  let text = "";
+  let at = start;
+  while (at < command.length && command[at] !== '"') {
+    if (command[at] === "$" && variableRead(command, at, variableAs, known) !== null) {
+      text += variableRead(command, at, variableAs, known);
+      at = variableEnd(command, at);
+      continue;
+    }
+    if (command[at] === "$" || command[at] === "`") return null;
+    if (command[at] === "\\" && /[$`"\\\n]/.test(command[at + 1] ?? "")) {
+      text += command[at + 1] === "\n" ? "" : command[at + 1];
+      at += 2;
+      continue;
+    }
+    text += command[at];
+    at += 1;
+  }
+  if (at >= command.length) return null;
+  return { text, end: at };
+}
+
 // The command a Bash backtick holds, from just past it, and where it ends: at the next backtick an escape
 // doesn't take, whatever quotes are in it. Bash takes a backslash off before `$`, a backtick or `\` (and `"`,
 // in a double quote), also in a quote there, so `` `cat .e\\nv` `` opens `.env`, and a backtick left that way
@@ -668,6 +754,8 @@ module.exports = {
   ansiCQuoted,
   SHELL_ESCAPES,
   hereDocWord,
+  hereStringWord,
+  SHELL_VARIABLE,
   backtickCommand,
   bracedVariableEnd,
   lineStarts,

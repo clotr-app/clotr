@@ -9,6 +9,7 @@ const { check, isPersonalKind, ENGINE_PATH } = require("./engine-loader.js");
 const { SEVERITIES, HOOK_CHECK_MAX_MS, CHECK_WORKER_MIN_CHARS } = require("../limits-and-messages.js");
 const { atomicWriteFile, readConfigFile } = require("../safe-file-writes.js");
 const { clotrIgnoreFor } = require("../git-repository.js");
+const { ordinaryInNotes, keptFindings } = require("./ordinary-word-findings.js");
 
 function minSeverity(value = "medium") {
   return SEVERITIES.includes(value) ? value : "medium";
@@ -161,6 +162,8 @@ function inspectText(
     repositoryIgnoreFile,
     // The assistant session the text was sent in (see promptSession); a resend only counts in the same one.
     session = "",
+    // Tells a finding on an everyday shape that sends nothing, which is set aside (see ordinary-word-findings).
+    isOrdinary = null,
   } = {},
 ) {
   const file = path.join(dataDir, `${key}-repeat.json`);
@@ -175,7 +178,10 @@ function inspectText(
       ignoreSalt: config.valid ? config.salt : null,
       ignoreFingerprints: config.valid ? [...config.fingerprints, ...ignoreFingerprints] : ignoreFingerprints,
     };
-    result = deadline === undefined ? check(text, checkOptions) : checkBy(text, checkOptions, deadline);
+    const checkText = (each) =>
+      deadline === undefined ? check(each, checkOptions) : checkBy(each, checkOptions, deadline);
+    result = checkText(text);
+    if (isOrdinary) result = { ...result, findings: keptFindings(text, result.findings, isOrdinary, checkText) };
   } catch (error) {
     if (error instanceof CheckUnfinished) return { action: "block", unfinished: true };
     // The engine couldn't load or threw: Guard's own failure stops the text. internalError stays on it for the shell
@@ -312,7 +318,8 @@ function hookDeadline(options) {
 }
 
 function inspectPrompt(tool, prompt, options = {}) {
-  return inspectText(tool, prompt, { ...options, key: "prompt", deadline: hookDeadline(options) });
+  const isOrdinary = typeof prompt === "string" ? ordinaryInNotes(prompt) : null;
+  return inspectText(tool, prompt, { ...options, key: "prompt", deadline: hookDeadline(options), isOrdinary });
 }
 
 module.exports = {
