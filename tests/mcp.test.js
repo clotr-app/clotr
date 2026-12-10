@@ -445,10 +445,10 @@ test("check_text and clean_text show at most a quarter of another kind", () => {
   assert.ok(shown(replaced.masked) <= Math.floor(KEY.length / 4), replaced.masked);
 });
 
-test("the Guard package and MCP command use version 0.1.4", () => {
+test("the Guard package and MCP command use version 0.1.5", () => {
   assert.equal(guardPackage.private, true);
   assert.equal(guardPackage.bin["clotr-mcp"], "bin/clotr-mcp.js");
-  assert.equal(guardPackage.version, "0.1.4");
+  assert.equal(guardPackage.version, "0.1.5");
   assert.ok(guardPackage.files.includes("bin"));
   assert.ok(guardPackage.files.includes("lib/text-checks/engine-loader.js"));
   assert.ok(guardPackage.files.includes("dist"));
@@ -585,10 +585,22 @@ test("MCP discards the entire oversized line and can parse the next bounded requ
 });
 
 test("print-config emits each host's local stdio shape", () => {
-  const names = ["claude", "cursor", "gemini", "windsurf", "cline", "vscode", "codex"];
+  const names = [
+    "claude",
+    "cursor",
+    "gemini",
+    "windsurf",
+    "antigravity",
+    "cline",
+    "vscode",
+    "codex",
+    "opencode",
+    "openclaw",
+  ];
   for (const name of names) {
     const child = spawnSync(process.execPath, [SERVER, "--print-config", name], { encoding: "utf8" });
     assert.equal(child.status, 0, `${name}: ${child.stderr}`);
+    if (name === "opencode" || name === "openclaw") continue;
     if (name === "codex") {
       assert.match(child.stdout, /^\[mcp_servers\.clotr\]/);
       assert.match(child.stdout, /command = /);
@@ -609,6 +621,66 @@ test("print-config emits each host's local stdio shape", () => {
   assert.deepEqual(config.mcpServers.clotr.args, [SERVER]);
 });
 
+test("print-config gives Antigravity an mcpServers entry with no type field", () => {
+  // Antigravity's mcp_config.json takes command and args for a local server, and no type field.
+  const child = spawnSync(process.execPath, [SERVER, "--print-config", "antigravity"], { encoding: "utf8" });
+  assert.equal(child.status, 0, child.stderr);
+  const config = JSON.parse(child.stdout);
+  assert.deepEqual(Object.keys(config), ["mcpServers"]);
+  assert.deepEqual(config.mcpServers.clotr, { command: path.resolve(process.execPath), args: [SERVER] });
+});
+
+test("print-config gives OpenCode an mcp entry with a local type and one command array", () => {
+  // OpenCode's opencode.json keys servers under mcp, and a local server's command holds the program and its
+  // arguments in one array.
+  const child = spawnSync(process.execPath, [SERVER, "--print-config", "opencode"], { encoding: "utf8" });
+  assert.equal(child.status, 0, child.stderr);
+  assert.deepEqual(JSON.parse(child.stdout), {
+    mcp: { clotr: { type: "local", command: [path.resolve(process.execPath), SERVER] } },
+  });
+});
+
+test("print-config gives OpenClaw an mcp.servers entry with command and args only", () => {
+  // OpenClaw's openclaw.json keys servers under mcp.servers, and a local stdio server takes command and args.
+  const child = spawnSync(process.execPath, [SERVER, "--print-config", "openclaw"], { encoding: "utf8" });
+  assert.equal(child.status, 0, child.stderr);
+  assert.deepEqual(JSON.parse(child.stdout), {
+    mcp: { servers: { clotr: { command: path.resolve(process.execPath), args: [SERVER] } } },
+  });
+});
+
+test("print-config keeps the other nine hosts' snippets as they were", () => {
+  const node = JSON.stringify(path.resolve(process.execPath));
+  const script = JSON.stringify(SERVER);
+  const stdio = { command: path.resolve(process.execPath), args: [SERVER] };
+  const expected = {
+    claude: JSON.stringify({ mcpServers: { clotr: stdio } }, null, 2),
+    cursor: JSON.stringify({ mcpServers: { clotr: stdio } }, null, 2),
+    gemini: JSON.stringify({ mcpServers: { clotr: stdio } }, null, 2),
+    windsurf: JSON.stringify({ mcpServers: { clotr: stdio } }, null, 2),
+    antigravity: JSON.stringify({ mcpServers: { clotr: stdio } }, null, 2),
+    cline: JSON.stringify({ mcpServers: { clotr: stdio } }, null, 2),
+    vscode: JSON.stringify({ servers: { clotr: { type: "stdio", ...stdio } } }, null, 2),
+    codex: `[mcp_servers.clotr]\ncommand = ${node}\nargs = [${script}]\n`,
+    opencode: JSON.stringify({ mcp: { clotr: { type: "local", command: [stdio.command, SERVER] } } }, null, 2),
+  };
+  for (const [name, snippet] of Object.entries(expected)) {
+    const child = spawnSync(process.execPath, [SERVER, "--print-config", name], { encoding: "utf8" });
+    assert.equal(child.status, 0, `${name}: ${child.stderr}`);
+    assert.equal(child.stdout, `${snippet}\n`, name);
+  }
+});
+
+test("print-config lists every host, openclaw too, when the name is unknown", () => {
+  const child = spawnSync(process.execPath, [SERVER, "--print-config", "notepad"], { encoding: "utf8" });
+  assert.equal(child.status, 2);
+  assert.equal(child.stdout, "");
+  assert.equal(
+    child.stderr,
+    "Choose claude, cursor, gemini, windsurf, antigravity, cline, vscode, codex, opencode, or openclaw.\n",
+  );
+});
+
 test("print-config refuses an npx cache path and names the global install, as hook setup does", () => {
   const { printConfig } = require("../apps/guard/bin/clotr-mcp.js");
   const streams = () => {
@@ -625,6 +697,28 @@ test("print-config refuses an npx cache path and names the global install, as ho
   assert.deepEqual(cached.stdout.lines, []);
   assert.match(cached.stderr.lines.join(""), /npm install -g clotr-guard/);
   assert.doesNotMatch(cached.stderr.lines.join(""), /_npx/);
+
+  // Antigravity reads the same path on every start, so it is refused the same way.
+  const cachedAntigravity = { stdout: streams(), stderr: streams() };
+  const npxScriptPath = path.join(os.tmpdir(), "_npx", "fixture", "node_modules", "clotr-guard", "bin");
+  const antigravityStreams = { stdout: cachedAntigravity.stdout, stderr: cachedAntigravity.stderr };
+  assert.equal(printConfig("antigravity", { scriptPath: npxScriptPath, ...antigravityStreams }), 2);
+  assert.deepEqual(cachedAntigravity.stdout.lines, []);
+  assert.match(cachedAntigravity.stderr.lines.join(""), /npm install -g clotr-guard/);
+
+  // OpenCode starts the same command on every session, so an npx cache path is refused for it too.
+  const cachedOpencode = { stdout: streams(), stderr: streams() };
+  const opencodeStreams = { stdout: cachedOpencode.stdout, stderr: cachedOpencode.stderr };
+  assert.equal(printConfig("opencode", { scriptPath: npxScriptPath, ...opencodeStreams }), 2);
+  assert.deepEqual(cachedOpencode.stdout.lines, []);
+  assert.match(cachedOpencode.stderr.lines.join(""), /npm install -g clotr-guard/);
+
+  // OpenClaw starts the same command for its stdio server, so an npx cache path is refused for it too.
+  const cachedOpenclaw = { stdout: streams(), stderr: streams() };
+  const openclawStreams = { stdout: cachedOpenclaw.stdout, stderr: cachedOpenclaw.stderr };
+  assert.equal(printConfig("openclaw", { scriptPath: npxScriptPath, ...openclawStreams }), 2);
+  assert.deepEqual(cachedOpenclaw.stdout.lines, []);
+  assert.match(cachedOpenclaw.stderr.lines.join(""), /npm install -g clotr-guard/);
 
   const installed = { stdout: streams(), stderr: streams() };
   const scriptPath = path.join(os.tmpdir(), "lib", "node_modules", "clotr-guard", "bin");

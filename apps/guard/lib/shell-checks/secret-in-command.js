@@ -1,10 +1,15 @@
 "use strict";
 /* global require, module */
 
+const fs = require("fs");
+const path = require("path");
 const { ShellCheckTooLong } = require("../check-budget.js");
+const { isSecretFile } = require("../secret-files.js");
 const { SHELL_INVOKERS, SHELL_NEST_MAX } = require("../shell-reading/nested-commands.js");
 const { SHELL_READER_NAME, CMD_GLUED_READER } = require("../shell-reading/file-reading-commands.js");
 const { parseShellCommands } = require("../shell-reading/command-line-parser.js");
+const { dotNetReadPaths } = require("../shell-reading/dotnet-file-reads.js");
+const { spelledOutCommand } = require("../shell-reading/brace-and-folder-spellings.js");
 const {
   EMPTY_FILTERS,
   parseShellArgs,
@@ -29,8 +34,13 @@ const {
   withGroupValues,
   leadInRuns,
   startedProcess,
+  START_PROCESS,
+  scriptReadOperands,
+  SHELL_WRAPPER_WORD,
 } = require("../shell-reading/nested-commands.js");
 const { copyLastIsSource } = require("./recursive-read-check.js");
+const { secretInGitOrGh } = require("./git-and-gh-reads.js");
+const { gitConfigCommands } = require("../shell-reading/git-config-commands.js");
 const {
   followStart,
   followedValue,
@@ -43,12 +53,28 @@ const {
 const { secretOperandOpened, secretInReaderTargets } = require("./opened-file-check.js");
 const {
   plainWord,
+  secretInListedFiles,
+  listFileNames,
+  shellLineReads,
   xargsArgFile,
+  xargsOptions,
+  secretInXargsWords,
+  patternWords,
   namesFed,
   findReads,
   secretInFindTargets,
   secretInCopiedFolders,
 } = require("./xargs-find-and-copies.js");
+const {
+  namesThroughPipe,
+  powershellPipeNames,
+  savedNames,
+  whileReadVariable,
+  forListingVariable,
+  bodyWithName,
+  listingSaved,
+  commandFilterBudget,
+} = require("./listing-pipes.js");
 
 // ---------- Words to verdict ----------
 
@@ -82,6 +108,8 @@ function secretInReaderWords(
   // A copy of an example env file to the real one reads only the example (see templateCopySource).
   const template = renamed ? null : exampleEnvCopySource(reader, plainWords, command, shellGlobs);
   const searched = searchedWord(reader, words, plainWords, { command, cwd, shellGlobs });
+  // Inside the command xargs runs, a search's patterns and a script aren't files it opens.
+  const unread = work?.xargsCommand ? patternWords(reader, plainWords) : null;
   let operands;
   // A copy reads its sources, not the destination it writes, which stays its last word with an output
   // redirection after it (`cp a .env &>/dev/null`): a redirection, and its target when apart from it, aren't
@@ -89,7 +117,7 @@ function secretInReaderWords(
   if (template) operands = [template];
   else if (asCopyItem) operands = asCopyItem.sources;
   else if (/^(?:cp|copy)$/i.test(reader) && !renamed) operands = copyOperands(reader, plain, cwd, shellGlobs);
-  else operands = readerOperands(words, searched);
+  else operands = readerOperands(words, searched, /^findstr$/i.test(reader) ? null : command?.dialect, unread);
   const named = secretOperandAmong(operands, cwd, shellGlobs);
   if (named) return named;
   if (work && words.some((word) => word.deep)) work.deep = true;
@@ -216,20 +244,38 @@ function copyOperands(reader, plain, cwd, shellGlobs) {
   return [...new Set(operands.flatMap((operand) => [operand, ...parts(operand)]))];
 }
 
+// diff's options that name a file it compares.
+const DIFF_FILE_OPTIONS = ["--from-file", "--to-file"];
+// Whether a word is one name with a comma in it, kept in quotes so it isn't read as a PowerShell list (see
+// listedPaths): a quoted word in Bash or PowerShell, `"notes,.env,draft.txt"`. PowerShell's parse already
+// splits a list at a comma outside quotes into words of their own, and Bash has no lists. cmd splits at any
+// comma, so there the word is read as a list, and so is findstr, which gets the word as written and isn't
+// checked here.
+function oneNameWithComma(word, dialect) {
+  if (!word.quoted || !word.value.includes(",") || /["']/.test(word.value)) return false;
+  return dialect === "bash" || dialect === "powershell";
+}
+
 // Any other reader's operands: its words that aren't options, past `--` all of them, and a PowerShell
 // parameter's value glued on with a colon. The search pattern's word is left out.
-function readerOperands(words, searched) {
+function readerOperands(words, searched, dialect, unread = null) {
   const operands = [];
+  const recursive = words.some((word) => /^-[a-zA-Z]*[rR]|^--recursive$/.test(word.value));
   let onlyOperands = false;
   for (const word of words) {
-    const { value } = word;
-    if (word === searched) continue;
+    const value = oneNameWithComma(word, dialect) ? `"${word.value}"` : word.value;
+    if (word === searched || unread?.has(word)) continue;
     if (onlyOperands || word.quoted || !value.startsWith("-")) operands.push(value);
     else if (value === "--") onlyOperands = true;
     else {
       // PowerShell's `-Path:.env`.
       const named = /^-[A-Za-z]+:(.+)$/.exec(value);
       if (named) operands.push(named[1]);
+      // diff's `--from-file=.env` and `--to-file=.env`, shortened as it allows (`--from-fi=.env`).
+      // A recursive diff's folder there is walked as a recursive read instead.
+      const [option, file] = value.split(/=(.*)/s);
+      const diffFile = /^--(?:from|to)-f/.test(option) && DIFF_FILE_OPTIONS.some((full) => full.startsWith(option));
+      if (diffFile && file && !recursive) operands.push(file);
     }
   }
   return operands;
@@ -275,16 +321,29 @@ function secretInShellText(text, dialects, cwd, shellGlobs, work, depth = 0, top
       continue;
     }
     if (top && unclosed) top.unclosed = true;
-    // Each command is judged as it's written, then with what the commands before it did followed (see
-    // followStart).
-    const follow = followStart(cwd);
-    for (const command of commands) {
-      const location =
-        secretInCommand(command, dialect, cwd, shellGlobs, work, depth, top) ||
-        secretInFollowed(command, dialect, follow, cwd, shellGlobs, work, depth);
-      if (location) return location;
-      noteFollowed(command, dialect, follow, cwd, shellGlobs.budget);
-    }
+    const location = secretInCommands(commands, dialect, cwd, shellGlobs, work, depth, top);
+    if (location) return location;
+    // Bash also reads it with its brace lists and working-folder names written out (see spelledOutCommand).
+    const spelled = dialect === "bash" ? spelledOutCommand(text, "bash") : text;
+    if (spelled === text) continue;
+    const spelledCommands = parseShellCommands(spelled, dialect, work, {}).commands;
+    const spelledLocation = secretInCommands(spelledCommands, dialect, cwd, shellGlobs, work, depth, null);
+    if (spelledLocation) return spelledLocation;
+  }
+  return null;
+}
+
+// Each command is judged as it's written, then with what the commands before it did followed (see
+// followStart).
+function secretInCommands(commands, dialect, cwd, shellGlobs, work, depth, top) {
+  const follow = followStart(cwd);
+  for (const command of commands) {
+    const location =
+      secretInCommand(command, dialect, cwd, shellGlobs, work, depth, top) ||
+      secretInFollowed(command, dialect, follow, cwd, shellGlobs, work, depth);
+    if (location) return location;
+    noteFollowed(command, dialect, follow, cwd, shellGlobs.budget);
+    noteListing(command, dialect, follow, shellGlobs);
   }
   return null;
 }
@@ -303,6 +362,8 @@ function secretInCommand(command, dialect, cwd, shellGlobs, work, depth, top) {
   const inHereText = secretInHereTexts(command, dialect, cwd, shellGlobs, work, depth);
   if (inHereText) return inHereText;
   const { words } = command;
+  const dotNetRead = dialect === "powershell" ? secretInDotNetReads(words, cwd, shellGlobs) : null;
+  if (dotNetRead) return dotNetRead;
   let nameAt = commandStart(words, dialect);
   if (nameAt >= words.length) return null;
   const scan = { command, dialect, cwd, shellGlobs, work, depth, top };
@@ -312,9 +373,22 @@ function secretInCommand(command, dialect, cwd, shellGlobs, work, depth, top) {
   const called = nameAt === 0 ? command.called : !words[nameAt - 1].quoted && words[nameAt - 1].value === ".";
   if (head.deep && called && work) work.deep = true;
   const name = commandName(head.value);
-  const reader = readerNamed(head, dialect) || (name === "." && !head.quoted ? "source" : null);
+  const reader =
+    readerNamed(head, dialect) ||
+    renamedCopyItem(head, dialect, shellGlobs) ||
+    (name === "." && !head.quoted ? "source" : null);
   if (reader) {
     const location = readFromWord(scan, nameAt, reader);
+    if (location) return location;
+  }
+  const listed = head.quoted ? null : secretInListedFiles(name, valuesAfter(words, nameAt), cwd, shellGlobs);
+  if (listed) return listed;
+  if (!reader && (name === "git" || name === "gh") && !head.quoted) {
+    const shown = secretInGitOrGh(name, words.slice(nameAt + 1), cwd, shellGlobs);
+    if (shown) return shown;
+  }
+  if (!reader) {
+    const location = secretInOtherReaders(scan, nameAt);
     if (location) return location;
   }
   // Bash: a name made only by a substitution may be empty, so a word after it may be the command: `$(true)
@@ -344,20 +418,55 @@ function secretInCommand(command, dialect, cwd, shellGlobs, work, depth, top) {
     if (dotted.location) return dotted.location;
     nameAt = dotted.nameAt;
   }
-  const nested = secretInNestedShells(scan, nameAt);
+  const nested = secretInNestedShells(scan, nameAt) || secretInGitConfigCommands(scan, nameAt);
   if (nested) return nested;
+  const scriptRead = secretInScriptOperands(words, nameAt, dialect, cwd, shellGlobs);
+  if (scriptRead) return scriptRead;
   return secretInStartedProcess(scan, nameAt);
 }
 
-// PowerShell's Start-Process runs its program with its arguments: `Start-Process cmd '/c type .env'`.
+// PowerShell reads a file through .NET too, anywhere in a command: `$t = [IO.File]::ReadAllText('.env')`.
+function secretInDotNetReads(words, cwd, shellGlobs) {
+  return dotNetReadPaths(words).find((word) => secretOperandOpened(word, cwd, shellGlobs)) || null;
+}
+
+// A Perl or Ruby one-liner that reads the files it's given (see scriptReadOperands): `perl -ne print .env`.
+function secretInScriptOperands(words, nameAt, dialect, cwd, shellGlobs) {
+  // A wrapper given with its folder is passed over too: `/usr/bin/env perl`.
+  let at = nameAt;
+  while (at < words.length && SHELL_WRAPPER_WORD.test(commandName(words[at].value))) {
+    at = commandStart(words, dialect, at + 1);
+  }
+  if (at >= words.length) return null;
+  const operands = scriptReadOperands(words, at);
+  if (!operands) return null;
+  for (const word of wordsWithoutRedirections(operands)) {
+    if (secretOperandOpened(word.value, cwd, shellGlobs)) return word.value;
+  }
+  return null;
+}
+
+// PowerShell's Start-Process runs its program with its arguments: `Start-Process cmd '/c type .env'`. One
+// whose program is Start-Process again with the rest as its words, `start start cmd /c dir`, is read as the
+// last one in that chain, so a long chain isn't read as shells nested too deep.
 function secretInStartedProcess({ command, dialect, cwd, shellGlobs, work, depth }, nameAt) {
   if (dialect !== "powershell") return null;
-  const started = startedProcess(command.words, nameAt);
+  const { words } = command;
+  let startAt = nameAt;
+  while (startAt + 1 < words.length && startsProcess(words[startAt]) && startsProcess(words[startAt + 1])) {
+    startAt += 1;
+  }
+  const started = startedProcess(words, startAt);
   if (!started) return null;
   if (started.input && secretOperandOpened(started.input, cwd, shellGlobs)) return started.input;
   if (depth >= SHELL_NEST_MAX) throw new ShellCheckTooLong();
   const location = secretInShellText(started.text, ["powershell"], cwd, shellGlobs, work, depth + 1);
   return location || null;
+}
+
+// Whether a word is Start-Process or one of its aliases, as written outright.
+function startsProcess(word) {
+  return !word.quoted && !word.partQuoted && START_PROCESS.test(word.value);
 }
 
 // Reads the reader named at `at` with the words after it. `lead`: words read before the ones after the
@@ -399,6 +508,74 @@ function secretPastLoneSubstitutions(scan, nameAt) {
   while (at < words.length && isLoneSubstitution(words[at])) at += 1;
   const runs = at > nameAt && at < words.length ? readerNamed(words[at], scan.dialect) : null;
   return runs ? readFromWord(scan, at, runs) : null;
+}
+
+// Readers the shell's own names don't cover: cmd's find, PowerShell's Copy-Item by its full name or `cpi`,
+// and a PowerShell command after an assignment glued to it.
+function secretInOtherReaders(scan, nameAt) {
+  const { command, dialect, cwd, shellGlobs } = scan;
+  const head = command.words[nameAt];
+  const name = commandName(head.value.replace(/^@+/, ""));
+  // cmd's find prints the lines of its files that hold its string: `find "x" .env`.
+  if (dialect === "cmd" && !head.quoted && /^find$/i.test(name)) {
+    return secretInCmdFind(command.words.slice(nameAt + 1), cwd, shellGlobs);
+  }
+  if (dialect !== "powershell") return null;
+  // PowerShell has no `find` of its own, so on Windows it runs find.exe. Only with find.exe's quoted string
+  // first and no `-` word, so a Unix `find . -name .env` in Cursor's terminal stays a find.
+  if (/^find$/i.test(name) && findExeWords(command.words.slice(nameAt + 1))) {
+    return secretInCmdFind(command.words.slice(nameAt + 1), cwd, shellGlobs);
+  }
+  // Copy-Item is read as `copy -Item` is (see copyItemInFull).
+  if (!head.quoted && COPY_ITEM_NAME.test(name)) {
+    const item = { ...head, value: "-Item", partQuoted: false };
+    // Without `top`, the reading Guard first gave Copy-Item still runs on its words too.
+    return readFromWord({ ...scan, top: null, shellGlobs: copyItemGlobs(name, shellGlobs) }, nameAt, "copy", [item]);
+  }
+  // `$r+=gc .env` is one word to the parser.
+  return secretPastGluedAssignment(scan, nameAt);
+}
+
+// The first secret file cmd's find reads, or null. Its switches start with `/`, and its first other word is
+// the string it looks for, even an empty `""`. The words after that are its files.
+function secretInCmdFind(words, cwd, shellGlobs) {
+  const given = wordsWithoutRedirections(words).filter((word) => word.quoted || !/^\//.test(word.value));
+  for (const word of given.slice(1)) {
+    if (secretOperandOpened(word.value, cwd, shellGlobs)) return word.value;
+  }
+  return null;
+}
+
+// Whether find's words read as find.exe's: its quoted string first, past its `/` switches, and no `-` word.
+function findExeWords(words) {
+  if (words.some((word) => !word.quoted && /^-/.test(word.value))) return false;
+  const first = words.find((word) => word.quoted || !/^\//.test(word.value));
+  return Boolean(first && first.quoted);
+}
+
+// PowerShell's Copy-Item by its full name and its own alias.
+const COPY_ITEM_NAME = /^(?:Copy-Item|cpi)$/i;
+
+// The shell's answers for a Copy-Item read by name. cpi may be renamed only where copyItemRenamedIn says so,
+// since `Remove-Item alias:cpi` takes cpi away and gives it nothing to print.
+function copyItemGlobs(name, shellGlobs) {
+  if (!/^cpi$/i.test(name) || !shellGlobs || !("copyItemRenamed" in shellGlobs)) return shellGlobs;
+  return { ...shellGlobs, copyRenamed: shellGlobs.copyRenamed !== false && shellGlobs.copyItemRenamed };
+}
+
+// A PowerShell variable and its assignment operator glued to a command's name: `$r+=gc`, `$a.b=Copy-Item`.
+// The variable may be gone, as the empty-variable reading spells it (`+=gc`).
+const GLUED_ASSIGNMENT = /^(?:\$[\w:]+(?:\.\w+|\[[^\]]*\])*)?(?:\?\?|[-+*/%])?=([A-Za-z_.&\\/][\s\S]*)$/;
+
+// The command after a glued assignment, read as if it started the command.
+function secretPastGluedAssignment(scan, nameAt) {
+  const { command, dialect, cwd, shellGlobs, work, depth, top } = scan;
+  const head = command.words[nameAt];
+  const glued = head.quoted || head.partQuoted ? null : GLUED_ASSIGNMENT.exec(head.value);
+  if (!glued) return null;
+  const name = { ...head, value: glued[1] };
+  const words = [name, ...command.words.slice(nameAt + 1)];
+  return secretInCommand({ ...command, words }, dialect, cwd, shellGlobs, work, depth, top);
 }
 
 // cmd's `type` or `copy` glued to what follows its name, read as given that.
@@ -466,6 +643,19 @@ function secretInNestedShells({ command, dialect, cwd, shellGlobs, work, depth }
   return null;
 }
 
+// git runs some `-c key=value` settings as a shell command: `git -c core.pager='cat .env' log`. Read in
+// Bash's rules and PowerShell's, since Git for Windows may be started from either.
+function secretInGitConfigCommands({ command, cwd, shellGlobs, work, depth }, nameAt) {
+  const { words } = command;
+  if (!/^git$/i.test(commandName(words[nameAt].value))) return null;
+  for (const text of gitConfigCommands(words, nameAt)) {
+    if (depth >= SHELL_NEST_MAX) throw new ShellCheckTooLong();
+    const location = secretInShellText(text, ["bash", "powershell"], cwd, shellGlobs, work, depth + 1);
+    if (location) return location;
+  }
+  return null;
+}
+
 // The commands a here-document's or here-string's `$(…)` and backticks run, however they start, and the lines
 // of one whose end Guard may place otherwise than the shell.
 function secretInHereTexts(command, dialect, cwd, shellGlobs, work, depth) {
@@ -495,6 +685,20 @@ function readerNamed(word, dialect) {
   if (dialect !== "powershell" || !word.values) return null;
   const given = word.values.find((value) => SHELL_READER_NAME.test(commandName(value.value)));
   return given ? commandName(given.value) : null;
+}
+
+// The values of a command's words past its name, without its redirections.
+function valuesAfter(words, nameAt) {
+  return wordsWithoutRedirections(words.slice(nameAt + 1)).map((word) => word.value);
+}
+
+// PowerShell's cpi, Copy-Item's alias, read as copy where the command may rename a copy first (see
+// copyItemRenamedIn): `New-Alias cpi gc; cpi .env.example .env` prints the destination. A plain cpi isn't
+// read.
+function renamedCopyItem(word, dialect, shellGlobs) {
+  if (dialect !== "powershell" || word.partQuoted) return null;
+  if (!/^cpi$/i.test(commandName(word.value))) return null;
+  return shellGlobs?.copyItemRenamed ? "copy" : null;
 }
 
 function isBareWord(word, value) {
@@ -537,9 +741,18 @@ function secretInFollowed(command, dialect, follow, cwd, shellGlobs, work, depth
   const changed = words !== command.words || inputs.some((input, at) => input !== command.inputs[at]);
   const step = changed ? { ...command, words, inputs } : command;
   const moved = follow.cwd !== cwd;
+  // `git grep` runs Git in a folder, so where a command line changes folder it's judged only here, where the
+  // folder is followed (see secretInGitOrGh).
+  const gitAfterMove = !shellGlobs.staysInFolder && step.words.some((word) => word.value === "git");
+  const followedGlobs = gitAfterMove ? { ...shellGlobs, followed: true } : shellGlobs;
   function check() {
-    const found = changed || moved ? secretInCommand(step, dialect, follow.cwd, shellGlobs, work, depth, null) : null;
-    return found || secretPassedOn(step, dialect, follow.cwd, shellGlobs, work, depth, follow.prev);
+    const rerun = changed || moved || gitAfterMove;
+    const found = rerun ? secretInCommand(step, dialect, follow.cwd, followedGlobs, work, depth, null) : null;
+    return (
+      found ||
+      secretPassedOn(step, dialect, follow.cwd, shellGlobs, work, depth, follow.prev) ||
+      secretInListing(step, dialect, follow, shellGlobs, work, depth)
+    );
   }
   return inFollowedFolder(follow, cwd, shellGlobs.budget, check);
 }
@@ -553,6 +766,10 @@ function secretPassedOn(command, dialect, cwd, shellGlobs, work, depth, prev) {
   const nameAt = commandStart(words, dialect);
   if (nameAt >= words.length) return null;
   const name = commandName(words[nameAt].value).toLowerCase();
+  if (dialect === "powershell" && command.piped && prev && PIPED_COPY_NAME.test(name)) {
+    const location = secretInPipedCopy(words.slice(nameAt + 1), prev, cwd, shellGlobs);
+    if (location) return location;
+  }
   if (SHELL_READER_NAME.test(name) || REMOTE_LEAD_INS.test(name)) return null;
   if (RECURSIVE_COPIES.test(name)) return secretInCopiedFolders(name, words.slice(nameAt + 1), cwd, shellGlobs);
   const runs = leadInRuns(words, nameAt, name, dialect);
@@ -569,22 +786,345 @@ function secretPassedOn(command, dialect, cwd, shellGlobs, work, depth, prev) {
   };
   const reader = inner.words.length ? commandName(inner.words[0].value) : "";
   if (name === "find") {
-    if (!SHELL_READER_NAME.test(reader)) return null;
+    if (!SHELL_READER_NAME.test(reader) && !shellLineReads(inner.words)) return null;
     return secretInFindTargets(findReads(words, nameAt, runs.from - 1), cwd, shellGlobs);
   }
   if (name === "xargs") {
+    const own = secretInXargsCommand(command, nameAt, dialect, cwd, shellGlobs, work, depth);
+    if (own) return own;
     const file = xargsArgFile(words.slice(nameAt + 1, runs.from));
-    if (file) return secretOperandOpened(file, cwd, shellGlobs) ? file : null;
-    const fed = command.piped && prev ? namesFed(prev, dialect) : null;
-    if (!fed || !SHELL_READER_NAME.test(reader)) return null;
+    if (file && secretOperandOpened(file, cwd, shellGlobs)) return file;
+    // Names from a list file, given with `-a` or as its input (`xargs cat < list.txt`).
+    // A Perl or Ruby one-liner reads the names it's given as files too: `echo .env | xargs perl -ne print`.
+    const scripts = inner.words.length > 0 && scriptReadOperands(inner.words, 0) !== null;
+    const reads = SHELL_READER_NAME.test(reader) || scripts;
+    // Names are only looked for when xargs runs a reader, so `git ls-files | xargs wc -l` asks Git nothing.
+    if (!reads) return null;
+    const listed = file ? [file] : command.inputs.filter(Boolean);
+    const piped = command.piped && prev && !file;
+    let fed = piped ? namesFed(prev, dialect, cwd, shellGlobs) : null;
+    if (listed.length) fed = { names: listed.flatMap((list) => listFileNames(list, cwd)) };
+    if (!fed) return null;
     if (fed.targets) return secretInFindTargets(fed.targets, cwd, shellGlobs);
     const given = { ...inner, words: inner.words.concat(fed.names.map(plainWord)) };
-    return secretInCommand(given, dialect, cwd, shellGlobs, work, depth + 1, null);
+    // Names read from a list file, Git, fd or a script are judged the way xargs' own command is (see
+    // secretInXargsCommand): its patterns aren't files, and an empty list adds nothing to it.
+    const fromList = listed.length > 0 || (piped && !namesFed(prev, dialect));
+    if (!fromList) return secretInCommand(given, dialect, cwd, shellGlobs, work, depth + 1, null);
+    if (!fed.names.length) return null;
+    return secretInXargsNames(given, dialect, cwd, shellGlobs, work, depth);
   }
   return (
     secretInCommand(inner, dialect, cwd, shellGlobs, work, depth + 1, null) ||
     secretPassedOn(inner, dialect, cwd, shellGlobs, work, depth + 1, null)
   );
+}
+
+// A name xargs adds to its command's words. Any name does: it stands for what xargs reads, so a reader that
+// walks a folder when given no names (`rg x`) isn't read as walking this one. It isn't added where xargs puts
+// names in place of a replace string, or to a shell, whose words after its text are only arguments.
+const XARGS_NAME = plainWord("xargs-input");
+
+function runsShell(commandWords, dialect) {
+  const nameAt = commandStart(commandWords, dialect);
+  if (nameAt >= commandWords.length) return false;
+  return /^(?:ba|z|da|k|mk|a|fi)?sh$/i.test(commandName(commandWords[nameAt].value));
+}
+
+// The first secret file xargs or the command it runs opens through their own words (`xargs cat .env`,
+// `xargs -a .env cat`), whatever is fed into xargs. With options Guard can't read, any word may be one.
+function secretInXargsCommand(command, nameAt, dialect, cwd, shellGlobs, work, depth) {
+  const { words } = command;
+  const options = xargsOptions(words, nameAt);
+  if (!options) return secretInXargsWords(words, nameAt, cwd, shellGlobs);
+  const file = options.argFiles.find((argFile) => secretOperandOpened(argFile, cwd, shellGlobs));
+  if (file) return file;
+  const commandWords = words.slice(options.start);
+  if (!commandWords.length) return null;
+  const own = {
+    ...command,
+    words: options.replaces || runsShell(commandWords, dialect) ? commandWords : commandWords.concat(XARGS_NAME),
+    inputs: [],
+    expands: [],
+    bodies: [],
+    piped: false,
+  };
+  // Patterns and scripts in this command, and in any shell text it runs, aren't files (see patternWords).
+  const before = work?.xargsCommand;
+  if (work) work.xargsCommand = true;
+  try {
+    return (
+      secretInCommand(own, dialect, cwd, shellGlobs, work, depth + 1, null) ||
+      secretPassedOn(own, dialect, cwd, shellGlobs, work, depth + 1, null)
+    );
+  } finally {
+    if (work) work.xargsCommand = before;
+  }
+}
+
+// The command xargs runs with the names a list file, Git, fd or a script gave it, read with its patterns and
+// scripts as patterns (see patternWords).
+function secretInXargsNames(given, dialect, cwd, shellGlobs, work, depth) {
+  const before = work?.xargsCommand;
+  if (work) work.xargsCommand = true;
+  try {
+    return secretInCommand(given, dialect, cwd, shellGlobs, work, depth + 1, null);
+  } finally {
+    if (work) work.xargsCommand = before;
+  }
+}
+
+// ---------- Copy-Item fed through a pipe ----------
+
+// The names PowerShell's Copy-Item goes by.
+const PIPED_COPY_NAME = /^(?:copy-item|cpi|copy|cp)$/;
+// The commands whose output names the files a piped Copy-Item copies: `Get-Item .env | Copy-Item …`.
+const ITEM_LISTERS = /^(?:get-item|gi|get-childitem|gci|ls|dir)$/;
+
+// A Copy-Item given no source of its own copies what's piped into it: a quoted name (`'.env' | Copy-Item`),
+// or the items Get-Item or Get-ChildItem list. The first secret file among them, or null.
+function secretInPipedCopy(copyWords, prev, cwd, shellGlobs) {
+  const copied = copyItemArgs(wordsWithoutRedirections(copyWords), { full: true });
+  if (copied.unsure || copied.sources.length) return null;
+  for (const name of namesPipedOn(prev)) {
+    if (secretOperandOpened(name, cwd, shellGlobs)) return name;
+  }
+  return null;
+}
+
+// The names a PowerShell command hands down a pipe as items: its quoted strings when it starts with one, or
+// the paths given to a command that lists items.
+function namesPipedOn(prev) {
+  const words = wordsWithoutRedirections(prev.words).filter((word) => word.value !== ",");
+  if (!words.length) return [];
+  const [head] = words;
+  if (head.quoted) return words.filter((word) => word.quoted).map((word) => word.value);
+  if (!ITEM_LISTERS.test(commandName(head.value).toLowerCase())) return [];
+  return words
+    .slice(1)
+    .filter((word) => !/^-/.test(word.value))
+    .map((word) => word.value);
+}
+
+// ---------- Listings piped into a reader ----------
+
+// The most names from one listing that are looked up as secret files.
+const LISTING_MAX_LOOKUPS = 2000;
+// The pipes kept for a PowerShell script block to look back past (see pipeBefore).
+const PIPES_KEPT = 64;
+
+// The listing context for listing-pipes.js: where it runs, the listings saved earlier in the line, how
+// long its walks may take, the matching time all its pipes share, and the check's own settings.
+function listingContext(follow, shellGlobs) {
+  const budget = shellGlobs.budget;
+  const deadline = budget ? budget.walkDeadline : Date.now() + 1000;
+  if (budget && !budget.listingFilterTime) budget.listingFilterTime = commandFilterBudget();
+  const filterTime = budget ? budget.listingFilterTime : commandFilterBudget();
+  return { cwd: follow.cwd, saved: follow.saved, deadline, filterTime, powershell: false, shellGlobs };
+}
+
+// Notes the pipe a command is in, a listing it saves to a file, and a `while read` loop it starts or is
+// inside (see secretInListing).
+function noteListing(command, dialect, follow, shellGlobs) {
+  const step = { ...command, words: followedWords(command.words, dialect, follow) };
+  if (!follow.pipes) follow.pipes = [];
+  const { stages, block, kept } = pipeBefore(command, follow);
+  // A filter's script block (`?{ $_.Name -match 'env' }`), read by listing-pipes.js.
+  if (block.length === 1) step.blockWords = block[0].words.map((word) => word.value);
+  // A method call on the name (`?{ $_.Name.StartsWith('.env') }`), whose argument is a command of its own.
+  if (block.length === 2) step.blockCommands = block.map((part) => part.words.map((word) => word.value));
+  const listedBefore = follow.pipe;
+  follow.pipes.length = kept;
+  if (command.piped && stages.length) {
+    // The pipe grows in place, so a long one costs no more than its length.
+    stages.push(step);
+    follow.pipe = stages;
+  } else {
+    if (follow.pipe) follow.pipes.push(follow.pipe);
+    follow.pipe = groupedPipe(step, listedBefore) || [step];
+  }
+  if (follow.pipes.length > PIPES_KEPT) follow.pipes.shift();
+  if (!follow.saved) follow.saved = new Map();
+  const context = listingContext(follow, shellGlobs);
+  const saved = listingSaved(follow.pipe, dialect, context);
+  if (saved) follow.saved.set(saved.file, saved.names);
+  const first = step.words[0]?.value;
+  const variable = whileReadVariable(step);
+  if (variable) {
+    const before = follow.pipe.slice(0, -1);
+    const names = () => (before.length ? namesThroughPipe(before, dialect, context) : null);
+    follow.loop = { variable, names, body: [] };
+  } else if (forListingVariable(step)) {
+    follow.loop = forListingLoop(step, listedBefore, dialect, context);
+  } else if (follow.loop && first === "done") follow.loop = null;
+  else if (follow.loop && first === "do") follow.loop.body.push(step.words.slice(1));
+  else if (follow.loop) follow.loop.body.push(step.words);
+}
+
+// A `( … )` subshell or `{ …; }` group ending in a pipe, as that pipe: what's piped on from the group is
+// what the pipe prints (`(ls -a | head) | xargs cat`). Null for any other command.
+function groupedPipe(step, listedBefore) {
+  if (!listedBefore || step.words.length !== 1) return null;
+  const [word] = step.words;
+  const opensGroup = listedBefore[0].words[0]?.value === "{";
+  if (word.value === "}" && opensGroup) return listedBefore.slice();
+  if (word.value !== "\u2026" || word.start < 0) return null;
+  return listedBefore.every((command) => insideSpan(command, word)) ? listedBefore.slice() : null;
+}
+
+// A `for f in $(ls -a)` loop, given the names of the pipe written inside its `$( )`, which runs just
+// before it.
+function forListingLoop(step, listedBefore, dialect, context) {
+  const { variable, span } = forListingVariable(step);
+  const inside = listedBefore && listedBefore.every((command) => insideSpan(command, span));
+  const names = () => (inside ? namesThroughPipe(listedBefore, dialect, context) : null);
+  return { variable, names, body: [] };
+}
+
+// The commands before a piped one in its pipe, and how many of the pipes noted before it stay. PowerShell
+// gives a script block's commands before the command it's in (`% { gc $_ }`), so those are taken out of the
+// pipe and given back as `block`.
+function pipeBefore(command, follow) {
+  const pipes = follow.pipes || [];
+  if (!command.piped || !follow.pipe) return { stages: [], block: [], kept: pipes.length };
+  const span = command.words.find((word) => isBlockMark(word.value) && word.start >= 0);
+  let stages = follow.pipe;
+  let kept = pipes.length;
+  const block = [];
+  while (span && stages && stages.length && insideSpan(stages[0], span)) {
+    block.unshift(...stages);
+    kept -= 1;
+    stages = kept >= 0 ? pipes[kept] : null;
+  }
+  return { stages: stages || [], block, kept: Math.max(kept, 0) };
+}
+
+// A script block's mark: alone, or touching the command it's given to (`%{gc $_}` reads as `%…`).
+function isBlockMark(value) {
+  return value === "\u2026" || /^[%?][\u2026]$|^(?:foreach|where)(?:-object)?\u2026$/i.test(value);
+}
+
+function insideSpan(command, span) {
+  return command.words.every((word) => word.start >= span.start && word.end <= span.end);
+}
+
+// The first secret file a listing hands to a reader: through `xargs` (piped, `< list.txt` or `-a list.txt`),
+// a PowerShell reader (`ls -R | gc`), or a `while read` loop ending here. Only the names that are secret
+// files are given to the reader, so it's judged as it is for those files.
+function secretInListing(command, dialect, follow, shellGlobs, work, depth) {
+  const context = listingContext(follow, shellGlobs);
+  const { stages, block } = pipeBefore(command, follow);
+  const cwd = follow.cwd;
+  if (stages.length) {
+    const blockWords = block.length === 1 ? block[0].words.map((word) => word.value) : null;
+    const names = powershellPipeNames(stages, command, dialect, { ...context, blockWords });
+    const found = names && secretNameAmong(names, cwd, shellGlobs);
+    if (found) return found;
+  }
+  if (follow.loop && command.words[0]?.value === "done") return secretInWhileRead(command, follow, scanOf());
+  const substituted = secretInSubstitutedListing(command, follow, context, scanOf());
+  if (substituted) return substituted;
+  const { words } = command;
+  const nameAt = commandStart(words, dialect);
+  if (nameAt >= words.length || commandName(words[nameAt].value).toLowerCase() !== "xargs") return null;
+  const runs = leadInRuns(words, nameAt, "xargs", dialect);
+  if (!runs || runs.text) return null;
+  const readerWords = words.slice(runs.from, runs.to);
+  if (!readerWords.length || !SHELL_READER_NAME.test(commandName(readerWords[0].value))) return null;
+  const file = xargsArgFile(words.slice(nameAt + 1, runs.from)) || command.inputs.find(Boolean);
+  // A listing piped straight into xargs from `ls`, `find` or `echo` is read by secretPassedOn already.
+  const readBefore = stages.length === 1 && namesFed(stages[0], dialect);
+  let names = null;
+  if (file) names = savedNames(file, follow.saved, cwd, dialect);
+  else if (stages.length && !readBefore) names = namesThroughPipe(stages, dialect, context);
+  if (!names) return null;
+  const secret = secretNamesAmong(names, cwd, shellGlobs);
+  if (!secret.length) return null;
+  const given = { ...command, words: readerWords.concat(secret.map(listedWord)), inputs: [], piped: false };
+  return secretInCommand(given, dialect, cwd, shellGlobs, work, depth + 1, null);
+
+  function scanOf() {
+    return { dialect, cwd, shellGlobs, work, depth };
+  }
+}
+
+// A reader given a listing as one of its words: `cat $(ls -A)`, `` head `find .` ``, PowerShell's
+// `gc (gci -Force)`. The listing's commands run just before the reader, inside that word's span, so the
+// reader is judged as it is for the secret files among the names.
+function secretInSubstitutedListing(command, follow, context, { dialect, cwd, shellGlobs, work, depth }) {
+  const listed = follow.pipe;
+  const { words } = command;
+  const nameAt = commandStart(words, dialect);
+  if (!listed || nameAt >= words.length || !SHELL_READER_NAME.test(commandName(words[nameAt].value))) return null;
+  const at = words.findIndex((word, index) => index > nameAt && listingWord(word, listed));
+  if (at < 0) return null;
+  const powershell = dialect === "powershell";
+  const names = namesThroughPipe(listed, dialect, { ...context, powershell });
+  if (!names) return null;
+  const secret = secretNamesAmong(names, cwd, shellGlobs);
+  if (!secret.length) return null;
+  const readerWords = [...words.slice(0, at), ...secret.map(listedWord), ...words.slice(at + 1)];
+  const given = { ...command, words: readerWords, inputs: [], piped: false };
+  return secretInCommand(given, dialect, cwd, shellGlobs, work, depth + 1, null);
+}
+
+// Whether a word is made only by a substitution that holds every command of `listed`.
+function listingWord(word, listed) {
+  if (!isLoneSubstitution(word) || word.start < 0) return false;
+  return listed.every((command) => insideSpan(command, word));
+}
+
+// A `while read f; do cat "$f"; done` loop given names by a pipe or by `< list.txt` after its `done`: each
+// command in its body is judged with `$f` as each secret name.
+function secretInWhileRead(command, follow, { dialect, cwd, shellGlobs, work, depth }) {
+  const { variable, body } = follow.loop;
+  const pattern = new RegExp(`^\\$(?:${variable}|\\{${variable}\\})$`);
+  // Only a loop whose body reads its name looks at the listing.
+  const reads = body.some((words) => readsLoopName(words, pattern, dialect));
+  if (!reads) return null;
+  const input = command.inputs.find(Boolean);
+  const names = follow.loop.names() || (input ? savedNames(input, follow.saved, cwd, dialect) : null);
+  if (!names) return null;
+  const secret = secretNamesAmong(names, cwd, shellGlobs);
+  for (const name of secret) {
+    for (const words of body) {
+      const given = { ...command, words: bodyWithName(words, variable, name), inputs: [], piped: false };
+      const found = secretInCommand(given, dialect, cwd, shellGlobs, work, depth + 1, null);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function readsLoopName(words, pattern, dialect) {
+  const nameAt = commandStart(words, dialect);
+  if (nameAt >= words.length || !SHELL_READER_NAME.test(commandName(words[nameAt].value))) return false;
+  return words.some((word) => pattern.test(word.value));
+}
+
+// The names that are secret files, up to LISTING_MAX_LOOKUPS of them looked up. A listing's names are real
+// names on disk, so only a secret name or a link is looked up in full; any other file can't be one.
+function secretNamesAmong(names, cwd, shellGlobs) {
+  const looked = names.filter((name) => mayBeSecretListed(name, cwd)).slice(0, LISTING_MAX_LOOKUPS);
+  return looked.filter((name) => secretOperandOpened(name, cwd, shellGlobs));
+}
+
+function mayBeSecretListed(name, cwd) {
+  if (isSecretFile(name)) return true;
+  try {
+    return fs.lstatSync(path.resolve(cwd, name)).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function secretNameAmong(names, cwd, shellGlobs) {
+  return secretNamesAmong(names, cwd, shellGlobs)[0] || null;
+}
+
+// A name a listing printed, as one quoted word: the reader gets it as it is, unglobbed.
+function listedWord(name) {
+  return { value: name, start: -1, end: -1, quoted: true, partQuoted: false };
 }
 
 module.exports = {

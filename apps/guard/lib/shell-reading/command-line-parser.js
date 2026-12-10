@@ -123,6 +123,8 @@ function parseShellCommands(
   const commands = [];
   // Commands with no words that are given a here-document or here-string, `<<EOF` alone: text nothing reads.
   const textOnly = [];
+  // Bash comments outside any group, as [start, end] places: text the shell never runs.
+  const comments = [];
   const pending = [];
   let first = null;
   let done = false;
@@ -371,6 +373,12 @@ function parseShellCommands(
   }
 
   // ---------- Separators and redirects ----------
+
+  // Whether a line ended right after a `|`: Bash and PowerShell read the pipe on into the next line.
+  function pipeLeftOpen() {
+    const command = code.command;
+    return command.piped && code.word === null && !command.words.length && !command.inputs.length;
+  }
 
   // A `|` that isn't half of `||` pipes the command it ends into the next.
   function pipe(i) {
@@ -658,7 +666,7 @@ function parseShellCommands(
     const char = text[i];
     const next = text[i + 1];
     if (char === "\n") {
-      endCommand();
+      if (!pipeLeftOpen()) endCommand();
       return pending.length ? readHeredocs(i + 1) : i + 1;
     }
     if (BLANK.test(char)) {
@@ -667,6 +675,7 @@ function parseShellCommands(
     }
     if (char === "#" && code.word === null && !code.arith) {
       const end = text.indexOf("\n", i);
+      if (code === root) comments.push([i, end < 0 ? n : end]);
       return end < 0 ? n : end;
     }
     if (char === "\\") return bashEscape(i, next);
@@ -898,7 +907,7 @@ function parseShellCommands(
     const char = text[i];
     const next = text[i + 1];
     if (char === "\n") {
-      endCommand();
+      if (!pipeLeftOpen()) endCommand();
       return i + 1;
     }
     if (BLANK.test(char)) {
@@ -1270,7 +1279,7 @@ function parseShellCommands(
     frames.length = 1;
     endCommand();
   }
-  return { commands, first, unclosed, stray, textOnly };
+  return { commands, first, unclosed, stray, textOnly, comments };
 }
 
 module.exports = {

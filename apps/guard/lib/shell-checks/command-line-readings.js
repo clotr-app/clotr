@@ -16,9 +16,11 @@ const { shellSpellings } = require("../shell-reading/empty-variable-spellings.js
 const { parseShellArgs, recursiveReadTargets, copySources } = require("../shell-reading/recursive-read-targets.js");
 const { joinedWords } = require("../shell-reading/shell-quoting.js");
 const { pathReadings } = require("../path-forms/path-readings.js");
-const { searchPatternAt, patternMayBeFile } = require("../shell-reading/search-pattern-words.js");
+const { driveRelativeFromRemote } = require("../path-forms/windows-paths.js");
+const { searchPatternAt, patternMayBeFile, searchTextKey } = require("../shell-reading/search-pattern-words.js");
 const {
   copyItemArgs,
+  cpRefuses,
   copyCannotRun,
   templateCopySource,
   copyMayBeRenamed,
@@ -30,6 +32,7 @@ const {
   wordsPastRedirections,
   secretOperandOpened,
   secretInReaderTargets,
+  cmdReadsDifferently,
 } = require("./opened-file-check.js");
 const { secretInReaderWords, shellsThatParse, secretInShellText, secretInCommand } = require("./secret-in-command.js");
 
@@ -156,6 +159,32 @@ function secretInFirstReaderWords(pass, { reader, nameEnd, limit }) {
   return secretInReaderWords(reader, words, cwd, shellGlobs, top.unclosed);
 }
 
+// Whether the `<` at `at` is inside quotes, in a word a search reads as its pattern (see
+// searchTextWords), like `grep "<w:t>" doc.xml`. A quote keeps `<` from being a redirection, but cmd
+// doesn't honor a single quote.
+function quotedSearchText(command, at, shellGlobs) {
+  let quote = null;
+  let wordStart = 0;
+  let index = 0;
+  for (; index < command.length; index += 1) {
+    const char = command[index];
+    if (index === at && quote === null) return false;
+    if (quote === null && /[\s;&|<>()]/.test(char) && index < at) wordStart = index + 1;
+    else if (quote === null && /[\s;&|<>()]/.test(char)) break;
+    else if (char === quote) quote = null;
+    else if (quote === null && (char === '"' || char === "'")) quote = char;
+    if (index === at && quote === "'" && shellGlobs.kind === "any") return false;
+  }
+  const patternText = shellGlobs.budget?.patternText;
+  return Boolean(patternText?.has(searchTextKey(command.slice(wordStart, index))));
+}
+
+// A `<` in a search's quoted pattern before a drive-relative word, from a folder on another computer, like
+// `grep "<w:t>" doc.xml` from a share, which would otherwise read as the drive-relative file `w:t`.
+function searchTextFromRemote(command, match, cwd, shellGlobs) {
+  return driveRelativeFromRemote(match[1], cwd) && quotedSearchText(command, match.index, shellGlobs);
+}
+
 // The first secret file read through an input redirection or a file open written into the command, or null.
 function secretInRedirectsOrOpens(command, cwd, shellGlobs) {
   // Input redirection reads the file whatever the command is: `tr a b < .env`, `cat<.env`, `<>.env`, a `while
@@ -164,6 +193,7 @@ function secretInRedirectsOrOpens(command, cwd, shellGlobs) {
   // needn't close for cmd (`sort <".env`).
   const redirected = new Set();
   for (const match of command.matchAll(/<>?\s*((?:"[^"]*"|'[^']*'|[^\s<>;&|()`"'])+)/g)) {
+    if (searchTextFromRemote(command, match, cwd, shellGlobs)) continue;
     const unquoted = match[1].replace(/"([^"]*)"|'([^']*)'/g, (_, double, single) => double ?? single);
     for (const word of new Set([match[1], unquoted])) {
       redirected.add(word);
@@ -171,6 +201,7 @@ function secretInRedirectsOrOpens(command, cwd, shellGlobs) {
     }
   }
   for (const match of command.matchAll(/<\s*("[^"]*"|'[^']*'|[^\s<>;&|()`]+)/g)) {
+    if (searchTextFromRemote(command, match, cwd, shellGlobs)) continue;
     if (!redirected.has(match[1]) && isSecretOperand(match[1], cwd, shellGlobs)) return match[1];
   }
   // File names inline code opens (see embeddedReaders), each as written and as each path it may stand for.
@@ -255,22 +286,42 @@ function firstReadingWords(text, expand, joined, until = 0) {
 // spells it (see shellSpellings). The checks share one budget, so a path or folder already checked isn't
 // checked again. `bash` and `copyLast`: see secretInFirstShellReading.
 function secretInShellReads(command, cwd, shellGlobs, bash = false, copyLast = false) {
+  const carets = caretCount(command);
+  const caretDashQuote = command.includes("'^-");
   for (const spelling of shellSpellings(command, shellGlobs.kind)) {
-    const location = secretInFirstShellReading(spelling, cwd, shellGlobs, bash, copyLast);
+    const caretsRead = caretDashQuote && caretCount(spelling) < carets;
+    const asWritten = spelling === command;
+    const location = secretInFirstShellReading(spelling, cwd, shellGlobs, bash, copyLast, caretsRead, asWritten);
     if (location) return location;
   }
   return null;
+}
+
+// Only cmd's reading takes carets out of a command, so a spelling with fewer is cmd's.
+function caretCount(text) {
+  return text.split("^").length - 1;
 }
 
 // The first secret file a shell command reads as Guard's first shell check read it. Every command is checked
 // this way too, so no command that check stopped goes through however the shell's own reading splits it.
 // `bash`: the command is Claude's Bash tool's. `copyLast`: cp's last word is read as files it copies too
 // where copyLastIsSource says so; otherwise it's where cp copies to, as the first check read it.
-function secretInFirstShellReading(command, cwd, shellGlobs, bash = false, copyLast = false) {
+// `caretsRead`: the spelling is cmd's, with the caret of a quoted `'^-` taken out (see pastQuotedStop).
+// `asWritten`: the command as written, not another spelling of it (see withLineJoinsBlank).
+function secretInFirstShellReading(
+  command,
+  cwd,
+  shellGlobs,
+  bash = false,
+  copyLast = false,
+  caretsRead = false,
+  asWritten = false,
+) {
   const { budget } = shellGlobs;
   const joined = [];
   const before = budget.byName;
-  const found = firstReadingPass(command, cwd, shellGlobs, bash, joined, copyLast);
+  const reading = { caretsRead, asWritten };
+  const found = firstReadingPass(command, cwd, shellGlobs, bash, joined, copyLast, reading);
   if (found || !joined.length) return found;
   // A joined glob's paths are only as good as the look Guard took at them. Where any path in the command was
   // judged by its name instead (a walk cut short, a folder it couldn't list, a path on another computer), or
@@ -278,7 +329,7 @@ function secretInFirstShellReading(command, cwd, shellGlobs, bash = false, copyL
   // where `x*` or `xdata` names no secret file. Then the command is read again with the words split as
   // before.
   const spent = budget.byName !== before || budgetSpent(budget) || lookupsSpent(budget);
-  return spent ? firstReadingPass(command, cwd, shellGlobs, false, [], copyLast) : null;
+  return spent ? firstReadingPass(command, cwd, shellGlobs, false, [], copyLast, reading) : null;
 }
 
 // Bash lists a glob's paths in the folder it's in when it reaches the word, with the glob options set by
@@ -323,7 +374,36 @@ function plainJoinTarget(found, cwd, budget) {
   }
 }
 
-function firstReadingPass(command, cwd, shellGlobs, bash, joined, copyLast) {
+// A `\` right before a line break, LF or CRLF.
+const LINE_JOIN = /\\(?=\r?\n)/g;
+
+// The command with each `\` that ends a line made a space, in Claude's Bash tool only.
+// Bash drops the `\` and the line break, so the next line is the same command.
+// Read as a word, the `\` was the drive's root, and a search of src walked the whole drive.
+// In PowerShell or cmd it is that folder, so they keep it.
+// Only the command as written is blanked. Other spellings, such as one with its quotes taken out,
+// are read as before, so nothing they stopped goes through.
+// The line break stays and the length is the same, so every index into the command holds.
+function withLineJoinsBlank(command, shellGlobs, asWritten) {
+  if (shellGlobs.kind !== "bash" || !asWritten) return command;
+  return command.replace(LINE_JOIN, " ");
+}
+
+// The match with its texts taken from `words`, the command with joined lines blank (see withLineJoinsBlank).
+// Both strings are the same length, so the match's index holds in either.
+function withWordsOf(words, match) {
+  const end = match.index + match[0].length;
+  const text = words.slice(match.index, end);
+  const blanked = [text, match[1], text.slice(text.length - match[2].length)];
+  blanked.index = match.index;
+  return blanked;
+}
+
+function firstReadingPass(command, cwd, shellGlobs, bash, joined, copyLast, reading = {}) {
+  const { caretsRead = false, asWritten = false } = reading;
+  // Readers' words are read with joined lines blank.
+  // Where each reader starts and stops is still found in the command as written.
+  const words = withLineJoinsBlank(command, shellGlobs, asWritten);
   const lastIsSource = copyLast ? (last) => copyLastIsSource(last, cwd, shellGlobs) : () => false;
   // Where the command's first call ends, when it's a reader whose words Guard can join.
   const firstCall = bash ? FIRST_JOIN_READER_CALL.exec(command) : null;
@@ -339,7 +419,7 @@ function firstReadingPass(command, cwd, shellGlobs, bash, joined, copyLast) {
     listedFolders.add(folder);
     return paths?.length === 1 && !plainJoinTarget(paths[0], cwd, budget) ? null : paths;
   }
-  const pass = { command, cwd, shellGlobs, firstCall, expandJoin, joined, lastIsSource, pastEnd: 0 };
+  const pass = { command, words, cwd, shellGlobs, firstCall, expandJoin, joined, lastIsSource, caretsRead, pastEnd: 0 };
   for (const match of command.matchAll(SHELL_FIRST_READERS)) {
     const location = secretInFirstReader(pass, match);
     if (location) return location;
@@ -349,8 +429,11 @@ function firstReadingPass(command, cwd, shellGlobs, bash, joined, copyLast) {
 
 // One reader of the first reading and its words (see firstReadingPass): a secret file it names or reads
 // under a folder, or null.
-function secretInFirstReader(pass, match) {
-  const { command, cwd, shellGlobs, firstCall, expandJoin, joined } = pass;
+function secretInFirstReader(pass, firstMatch) {
+  const { command, words, cwd, shellGlobs, firstCall, expandJoin, joined } = pass;
+  const stopped = pastQuotedStop(command, firstMatch, shellGlobs, pass.caretsRead);
+  const quotedStop = stopped !== firstMatch;
+  const match = words === command ? stopped : withWordsOf(words, stopped);
   // Only for a POSIX tool: a Windows program such as findstr expands a glob Bash left alone on its own,
   // against short names too, so `"e"*` can match .env (ENV~1) there. Only the command's first call (see
   // FIRST_JOIN_READER_CALL).
@@ -369,10 +452,11 @@ function secretInFirstReader(pass, match) {
   // with a redirection is never joined (see FIRST_JOIN_READER_CALL), so these words are split as they
   // always were.
   const end = match.index + match[0].length;
-  const past = match.index < pass.pastEnd ? "" : wordsPastRedirections(command, end);
-  if (match.index >= pass.pastEnd) pass.pastEnd = end + past.length;
+  const pastWritten = match.index < pass.pastEnd ? "" : wordsPastRedirections(command, end);
+  if (match.index >= pass.pastEnd) pass.pastEnd = end + pastWritten.length;
+  const past = words.slice(end, end + pastWritten.length);
   const args = past ? firstReadingWords(match[2] + past, null, []) : asRead;
-  const operands = firstReadingOperands(pass, match, { asRead, args, past, shellJoined });
+  const operands = firstReadingOperands(pass, match, { asRead, args, past, shellJoined, quotedStop });
   // Each operand is read as written and as each path it opens (see opensAs).
   for (const arg of new Set(operands)) {
     if (secretOperandOpened(arg, cwd, shellGlobs)) return arg;
@@ -381,8 +465,106 @@ function secretInFirstReader(pass, match) {
   return secretInReaderTargets(targets, match[1], cwd, shellGlobs);
 }
 
+// ---------- A stop inside a quote ----------
+
+// A word past the quote that the shell fills in: a variable or `$(…)`, a backtick, a brace list, PowerShell's
+// `(Get-Location)`, or cmd's `%CD%` and `!CD!`. Any of them may name the working folder (`$PWD`, `{src,.}`),
+// so such words keep the cut reading, a search of the whole folder.
+const SUBSTITUTION_START = /[$`(%{!]/;
+// The same inside a quote, where a bracket is only a letter.
+const QUOTED_SUBSTITUTION = /[$`%]/;
+
+// The first reading ends a reader's words at `|` or `)` even inside a quote, so `grep -rn 'a|b' src` read as
+// `grep -rn 'a`, a search of the whole folder. Where the stop sits inside a quote that starts a word and
+// closes later, the words run on past it to the next stop outside quotes. The readers matched after the stop
+// are still read, so a reader inside the quote stays checked. Not for a double quote holding `$(` or a
+// backtick, which Bash runs, nor a single quote where cmd may run the command (see cmdReadsDifferently),
+// which doesn't quote with it. In cmd's spelling (`caretsRead`), a single quote opening on `-` keeps the cut
+// words too: cmd took the caret out of `'^- a|b'` and splits at its `|`, so the whole `'- a|b'` is no word
+// any shell passes, and read as one it would be an option.
+// Anything else keeps the cut words.
+function pastQuotedStop(command, match, shellGlobs, caretsRead = false) {
+  const textStart = match.index + match[0].length - match[2].length;
+  const stopAt = match.index + match[0].length;
+  if (!"|)".includes(command[stopAt] ?? "")) return match;
+  const singleQuotes = shellGlobs.kind !== "any" || !cmdCaretIn(command);
+  const cmdQuoteSafe = shellGlobs.kind !== "any";
+  const end = quotedStopEnd(command, textStart, stopAt, { singleQuotes, cmdQuoteSafe, caretsRead });
+  if (end === null) return match;
+  const extra = command.slice(stopAt, end);
+  const longer = [match[0] + extra, match[1], match[2] + extra];
+  longer.index = match.index;
+  return longer;
+}
+
+// Whether cmd's escape is in the command (see cmdReadsDifferently), worked out once for the last command
+// asked about: a command with thousands of readers asks once per reader.
+let cmdCaretSeen = { command: null, caret: false };
+function cmdCaretIn(command) {
+  if (cmdCaretSeen.command !== command) cmdCaretSeen = { command, caret: cmdReadsDifferently(command).caret };
+  return cmdCaretSeen.caret;
+}
+
+// Where the words end once a quote open at `stopAt` closes: the next `;&|)` or backtick outside quotes, or
+// the text's end. Null when `stopAt` isn't inside such a quote, or when a word past it is filled in by the
+// shell (see SUBSTITUTION_START). Null too past a line break or a `<<<` before the stop: a here-document's
+// body and a here-string's text are given to the reader, not words of its own, so a quote in them can't
+// carry its words past the stop. `$'...'` opens no quote this loop sees, so the `<<<` is what marks it.
+function quotedStopEnd(command, textStart, stopAt, { singleQuotes, cmdQuoteSafe, caretsRead }) {
+  let quote = null;
+  let opened = false;
+  for (let at = textStart; at < command.length; at += 1) {
+    const letter = command[at];
+    if (quote) {
+      if (letter === quote) quote = null;
+      continue;
+    }
+    if (at === stopAt && !opened) return null;
+    if (at < stopAt && endsCommandLine(command, at)) return null;
+    if (at < stopAt && command.startsWith("<<<", at)) return null;
+    if (at > stopAt && SUBSTITUTION_START.test(letter)) return null;
+    if (at >= stopAt && SHELL_OLD_STOPS.includes(letter)) return at;
+    // A `~` that starts a word is a folder the shell fills in (`~-`, `~+`), like `$OLDPWD`.
+    if (at > stopAt && letter === "~" && /\s/.test(command[at - 1])) return null;
+    const wordStart = at === textStart || /[\s=]/.test(command[at - 1]);
+    const quoteHere = letter === '"' || (letter === "'" && singleQuotes);
+    if (!quoteHere || !wordStart) continue;
+    const close = command.indexOf(letter, at + 1);
+    if (close < 0) return null;
+    const inside = command.slice(at + 1, close);
+    if (letter === '"' && /\$\(|`|\\/.test(inside)) return null;
+    if (at > stopAt && QUOTED_SUBSTITUTION.test(inside)) return null;
+    if (letter === "'" && !cmdQuoteSafe && !cmdSplitHarmless(inside)) return null;
+    const opensStop = at < stopAt && close > stopAt;
+    if (opensStop && letter === "'" && caretsRead && inside.startsWith("-")) return null;
+    if (opensStop) opened = true;
+    quote = letter;
+  }
+  return opened ? command.length : null;
+}
+
+// Whether a line break outside quotes sits at `at` and ends the reader's command there. A quote on a later
+// line, such as a here-document body's `sh -c "cat .env | wc -l"`, is then no word of the reader's, and the
+// reader inside it was never matched on its own. A line joined with `\` goes on.
+function endsCommandLine(command, at) {
+  if (command[at] !== "\n") return false;
+  const before = command[at - 1] === "\r" ? at - 2 : at - 1;
+  return command[before] !== "\\";
+}
+
+// Whether cmd, which may run a Cursor command and doesn't quote with `'`, splitting a single-quoted run at its
+// `|` would start no program: one `|` at most, with only letters, digits and `._-)` after it inside the quote,
+// so the word cmd would run ends in the quote (`b'`) and names no program. Then what the search prints goes
+// nowhere.
+function cmdSplitHarmless(inside) {
+  const pipes = inside.split("|");
+  if (pipes.length > 2 || /[&<>]/.test(inside)) return false;
+  // cmd also parts words at `;`, `,` and `=`.
+  return pipes.length === 1 || /^[\w.)-]*$/.test(pipes[1]);
+}
+
 // The words a reader of the first reading opens as files.
-function firstReadingOperands(pass, match, { asRead, args, past, shellJoined }) {
+function firstReadingOperands(pass, match, { asRead, args, past, shellJoined, quotedStop }) {
   const { cwd, shellGlobs, lastIsSource } = pass;
   // A copy reads its sources, not the destination it writes, the last of its words that isn't a
   // redirection. A copy the command may rename first is read as any reader is (see COPY_RENAMED).
@@ -402,8 +584,10 @@ function firstReadingOperands(pass, match, { asRead, args, past, shellJoined }) 
   const exampleCopy = copy && shellGlobs.kind !== "bash" && !shellGlobs.copyRedefined;
   const template = exampleCopy ? templateCopySource(copyLine, false) : null;
   let operands;
+  const switched = copy && !past ? switchedCopySources(match, line, copyLine, shellGlobs, copyReading) : null;
   if (template) operands = [template];
   else if (copy && !cp && !shellGlobs.copyRedefined && copyCannotRun(copyLine)) operands = [copyLine[0].value];
+  else if (switched) operands = switched;
   else if (copy) {
     operands = sources(asRead).concat(
       past ? sources(withoutRedirections(args)) : [],
@@ -413,8 +597,87 @@ function firstReadingOperands(pass, match, { asRead, args, past, shellJoined }) 
     operands = unsearched(asRead)
       .concat(past ? unsearched(args) : [], shellJoined || [])
       .filter((arg) => !arg.startsWith("-"));
+    if (quotedStop) operands = operands.concat(optionFileValues(asRead, match[1]));
   }
   return operands;
+}
+
+// A search's options that name a file it opens, in their `=` form: grep's `--file=` and `--exclude-from=`
+// (and the shortest forms grep takes for them), rg's `--file=` and `--ignore-file=`. The spaced form's value
+// is already one of the words read, and this reads the `=` form the same way.
+const OPTION_FILE = {
+  grep: /^--(?:file|exclude-f(?:r(?:om?)?)?)=(.+)$/,
+  rg: /^--(?:file|ignore-file)=(.+)$/,
+};
+// The short options that take a value, so `-rnf.env` is `-r -n -f .env` and `-ef.env` is a pattern.
+const SHORT_VALUE_OPTIONS = { grep: "ABCDdefm", rg: "ABCEdefgjMmrTt" };
+
+function optionFileValues(words, reader) {
+  const tool = reader.toLowerCase();
+  const pattern = OPTION_FILE[tool];
+  if (!pattern) return [];
+  const values = [];
+  for (const written of words) {
+    // The shell drops the quotes, so `--file=.e"nv"` names .env.
+    const word = written.replace(/["']/g, "");
+    const option = pattern.exec(word);
+    if (option) values.push(option[1]);
+    const glued = gluedShortFile(word, SHORT_VALUE_OPTIONS[tool]);
+    if (glued) values.push(glued);
+  }
+  return values;
+}
+
+// The file named by `-f` with its value in the same word (`-f.env`, `-rnf.env`), or null. grep reads digits
+// as a context count, so `-5f.env` is `-5 -f .env`.
+function gluedShortFile(word, valueLetters) {
+  if (!/^-[^-]/.test(word)) return null;
+  for (let at = 1; at < word.length; at += 1) {
+    const letter = word[at];
+    if (!/[a-z0-9]/i.test(letter)) return null;
+    if (!valueLetters.includes(letter)) continue;
+    const value = word.slice(at + 1);
+    return letter === "f" && value ? value : null;
+  }
+  return null;
+}
+
+// What PowerShell's copy with its common switches reads, as in
+// `cp .env.example .env -ErrorAction SilentlyContinue`, or null. Read as a plain cp, the last word, a switch, would be
+// the destination and the real destination a source. Only for a copy alone on its line, in a shell
+// that may be PowerShell, with plain words: letters, digits and `._-:\/`, and `$true` or `$false` after a
+// colon. Copy-Item's own reading then names its sources (see copyItemArgs). cp may also be the POSIX cp,
+// which PowerShell runs outside Windows and Cursor's Bash runs, so its sources there are added unless it
+// refuses the words (see cpRefuses). Cursor's `copy` keeps the first reading, and so does Copy-Item written
+// in full.
+const PLAIN_COPY_WORD = /^(?:[\w.\\/:-]+(?::\$(?:true|false))?|\$(?:true|false))$/i;
+// Copy-Item takes two paths by place. With none named, a third stops it before it copies anything, as when
+// Guard also reads `-Confirm:$false` as `-Confirm $false`. Any prefix of a path parameter counts as naming
+// one.
+const COPY_PATH_PARAMETERS = ["path", "literalpath", "pspath", "lp", "destination"];
+
+function namesCopyPath(word) {
+  const parameter = /^-([a-z]+)(?::|$)/i.exec(word);
+  if (!parameter) return false;
+  const given = parameter[1].toLowerCase();
+  return COPY_PATH_PARAMETERS.some((name) => name.startsWith(given));
+}
+
+function switchedCopySources(match, line, copyLine, shellGlobs, copyReading) {
+  const posixCp = /^cp$/i.test(match[1]);
+  if (shellGlobs.kind === "bash" || shellGlobs.copyRedefined) return null;
+  if (!posixCp && shellGlobs.kind !== "powershell") return null;
+  if (match[2].trim() !== line.join(" ") || line.length < 3 || /^-item$/i.test(line[0])) return null;
+  if (!line.every((word) => PLAIN_COPY_WORD.test(word))) return null;
+  if (!line.some((word) => word.startsWith("-"))) return null;
+  const asCopyItem = copyItemArgs(copyLine);
+  if (asCopyItem.recurse) return null;
+  const pathsNamed = line.some(namesCopyPath);
+  const itemSources = !pathsNamed && asCopyItem.sources.length > 1 ? [] : asCopyItem.sources;
+  // `$true` or `$false` is a word to the POSIX cp either way: PowerShell's True, or Bash's empty variable.
+  const values = copyLine.map((word) => word.value.replace(/\$(?:true|false)$/i, ""));
+  const posixSources = posixCp && !cpRefuses(values) ? copiedSources(line, copyReading) : [];
+  return [...new Set([...itemSources, ...posixSources])];
 }
 
 // The folders a recursive reader of the first reading reads under.

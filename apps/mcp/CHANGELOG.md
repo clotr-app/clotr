@@ -3,6 +3,18 @@
 What changed in each version of Clotr MCP. It ships inside Clotr Guard's npm package, so each version names the Guard
 release that carries it.
 
+## 0.1.5
+
+Comes with Clotr Guard 0.1.5, which carries engine 1.6.5.
+
+- `clotr-mcp --print-config antigravity`, `--print-config opencode` and `--print-config openclaw` print snippets for
+  Antigravity's `mcp_config.json`, OpenCode's `opencode.json` and OpenClaw's `openclaw.json` (thanks to gilnett for
+  asking, #57).
+- `check_text` and `clean_text` find what engine 1.6.5 finds, like a password named in a sentence such as
+  `Is Harbor159 a good password?`.
+- `clotr-guard setup <tool> --mcp` adds this server to a tool's settings along with Guard's hooks, and
+  `remove <tool> --mcp` takes it out again.
+
 ## 0.1.4 (2026-11-27)
 
 Comes with Clotr Guard 0.1.4, which carries engine 1.6.4.

@@ -534,6 +534,8 @@ function addOwnHosts(hosts) {
     if (typeof own !== "string" || !own) continue;
     hosts.add(own.toLowerCase());
     if (domain && !own.includes(".")) hosts.add(`${own.toLowerCase()}.${domain}`);
+    // The local network answers for this computer's short name with `.local` on the end too.
+    hosts.add(`${own.toLowerCase().split(".")[0]}.local`);
   }
   try {
     for (const items of Object.values(os.networkInterfaces())) {

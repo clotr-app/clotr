@@ -175,17 +175,23 @@ test("check finds a key in a UTF-16 Japanese file without a mark that has a UTF-
   assertFound(checkBytes(t, bytes), AWS_KEY);
 });
 
-test("check still says it couldn't check those files when they hold no key", (t) => {
+test("check calls those files clean when they hold no key and read in full", (t) => {
   const clean = [
     Buffer.concat([le("# settings\r\nREGION=eu-west-1\r\n"), utf8("MODE=dev\nLOG=info\nCOLOR=auto\n")]),
     le("यह फ़ाइल सेटिंग्स रखती है और इसमें कुछ और नहीं है\r\n"),
     be("# settings\r\nREGION=eu-west-1\r\n"),
-    Buffer.concat([le("# 設定ファイル\r\n名前=東京の設定です"), utf8("MODE=dev\n")]),
   ];
   for (const bytes of clean) {
     const result = checkBytes(t, bytes);
-    assert.deepStrictEqual([result.status, result.stdout], [2, ""], result.stderr);
+    assert.deepStrictEqual([result.status, result.stdout], [0, ""], result.stderr);
   }
+});
+
+test("check says it couldn't check one with a part it can't read, when it holds no key", (t) => {
+  // The UTF-8 line leaves the Japanese UTF-16 a byte out of step, so part of it isn't read as written.
+  const bytes = Buffer.concat([le("# 設定ファイル\r\n名前=東京の設定です"), utf8("MODE=dev\n")]);
+  const result = checkBytes(t, bytes);
+  assert.deepStrictEqual([result.status, result.stdout], [2, ""], result.stderr);
 });
 
 // 16-bit binaries whose zero bytes sit almost all on one side of each byte pair, like unmarked UTF-16. `check` gives

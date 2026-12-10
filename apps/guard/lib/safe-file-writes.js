@@ -30,7 +30,8 @@ function atomicWriteFile(file, contents, options = {}) {
   }
 }
 
-function readConfigFile(file, maxBytes = MAX_SETTINGS_BYTES) {
+// keepBom keeps a UTF-8 byte order mark at the start of the text, for a file written back as text.
+function readConfigFile(file, maxBytes = MAX_SETTINGS_BYTES, { keepBom = false } = {}) {
   const before = fs.lstatSync(file);
   if (!before.isFile() || before.isSymbolicLink() || before.size > maxBytes) throw new Error("unsafe-settings-file");
   const descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
@@ -47,7 +48,10 @@ function readConfigFile(file, maxBytes = MAX_SETTINGS_BYTES) {
       count += read;
     }
     if (count > maxBytes) throw new Error("unsafe-settings-file");
-    return { content: new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, count)), stat: opened };
+    return {
+      content: new TextDecoder("utf-8", { fatal: true, ignoreBOM: keepBom }).decode(buffer.subarray(0, count)),
+      stat: opened,
+    };
   } finally {
     fs.closeSync(descriptor);
   }

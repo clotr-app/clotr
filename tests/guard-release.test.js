@@ -10,6 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { build } = require("../tools/engine-bundle.js");
+const { hookCommandWords } = require("../apps/guard/lib/setup/hook-command-reader.js");
 
 const ROOT = path.join(__dirname, "..");
 const GUARD = path.join(ROOT, "apps", "guard");
@@ -142,9 +143,9 @@ test("a clean check says Nothing found. in a terminal and stays silent when pipe
   assert.equal(run(["check"], "A clean prompt").stdout, "");
 });
 
-test("Guard 0.1.4 and the engine carry keywords, Guard's own folder and homepage, and the MCP registry name", () => {
+test("Guard 0.1.5 and the engine carry keywords, Guard's own folder and homepage, and the MCP registry name", () => {
   const guard = guardPackage();
-  assert.equal(guard.version, "0.1.4");
+  assert.equal(guard.version, "0.1.5");
   assert.deepEqual(guard.keywords, [
     "secrets",
     "credentials",
@@ -257,9 +258,13 @@ test("the Claude Code plugin registers the same prompt hook setup writes, throug
   assert.equal(handler.timeout, written[0].hooks[0].timeout);
   // The plugin uses npx because it doesn't have a stable local script path; its action and options match setup's
   // direct command and args form.
+  // Setup's hook wraps Node in a crash step on macOS and Linux and in cmd.exe on Windows, so its words are
+  // read the way setup reads its own hooks back.
   const [command] = written[0].hooks;
-  assert.equal(handler.command, `npx -y clotr-guard@${guard.version} ${command.args.slice(1).join(" ")}`);
-  assert.deepEqual(command.args.slice(1), ["hook", "claude", "--min-severity", "medium"]);
+  const words = hookCommandWords(command, os.tmpdir(), "claude");
+  assert.ok(words, JSON.stringify(command));
+  assert.equal(handler.command, `npx -y clotr-guard@${guard.version} ${words.slice(2).join(" ")}`);
+  assert.deepEqual(words.slice(2), ["hook", "claude", "--min-severity", "medium"]);
   const readme = fs.readFileSync(path.join(GUARD, "plugin", "README.md"), "utf8");
   assert.ok(readme.includes(`npx -y clotr-guard@${guard.version} --version`), "the README warms the same version");
 });

@@ -2,6 +2,7 @@
 /* global require, module */
 
 const { isSecretFile } = require("../secret-files.js");
+const { SHELL_READER_NAMES } = require("./file-reading-commands.js");
 
 // ---------- Copies ----------
 
@@ -192,9 +193,10 @@ const SPLAT_PAIR =
 // assignment and then Copy-Item with plain words, so nothing in between can change the variable and no quote
 // or group can hide another command.
 function splatLiteral(command) {
-  const match = /^\s*\$(\w+)\s*=\s*@\{([^{}]*)\}[^\S\r\n]*(?:;|\r?\n)\s*Copy-Item[^\S\r\n]+[\w.\\/:@ \t-]*$/i.exec(
-    command,
-  );
+  // The blank run after Copy-Item is taken whole, in a lookahead that gives none of it back. A long run
+  // that ends in another sign then fails in one pass, where two blank parts sharing it would try every split.
+  const match =
+    /^\s*\$(\w+)\s*=\s*@\{([^{}]*)\}[^\S\r\n]*(?:;|\r?\n)\s*Copy-Item(?=([^\S\r\n]+))\3[\w.\\/:@ \t-]*$/i.exec(command);
   if (!match) return null;
   const keys = [];
   // A `;` inside a quoted value splits it into lines that aren't pairs, so that hashtable isn't read.
@@ -247,6 +249,14 @@ const BASH_COMMAND_START = COMMAND_START + String.raw`(?:\\?` + BUILTIN_RUNNER +
 // `hash`, `hash -r` and `hash -d` point nothing anywhere new.
 const HASH_PATH = String.raw`hash(?:[^\S\r\n]+-[a-z]+)*[^\S\r\n]+-[a-z]*p`;
 
+// doskey defining a macro, past its switches: `doskey copy=type $2`, `doskey /exename=cmd.exe cp=type $*`.
+const DOSKEY_MACRO = String.raw`doskey(?:[^\S\r\n]+\/\S*)*[^\S\r\n]+[^\s\/=]+=`;
+
+// A doskey macro that may make a copy print what it's given: one that runs a reader first, `doskey copy=type
+// $2`, whatever its name. A macro that runs dir or echo first (`doskey ll=dir`) leaves the copy as it was.
+const DOSKEY_READER = String.raw`[^\S\r\n]*["']?@?(?:` + SHELL_READER_NAMES + String.raw`)(?![\w-])`;
+const DOSKEY_COPY_MACRO = DOSKEY_MACRO + DOSKEY_READER;
+
 // Whether a command may define a function or alias that a copy then runs as: a function, filter or workflow,
 // PowerShell's or Bash's, whatever its name, Bash's `cp()`, PowerShell's function and alias drives
 // (`Set-Item function:copy`), an alias command, or Bash's hash -p, on their own or through builtin, command
@@ -262,9 +272,138 @@ const COPY_RENAMED = new RegExp(
     COMMAND_START + String.raw`(?:sal|nal|ipal)\s`,
     BASH_COMMAND_START + String.raw`alias\s`,
     BASH_COMMAND_START + HASH_PATH,
+    COMMAND_START + DOSKEY_COPY_MACRO,
   ].join("|"),
   "i",
 );
+
+// ---------- Renames with quotes or in a case branch ----------
+
+// A quote opening code a shell runs, after a shell's `-c` (`bash -c '…'`, `sh -lc "…"`) or `eval`. Other
+// quoted text, as in `git commit -m "case x in x) hash -p"` or `grep "alias" src/`, runs nothing.
+const CODE_QUOTE = String.raw`(?:\b(?:ba|z|da|k)?sh(?:[^\S\r\n]+-\w+)*[^\S\r\n]+-\w*c|\beval)[^\S\r\n]+['"]`;
+
+// Where Bash's `case` can start: a separator, a group, a backtick, a keyword, or a quote that opens code. It
+// needs its word and `in` (`case "$1" in`), so prose like `(case where)` isn't one.
+const CASE_START = new RegExp(
+  String.raw`(?:^|[;&|{(\x60\r\n\u2028\u2029]|` +
+    CODE_QUOTE +
+    "|" +
+    BASH_KEYWORD +
+    String.raw`)[^\S\r\n]*(case[^\S\r\n]+\S+\s+in\s)`,
+  "i",
+);
+
+// Whether a command may make a copy print what it's given (see COPY_RENAMED), also when a rename word is
+// split by quotes or backslashes (`"hash" -p`, `h''ash -p`, `hash "-p"`, `$'hash'`), or sits after a case
+// pattern's `)` (`case x in x) hash -p /usr/bin/cat cp;; esac`).
+function copyRenamedIn(command) {
+  if (renamedAsWritten(command)) return true;
+  const found = CASE_START.exec(command);
+  if (!found) return false;
+  // The case word itself, past the separator or quote before it.
+  const caseAt = found.index + found[0].length - found[1].length;
+  // From the first case to its last esac, a `)` starts a command the way a `;` does.
+  const esacAt = command.lastIndexOf("esac");
+  const end = esacAt > caseAt ? esacAt : command.length;
+  return renamedAsWritten(withPatternEnds(command.slice(caseAt, end)));
+}
+
+// The case text with each `)` outside quotes made a `;`. A `)` in quoted text, as in `printf 'x) alias y'`,
+// stays.
+function withPatternEnds(text) {
+  let quote = "";
+  let out = "";
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at];
+    if (char === "\\" && quote !== "'") {
+      out += text.slice(at, at + 2);
+      at += 1;
+      continue;
+    }
+    if (quote) {
+      if (char === quote) quote = "";
+    } else if (char === "'" || char === '"') {
+      quote = char;
+    }
+    out += char === ")" && !quote ? ";" : char;
+  }
+  return out;
+}
+
+// COPY_RENAMED on the text as written, and with its quotes and backslashes taken out, once as they are and
+// once with a quote that opens code read as a command start (`bash -c '"hash" -p …'`).
+function renamedAsWritten(text) {
+  if (COPY_RENAMED.test(text)) return true;
+  if (!/['"\\\x60]/.test(text)) return false;
+  if (RENAMED_UNQUOTED.test(withoutQuotes(text))) return true;
+  return RENAMED_UNQUOTED.test(withoutQuotes(text.replace(CODE_OPENER, "$&;")));
+}
+
+// The rename words read with quotes taken out: Bash's alias, hash -p, function and `cp()`. PowerShell's drive
+// names are left out, since a quoted key like `{"alias": 1}` reads as `alias:` once its quotes are gone.
+const RENAMED_UNQUOTED = new RegExp(
+  [
+    COMMAND_START + String.raw`(?:function|filter|workflow)\s`,
+    String.raw`\b(?:Copy-Item|copy|cp|cpi)[^\S\r\n]*\([^\S\r\n]*\)`,
+    BASH_COMMAND_START + String.raw`alias\s`,
+    BASH_COMMAND_START + HASH_PATH,
+  ].join("|"),
+  "i",
+);
+
+// A quote that opens code, or a backtick, which the `;` after it makes a command start.
+const CODE_OPENER = new RegExp(CODE_QUOTE + "|\x60", "gi");
+// A run of quotes and backslashes, with the `$` of `$'…'`.
+const QUOTE_RUN = /(?:\$(?=['"])|['"\\])+/g;
+
+// The text with its quote runs taken out, so a word split by them reads whole: `h''ash`, `hash "-p"`.
+function withoutQuotes(text) {
+  return text.replace(QUOTE_RUN, "");
+}
+
+// ---------- doskey macros ----------
+
+// A doskey command that defines a macro: `doskey copy=type $2 $T copy .env.example .env`. It ends at the
+// line's end or at a `;`, `|` or `&`, where the shell starts its next command. It also ends at a `(`, `{` or
+// backtick, since `$( )`, `@( )`, `<( )` and a backtick run a command while the shell builds doskey's
+// arguments, so a `$t` there is a variable. PowerShell's escaped `$T` (a backtick before `$`) stays in the
+// macro.
+// In Bash a backtick always runs a command. The text also ends at a `<` there, since the file after it is
+// opened for doskey's input.
+const DOSKEY_TEXT = String.raw`(?:[^;|&({\x60\r\n\u2028\u2029]|\x60(?=\$))*`;
+const BASH_DOSKEY_TEXT = String.raw`[^;|&({<\x60\r\n\u2028\u2029]*`;
+// Where a doskey command starts in Bash. Bash's quoted text runs nothing unless a shell's `-c` or eval runs
+// it, so a doskey line that printf or echo writes stays text.
+const BASH_DOSKEY_START =
+  String.raw`(?:^|[;&|{(\r\n\u2028\u2029]|` + CODE_QUOTE + "|" + BASH_KEYWORD + String.raw`)[^\S\r\n]*`;
+const DOSKEY_LINE = new RegExp(COMMAND_START + DOSKEY_MACRO + DOSKEY_TEXT, "gi");
+const BASH_DOSKEY_LINE = new RegExp(BASH_DOSKEY_START + DOSKEY_MACRO + BASH_DOSKEY_TEXT, "gi");
+// doskey's `$T`, not the start of a PowerShell variable like `$target`.
+const DOSKEY_SEPARATOR = /\$t(?!\w)/gi;
+
+// The command with doskey's `$T`, its command separator, read as `; ` in a doskey macro. Same length, so
+// places in the text stay where they were. `dialects` are the shells that may run it; Bash's own reading is
+// used only when Bash is the one shell.
+function doskeySeparated(command, dialects = ["powershell"]) {
+  if (!/doskey/i.test(command)) return command;
+  const bashOnly = dialects.length === 1 && dialects[0] === "bash";
+  const line = bashOnly ? BASH_DOSKEY_LINE : DOSKEY_LINE;
+  return command.replace(line, (macro) => macro.replace(DOSKEY_SEPARATOR, "; "));
+}
+
+// ---------- Removed aliases ----------
+
+// PowerShell's Remove-Item and its aliases on the function or alias drive, which take a name away and give it
+// nothing to run: `Remove-Item alias:cpi`.
+const REMOVE_ITEM = String.raw`\b(?:Remove-Item|ri|rm|rmdir|rd|del|erase)`;
+const DRIVE_REMOVAL = new RegExp(REMOVE_ITEM + String.raw`[^\S\r\n]+(?:-\w+[^\S\r\n]+)*(?:function|alias):`, "gi");
+
+// Whether a command may rename PowerShell's cpi first (see copyRenamedIn), with a removal from the function
+// or alias drive left out. cpi is only read where this says yes, so a removal alone doesn't make it read.
+function copyItemRenamedIn(command) {
+  return copyRenamedIn(command.replace(DRIVE_REMOVAL, " "));
+}
 
 // Whether this reader is a copy the command may rename first (see COPY_RENAMED). A caller that doesn't say
 // gets yes.
@@ -391,6 +530,9 @@ module.exports = {
   splatLiteral,
   COPY_REDEFINED,
   COPY_RENAMED,
+  copyRenamedIn,
+  copyItemRenamedIn,
+  doskeySeparated,
   copyMayBeRenamed,
   CP_SHORT_OPTIONS,
   CP_LONG_VALUES,

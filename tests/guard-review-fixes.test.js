@@ -1,5 +1,5 @@
-// Regressions from the 26 Oct review of Guard and the VS Code extension. Sample values are assembled at run time, so
-// this file holds no whole made-up credential.
+// Regression tests for Guard and the VS Code extension. Sample values are assembled at run time, so this file holds
+// no whole made-up credential.
 const test = require("node:test");
 const assert = require("node:assert");
 const crypto = require("crypto");
@@ -368,14 +368,20 @@ test("setup upgrades the old Claude Read matcher and remove recognizes either ma
       },
     }),
   );
-  const guardHooks = () =>
-    JSON.stringify(JSON.parse(fs.readFileSync(settingsFile, "utf8")).hooks || {}).split("clotr-guard.js").length - 1;
+  // Remove deletes a file left holding nothing, which has no hooks either.
+  const guardHooks = () => {
+    if (!fs.existsSync(settingsFile)) return 0;
+    const hooks = JSON.parse(fs.readFileSync(settingsFile, "utf8")).hooks || {};
+    return JSON.stringify(hooks).split("clotr-guard.js").length - 1;
+  };
   const before = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
   assert.equal(before.hooks.PreToolUse[0].matcher, "Read");
   guard.updateSettings("claude", { home, cwd: home });
   const afterSetup = JSON.parse(fs.readFileSync(settingsFile, "utf8")).hooks;
+  // The hook on a Mac or Linux PC names the script twice, so count hook entries, not mentions.
+  const promptHooks = afterSetup.UserPromptSubmit.flatMap((group) => group.hooks);
   assert.strictEqual(
-    JSON.stringify(afterSetup.UserPromptSubmit).split("clotr-guard.js").length - 1,
+    promptHooks.filter((hook) => JSON.stringify(hook).includes("clotr-guard.js")).length,
     1,
     "setup replaces the 0.1.0 prompt hook instead of adding a second",
   );

@@ -31,29 +31,41 @@ function tempDir(t, prefix) {
   return dir;
 }
 
-// A folder holding a `git` that is Node itself, which waits and never answers. NODE_OPTIONS loads the wait only into a
+// On Windows the stand-in is Node itself as git.exe, and Node takes the options Guard puts before Git's
+// command (`--no-pager -c …`) as its own, so the tests that use it run off Windows only.
+const NODE_STAND_IN = process.platform === "win32" && "the stand-in Git can't take Git's leading options on Windows";
+
+// A folder holding a `git` that runs Node, which waits and never answers. NODE_OPTIONS loads the wait only into a
 // process started as `git`, and each one writes its process id beside it so the test can see it was ended. Given
 // `realGit`, it waits `waitMs` and then runs the real Git with the same arguments, like a Git slow to start.
 function slowGit(t, { waitMs = STAND_IN_WAIT_MS, realGit } = {}) {
   // Removed after the stand-ins are ended (below), since the after hooks run in the order they were added.
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-slow-git-"));
   const git = path.join(bin, process.platform === "win32" ? "git.exe" : "git");
-  try {
-    fs.linkSync(process.execPath, git);
-  } catch {
-    fs.copyFileSync(process.execPath, git);
+  const slow = path.join(bin, "slow.js");
+  if (process.platform === "win32") {
+    try {
+      fs.linkSync(process.execPath, git);
+    } catch {
+      fs.copyFileSync(process.execPath, git);
+    }
+  } else {
+    // Guard starts Git with options first (`--no-pager -c …`), which Node would take as its own, so off
+    // Windows the stand-in is a shell script that hands them to the wait as the script's arguments.
+    fs.writeFileSync(git, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(slow)} "$@"\n`);
   }
   fs.chmodSync(git, 0o755);
-  const slow = path.join(bin, "slow.js");
   fs.writeFileSync(
     slow,
-    `if (/^git(?:\\.exe)?$/i.test(require("path").basename(process.execPath))) {
+    `if (/^git(?:\\.exe)?$/i.test(require("path").basename(process.execPath)) || process.argv[1] === __filename) {
   require("fs").writeFileSync(require("path").join(${JSON.stringify(bin)}, "pid-" + process.pid), "");
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${waitMs});
   const realGit = ${JSON.stringify(realGit || null)};
   if (realGit) {
-    // Node takes the Git command for its script's name, so the command is that name's last part.
-    const args = [require("path").basename(process.argv[1]), ...process.argv.slice(2)];
+    // Run as Git's own name, Node takes the Git command for its script's name, so the command is that
+    // name's last part. Run from the shell stand-in, the script is this file and Git's arguments follow it.
+    const ranAsScript = process.argv[1] === __filename;
+    const args = ranAsScript ? process.argv.slice(2) : [require("path").basename(process.argv[1]), ...process.argv.slice(2)];
     const ran = require("child_process").spawnSync(realGit, args, { stdio: "inherit" });
     process.exit(ran.status ?? 1);
   }
@@ -126,7 +138,7 @@ function noteOf(stdout) {
 
 const LATE = /Git didn't answer in time/;
 
-test("the prompt hook answers in time when Git doesn't answer, and says so", (t) => {
+test("the prompt hook answers in time when Git doesn't answer, and says so", { skip: NODE_STAND_IN }, (t) => {
   const folder = tempDir(t, "clotr-git-folder-");
   const git = slowGit(t);
   const result = runGuard(["hook", "claude"], {
@@ -142,23 +154,27 @@ test("the prompt hook answers in time when Git doesn't answer, and says so", (t)
   for (const pid of git.pids()) assert.equal(running(pid), false, `Git ${pid} was left running`);
 });
 
-test("the shell hook answers in time when Git doesn't answer, and lets a plain command through with a note", (t) => {
-  const folder = tempDir(t, "clotr-git-folder-");
-  const git = slowGit(t);
-  const result = runGuard(["shell", "claude"], {
-    cwd: folder,
-    env: environment(t, git),
-    input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "echo hello" }, cwd: folder }),
-  });
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.elapsed < ANSWER_WITHIN_MS, `answered in ${result.elapsed} ms`);
-  assert.match(noteOf(result.stdout), LATE);
-  assert.doesNotMatch(result.stdout, /"deny"/);
-  assert.ok(git.pids().length > 0, "the stand-in Git was asked");
-  for (const pid of git.pids()) assert.equal(running(pid), false, `Git ${pid} was left running`);
-});
+test(
+  "the shell hook answers in time when Git doesn't answer, and lets a plain command through with a note",
+  { skip: NODE_STAND_IN },
+  (t) => {
+    const folder = tempDir(t, "clotr-git-folder-");
+    const git = slowGit(t);
+    const result = runGuard(["shell", "claude"], {
+      cwd: folder,
+      env: environment(t, git),
+      input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "echo hello" }, cwd: folder }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.elapsed < ANSWER_WITHIN_MS, `answered in ${result.elapsed} ms`);
+    assert.match(noteOf(result.stdout), LATE);
+    assert.doesNotMatch(result.stdout, /"deny"/);
+    assert.ok(git.pids().length > 0, "the stand-in Git was asked");
+    for (const pid of git.pids()) assert.equal(running(pid), false, `Git ${pid} was left running`);
+  },
+);
 
-test("the shell hook still stops a secret read when Git doesn't answer", (t) => {
+test("the shell hook still stops a secret read when Git doesn't answer", { skip: NODE_STAND_IN }, (t) => {
   const folder = tempDir(t, "clotr-git-folder-");
   fs.writeFileSync(path.join(folder, ".env"), "PLACEHOLDER=1\n");
   const git = slowGit(t);
@@ -191,7 +207,7 @@ test("with a Git that answers, the hooks add no note about Git", (t) => {
   assert.doesNotMatch(shell.stdout, LATE);
 });
 
-test("commit-check stops the commit and says why when Git doesn't answer", (t) => {
+test("commit-check stops the commit and says why when Git doesn't answer", { skip: NODE_STAND_IN }, (t) => {
   const repo = tempDir(t, "clotr-git-repo-");
   const plain = environment(t, null);
   for (const args of [
@@ -300,7 +316,7 @@ function smallProjectWithSources(t) {
 
 // Git's slowness is judged on the made-up clock, so a process the computer starts late isn't counted as Git's. Each
 // search asks Git once, about `.env`, and its 300 ms are well inside Guard's 2 seconds, so all 10 are checked.
-test("a content search in a small Git project is checked when Git is slow to start", (t) => {
+test("a content search in a small Git project is checked when Git is slow to start", { skip: NODE_STAND_IN }, (t) => {
   const repo = smallProjectWithSources(t);
   for (let ask = 0; ask < 10; ask++) {
     const result = searchOnStandInClock(t, repo, 300);
@@ -334,40 +350,48 @@ function mixedProject(t) {
 // the 2 seconds and the search may be held for time. Either way it ends inside the walk's own time plus Guard's 2
 // seconds of waiting on Git, and it is never let through.
 for (const waitMs of [300, 1000, 1900]) {
-  test(`with a Git ${waitMs} ms slow, a search that reaches a secret file is stopped or held, never let through`, (t) => {
-    const repo = mixedProject(t);
-    // With a Git that answers at once, the search is stopped and the file named.
-    const normal = runGuard(["read", "gemini"], { cwd: repo, env: environment(t, null), input: geminiSearch(repo) });
-    assert.match(normal.stdout, /"deny"/);
-    assert.match(normal.stdout, /config\/\.env\.production/);
-    const result = searchOnStandInClock(t, repo, waitMs);
-    assert.ok(result.gitStarts > 0, `the slow Git was asked: ${seen(result)}`);
-    const answers = waitMs === 300 ? ["stopped"] : ["stopped", "held"];
-    assert.ok(answers.includes(answerOf(result.stdout)), seen(result));
-    if (!HELD.test(result.stdout)) assert.match(result.stdout, /config\/\.env\.production/, seen(result));
-    assert.ok(result.elapsed < SEARCH_WALK_MAX_MS + GIT_TIMEOUT_MS, seen(result));
-    // One real run, with the real hook and a real stand-in Git: stopped or held, never let through.
-    const realGit = realGitPath();
-    assert.ok(realGit, "Git is on PATH");
-    const git = slowGit(t, { waitMs, realGit });
-    const real = runGuard(["read", "gemini"], { cwd: repo, env: environment(t, git), input: geminiSearch(repo) });
-    assert.equal(real.status, 0, real.stderr);
-    assert.ok(git.pids().length > 0, "the stand-in Git was asked");
-    const answer = answerOf(real.stdout);
-    assert.ok(["stopped", "held"].includes(answer), `real run: answer ${answer} in ${real.elapsed} ms`);
-  });
+  test(
+    `with a Git ${waitMs} ms slow, a search that reaches a secret file is stopped or held, never let through`,
+    { skip: NODE_STAND_IN },
+    (t) => {
+      const repo = mixedProject(t);
+      // With a Git that answers at once, the search is stopped and the file named.
+      const normal = runGuard(["read", "gemini"], { cwd: repo, env: environment(t, null), input: geminiSearch(repo) });
+      assert.match(normal.stdout, /"deny"/);
+      assert.match(normal.stdout, /config\/\.env\.production/);
+      const result = searchOnStandInClock(t, repo, waitMs);
+      assert.ok(result.gitStarts > 0, `the slow Git was asked: ${seen(result)}`);
+      const answers = waitMs === 300 ? ["stopped"] : ["stopped", "held"];
+      assert.ok(answers.includes(answerOf(result.stdout)), seen(result));
+      if (!HELD.test(result.stdout)) assert.match(result.stdout, /config\/\.env\.production/, seen(result));
+      assert.ok(result.elapsed < SEARCH_WALK_MAX_MS + GIT_TIMEOUT_MS, seen(result));
+      // One real run, with the real hook and a real stand-in Git: stopped or held, never let through.
+      const realGit = realGitPath();
+      assert.ok(realGit, "Git is on PATH");
+      const git = slowGit(t, { waitMs, realGit });
+      const real = runGuard(["read", "gemini"], { cwd: repo, env: environment(t, git), input: geminiSearch(repo) });
+      assert.equal(real.status, 0, real.stderr);
+      assert.ok(git.pids().length > 0, "the stand-in Git was asked");
+      const answer = answerOf(real.stdout);
+      assert.ok(["stopped", "held"].includes(answer), `real run: answer ${answer} in ${real.elapsed} ms`);
+    },
+  );
 }
 
-test("a content search is still held when Git doesn't answer, inside the hook's own limit", (t) => {
-  const repo = smallProject(t);
-  const git = slowGit(t);
-  const result = runGuard(["read", "gemini"], { cwd: repo, env: environment(t, git), input: geminiSearch(repo) });
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.elapsed < HOOK_CHECK_MAX_MS, `answered in ${result.elapsed} ms`);
-  assert.match(result.stdout, /"deny"/);
-  assert.match(result.stdout, HELD);
-  for (const pid of git.pids()) assert.equal(running(pid), false, `Git ${pid} was left running`);
-});
+test(
+  "a content search is still held when Git doesn't answer, inside the hook's own limit",
+  { skip: NODE_STAND_IN },
+  (t) => {
+    const repo = smallProject(t);
+    const git = slowGit(t);
+    const result = runGuard(["read", "gemini"], { cwd: repo, env: environment(t, git), input: geminiSearch(repo) });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.elapsed < HOOK_CHECK_MAX_MS, `answered in ${result.elapsed} ms`);
+    assert.match(result.stdout, /"deny"/);
+    assert.match(result.stdout, HELD);
+    for (const pid of git.pids()) assert.equal(running(pid), false, `Git ${pid} was left running`);
+  },
+);
 
 test("a search over many git-ignored secret files with a slow Git is held or checked inside the hook's own limit", (t) => {
   const repo = smallProject(t);

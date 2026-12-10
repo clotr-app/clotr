@@ -2,6 +2,46 @@
 
 What changed in each version of Clotr Guard and Clotr MCP, the MCP server that comes with it.
 
+## 0.1.5 (2026-12-10)
+
+Known issue: in Claude Code's PowerShell tool and in Cursor, a hidden listing filtered on the extension and piped to a
+reader is stopped when the folder holds a secret file, like `gci -Force | Where-Object { $_.Extension -eq '.md' } | gc`.
+0.1.4 runs it. Cursor also stops a filter on the name, like `Where-Object { $_.Name -like '*.md' }`.
+
+Known issue: in Claude Code, a note written with a here-document that holds a key now asks you first, where 0.1.4
+stopped it. In Cursor a note that only names `.env` is still stopped, as in 0.1.4.
+
+Known issue: a commit is slower when it stages a large binary, since Guard now reads it. A 16 MB archive alone takes
+about 1.3 s, up from about 0.2 s.
+
+- On Windows, a project hook for Codex CLI, Windsurf, Cursor or Gemini CLI checks your prompts even when your editor's
+  PATH is missing npm's folder. Setup writes a small launcher at `%APPDATA%\clotr\guard.cmd`, and the hook runs it
+  first. The project file still names nothing from your PC.
+- A project hook can be committed and works on a teammate's PC that has Guard. A teammate without Guard gets the
+  install line on each prompt. On a Mac or Linux PC that ran setup, the hook also works from an editor started from
+  the Dock.
+- A read through an add-on tool is stopped when any of its file fields names a secret file, like `filePath`, a
+  `file://` link or a list. A branch or note beside the file, like `fix/credentials`, no longer stops it.
+- A folder listing piped into a reader is stopped when it reaches a secret file, like `ls -a | grep env$ | xargs cat`
+  or `gci -Force | gc`, and `ls -a | grep md$ | xargs cat` still runs.
+- More reads of `.env` are stopped, like `bash <<< 'cat .env'`, `[IO.File]::ReadAllText('.env')`, `php .env`,
+  `git show HEAD:.env` and `grep -rn x docs | xargs cat .env`.
+- Fewer false alarms. In Claude Code a note your assistant writes that only names `.env`, like a `.gitignore` line,
+  runs again, and so do a comment, an `echo` or a pull request body that names it, `grep -i creds docs/notes.md`
+  and an `rg` search split over two lines.
+- A commit with a key like an AWS key in a staged image or database is stopped, and after a Node upgrade
+  `clotr-guard setup git` repairs the pre-commit hook.
+- `clotr-guard check` finds a key in UTF-16 piped in with no byte order mark and in a SQLite database.
+- If Guard crashes before it answers, Claude Code's hook on macOS and Linux stops the prompt or command and asks about
+  the read. Checks that could run long now answer in time and end any Git they started.
+- Guard never starts a program from your project by bare name, like a `git` or `rg` it ships, and your own hooks
+  never run a `node` found on PATH.
+- `clotr-guard status` shows what Guard set up in each tool, `setup <tool> --mcp` adds the MCP server with the hooks,
+  and `remove <tool> --mcp` takes it out again.
+- The engine is 1.6.5, up from 1.6.4. A password named in a sentence, like `Is Harbor159 a good password?`, is found.
+
+Every change in detail is in `apps/guard/docs/0.1.5-details.md` in the repo.
+
 ## 0.1.4 (2026-11-27)
 
 Known issue: a command that copies the example env file is stopped when it also has `alias`, `function` or `hash`

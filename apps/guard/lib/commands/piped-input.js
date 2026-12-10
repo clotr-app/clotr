@@ -23,8 +23,9 @@ function decodeInput(bytes) {
 }
 
 // A hook's input, read until it closes. Given a deadline (a Date.now() time), input still open then is given
-// up on with "stdin-late", and stdin is closed so the hook can exit once it has answered.
-function parseInput(maxBytes = MAX_STDIN_BYTES, deadline) {
+// up on with "stdin-late", whose `partial` is the text read so far, and stdin is closed so the hook can exit
+// once it has answered. `raw` gives the bytes undecoded, for `check` to read the way it reads a file.
+function parseInput(maxBytes = MAX_STDIN_BYTES, deadline, raw = false) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -32,7 +33,9 @@ function parseInput(maxBytes = MAX_STDIN_BYTES, deadline) {
     if (deadline !== undefined) {
       const timer = setTimeout(
         () => {
-          reject(new Error("stdin-late"));
+          const late = new Error("stdin-late");
+          late.partial = tooLarge ? "" : decodeInput(Buffer.concat(chunks));
+          reject(late);
           process.stdin.destroy();
         },
         Math.max(0, deadline - Date.now()),
@@ -51,7 +54,9 @@ function parseInput(maxBytes = MAX_STDIN_BYTES, deadline) {
       size += chunk.length;
     });
     process.stdin.on("end", () =>
-      tooLarge ? reject(new Error("stdin-too-large")) : resolve(decodeInput(Buffer.concat(chunks))),
+      tooLarge
+        ? reject(new Error("stdin-too-large"))
+        : resolve(raw ? Buffer.concat(chunks) : decodeInput(Buffer.concat(chunks))),
     );
     process.stdin.on("error", reject);
   });

@@ -148,7 +148,7 @@ function hookOutput(tool, outcome) {
   }
 
   const message = outcome.unfinished
-    ? `${unfinishedMessage(outcome.findings, "this prompt")} Shorten it or send it in smaller parts, or try again when the computer is less busy.`
+    ? `${unfinishedMessage(outcome.findings, outcome.what || "this prompt")} Shorten it or send it in smaller parts, or try again when the computer is less busy.`
     : blockMessage(outcome.findings);
   const belowMinimumNote = outcome.belowMinimumPresent
     ? "Clotr found details below the stop level; they will not stop this prompt."
@@ -171,7 +171,7 @@ function hookOutput(tool, outcome) {
   return { stdout: JSON.stringify({ decision: "block", reason: message }), stderr, code: 0 };
 }
 
-function readHookOutputBase(tool, outcome) {
+function readHookOutputBase(tool, outcome, { unattended = false } = {}) {
   if (outcome.internalError && !outcome.failed) {
     return hookOutput(tool, { ...outcome, boundary: outcome.boundary || "read" });
   }
@@ -224,13 +224,14 @@ function readHookOutputBase(tool, outcome) {
   if (tool === "windsurf") return { stderr: `${stderr}${message}`, code: 2 };
   if (tool === "cline") return { stdout: JSON.stringify({ cancel: true, errorMessage: message }), code: 0 };
   if (tool === "gemini") return { stdout: JSON.stringify({ decision: "deny", reason: message }), stderr, code: 0 };
+  const asks = tool === "claude" && !unattended;
   return {
     stdout: JSON.stringify({
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
-        // Claude Code asks the person; other answers would go only to the assistant.
-        permissionDecision: tool === "claude" ? "ask" : "deny",
-        permissionDecisionReason: tool === "claude" ? askMessage : message,
+        // Ask by default; unattended Claude runs get a reason they can act on.
+        permissionDecision: asks ? "ask" : "deny",
+        permissionDecisionReason: asks ? askMessage : message,
       },
     }),
     stderr,
@@ -260,37 +261,54 @@ function addVisibleLine(tool, output, line) {
   }
 }
 
-function readHookOutput(tool, outcome) {
-  const output = readHookOutputBase(tool, outcome);
+function readHookOutput(tool, outcome, options) {
+  const output = readHookOutputBase(tool, outcome, options);
   return outcome.partial ? addVisibleLine(tool, output, PARTIAL_READ_MESSAGE) : output;
 }
 
-function boundaryOutput(tool, outcome, boundary) {
+function boundaryOutput(tool, outcome, boundary, { unattended = false } = {}) {
   // The shell hook stops a command whose check failed, with the words of a shell check that hit an error.
-  if (outcome.failed && boundary === "shell") return readHookOutput(tool, { ...SHELL_FAILED_OUTCOME });
+  if (outcome.failed && boundary === "shell") return readHookOutput(tool, { ...SHELL_FAILED_OUTCOME }, { unattended });
   if (outcome.internalError && !outcome.failed) return hookOutput(tool, { ...outcome, boundary });
   if (outcome.action !== "block") {
     return tool === "cursor" ? { stdout: JSON.stringify({ permission: "allow" }), code: 0 } : { stdout: "{}", code: 0 };
   }
-  if (outcome.secretFile) return readHookOutput(tool, { ...outcome, boundary });
+  if (outcome.secretFile) return readHookOutput(tool, { ...outcome, boundary }, { unattended });
+  // An unattended run is stopped, not asked, so its reason says so.
+  const stopped = tool === "claude" && unattended;
+  const errorEnd = stopped ? "so it was stopped" : "so it's asking first";
+  const unfinishedEnd = stopped ? "so it was stopped" : "so Clotr is asking first";
   const message = outcome.failed
-    ? `Clotr hit an error and couldn't check these ${boundary} arguments, so it's asking first.`
+    ? `Clotr hit an error and couldn't check these ${boundary} arguments, ${errorEnd}.`
     : outcome.unfinished
-      ? unfinishedMessage(outcome.findings, `these ${boundary} arguments`, "so Clotr is asking first")
+      ? unfinishedMessage(outcome.findings, `these ${boundary} arguments`, unfinishedEnd)
       : `Clotr found ${formatFindings(outcome.findings)} in these ${boundary} arguments.`;
   if (tool === "claude") {
     return {
       stdout: JSON.stringify({
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
-          permissionDecision: "ask",
-          permissionDecisionReason: `${message} Allow the call only if you want the assistant to send it.`,
+          permissionDecision: unattended ? "deny" : "ask",
+          permissionDecisionReason: unattended
+            ? message
+            : `${message} Allow the call only if you want the assistant to send it.`,
         },
       }),
       code: 0,
     };
   }
   return { stdout: JSON.stringify({ permission: "ask", user_message: message }), code: 0 };
+}
+
+// The answer a hook gives when its own check fails. The prompt and shell hooks stop, and the read
+// and tool hooks ask, or stop on an unattended run. Setup writes it into Claude Code's hook too,
+// for a crash before Guard can answer.
+function failedHookOutput(tool, action, { unattended = false } = {}) {
+  const failed = { action: "block", failed: true };
+  if (action === "read") return readHookOutput(tool, failed, { unattended });
+  if (action === "shell") return boundaryOutput(tool, failed, "shell", { unattended });
+  if (action === "tool") return boundaryOutput(tool, failed, "tool", { unattended });
+  return hookOutput(tool, failed);
 }
 
 function hookInputFailureOutput(tool, action, { tooLarge = false } = {}) {
@@ -344,6 +362,8 @@ function validHookEvent(action, tool, event) {
     const invocation = require("./file-read-check.js").readInvocation(tool, event);
     if (!invocation.args) return false;
     if (tool === "cline") return Boolean(invocation.name);
+    // An add-on server's read, like Gemini's `mcp_fs_read_file`, which the check reads by its name.
+    if (require("./file-read-tools.js").addOnFileRead(tool, invocation.name)) return true;
     const name = String(invocation.name || "")
       .toLowerCase()
       .split("__")
@@ -402,6 +422,7 @@ module.exports = {
   addVisibleLine,
   readHookOutput,
   boundaryOutput,
+  failedHookOutput,
   hookInputFailureOutput,
   validHookEvent,
 };

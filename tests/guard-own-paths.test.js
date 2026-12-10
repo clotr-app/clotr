@@ -25,10 +25,20 @@ function scratch() {
   return dirs;
 }
 
-function runCli(dirs, args) {
-  const env = { ...process.env, HOME: dirs.home, USERPROFILE: dirs.home, CLOTR_GUARD_DATA_DIR: dirs.data };
+function runCli(dirs, args, extraEnv = {}) {
+  const env = { ...process.env, HOME: dirs.home, USERPROFILE: dirs.home, CLOTR_GUARD_DATA_DIR: dirs.data, ...extraEnv };
   const result = spawnSync(process.execPath, [CLI, ...args], { cwd: dirs.cwd, env, encoding: "utf8" });
   assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
+}
+
+// A PATH with a folder holding clotr-guard and clotr-guard.cmd in front, so setup writes the project line that
+// runs Guard by name on every PC.
+function guardOnPathFolder(dirs) {
+  const folder = path.join(dirs.root, "bin");
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "clotr-guard"), "#!/bin/sh\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(folder, "clotr-guard.cmd"), "@ECHO off\r\n");
+  return `${folder}${path.delimiter}${process.env.PATH}`;
 }
 
 // Every Guard script a hook file names: a JSON args entry or a quoted word in a command or shell script.
@@ -39,18 +49,20 @@ function scriptsIn(text) {
   return [...found];
 }
 
+// A project's hooks name no path (they run the clotr-guard on PATH), so the person's own settings are where a
+// path is written.
 const SETUPS = [
-  { tool: "claude", args: ["setup", "claude", "--project"], file: [".claude", "settings.json"] },
-  { tool: "cursor", args: ["setup", "cursor", "--project"], file: [".cursor", "hooks.json"] },
+  { tool: "claude", args: ["setup", "claude"], file: [".claude", "settings.json"], inHome: true },
+  { tool: "cursor", args: ["setup", "cursor"], file: [".cursor", "hooks.json"], inHome: true },
   { tool: "git", args: ["setup", "git"], file: [".git", "hooks", "pre-commit"] },
 ];
 
-for (const { tool, args, file } of SETUPS) {
+for (const { tool, args, file, inHome } of SETUPS) {
   test(`${args.join(" ")} writes the path of Guard's own bin/clotr-guard.js, and managedHooks names it`, () => {
     const dirs = scratch();
     try {
       runCli(dirs, args);
-      const text = fs.readFileSync(path.join(dirs.cwd, ...file), "utf8");
+      const text = fs.readFileSync(path.join(inHome ? dirs.home : dirs.cwd, ...file), "utf8");
       const scripts = scriptsIn(text);
       assert.deepEqual(scripts, [CLI], tool);
       assert.equal(fs.existsSync(scripts[0]), true, tool);
@@ -58,7 +70,7 @@ for (const { tool, args, file } of SETUPS) {
         path.relative(path.resolve(__dirname, ".."), scripts[0]).split(path.sep).join("/"),
         "apps/guard/bin/clotr-guard.js",
       );
-      const managed = managedHooks(tool, { project: true, cwd: dirs.cwd, home: dirs.home });
+      const managed = managedHooks(tool, { project: !inHome, cwd: dirs.cwd, home: dirs.home });
       assert.ok(managed.length > 0, tool);
       for (const entry of managed) assert.equal(entry.script, CLI, tool);
     } finally {
@@ -73,17 +85,19 @@ test("Guard's own script and the VS Code copy count as Guard, a look-alike in an
   const dirs = scratch();
   const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "guard-own-paths-other-"));
   try {
-    runCli(dirs, ["setup", "claude", "--project"]);
-    const settings = path.join(dirs.cwd, ".claude", "settings.json");
+    runCli(dirs, ["setup", "claude"]);
+    const settings = path.join(dirs.home, ".claude", "settings.json");
     const written = fs.readFileSync(settings, "utf8");
     const lookAlike = path.join(elsewhere, "tools", "bin", "clotr-guard.js");
     fs.mkdirSync(path.dirname(lookAlike), { recursive: true });
     fs.copyFileSync(CLI, lookAlike);
     const scriptsWith = (script) => {
-      fs.writeFileSync(settings, written.replaceAll(JSON.stringify(CLI), JSON.stringify(script)));
-      return [
-        ...new Set(managedHooks("claude", { project: true, cwd: dirs.cwd, home: dirs.home }).map((e) => e.script)),
-      ];
+      // A Windows hook names the script as a JSON string, a Mac or Linux one as a quoted shell word.
+      const swapped = written
+        .replaceAll(JSON.stringify(CLI), JSON.stringify(script))
+        .replaceAll(`'${CLI}'`, `'${script}'`);
+      fs.writeFileSync(settings, swapped);
+      return [...new Set(managedHooks("claude", { cwd: dirs.cwd, home: dirs.home }).map((e) => e.script))];
     };
     assert.deepEqual(scriptsWith(CLI), [CLI]);
     assert.deepEqual(scriptsWith(VSCODE_CLI), [VSCODE_CLI]);
@@ -91,5 +105,28 @@ test("Guard's own script and the VS Code copy count as Guard, a look-alike in an
   } finally {
     fs.rmSync(dirs.root, { recursive: true, force: true });
     fs.rmSync(elsewhere, { recursive: true, force: true });
+  }
+});
+
+// The claude project hook on Windows names this PC's node and Guard instead, so there it names the script.
+// Cursor's runs clotr-guard.cmd on Windows.
+test("setup claude --project and setup cursor --project name no Guard script, and managedHooks names the command", () => {
+  for (const [tool, file] of [
+    ["claude", [".claude", "settings.json"]],
+    ["cursor", [".cursor", "hooks.json"]],
+  ]) {
+    const namesScript = tool === "claude" && process.platform === "win32";
+    const dirs = scratch();
+    try {
+      runCli(dirs, ["setup", tool, "--project"], { PATH: guardOnPathFolder(dirs) });
+      const written = scriptsIn(fs.readFileSync(path.join(dirs.cwd, ...file), "utf8"));
+      assert.deepEqual(written, namesScript ? [CLI] : [], tool);
+      const managed = managedHooks(tool, { project: true, cwd: dirs.cwd, home: dirs.home });
+      assert.ok(managed.length > 0, tool);
+      const command = process.platform === "win32" ? "clotr-guard.cmd" : "clotr-guard";
+      for (const entry of managed) assert.equal(entry.script, namesScript ? CLI : command, tool);
+    } finally {
+      fs.rmSync(dirs.root, { recursive: true, force: true });
+    }
   }
 });
