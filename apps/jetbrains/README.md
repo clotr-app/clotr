@@ -1,6 +1,6 @@
 # Clotr for JetBrains IDEs
 
-Version 0.1.3.
+Version 0.1.4.
 
 After you install Clotr, it flags credentials in open files as you edit.
 Credential checks are on by default, and card, card security code, gift card and bank numbers are checked with them.
@@ -51,7 +51,7 @@ Settings Sync leaves it out. A project that kept these choices in its workspace 
 time it opens. Detected values are not saved. Fingerprints in `.clotrignore` use a separate repository salt stored
 beside them, readable by anyone with access to the repository.
 
-If your team uses the plugin at work, I'd like to hear about it in [ADOPTERS.md](https://github.com/clotr-app/clotr/blob/main/ADOPTERS.md).
+If your team uses the plugin at work, I'd like to hear about it in [ADOPTERS.md](https://github.com/clotr-app/clotr/blob/main/docs/project/ADOPTERS.md).
 
 ## Stable and preview
 

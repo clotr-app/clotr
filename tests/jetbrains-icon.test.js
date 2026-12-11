@@ -1,4 +1,5 @@
-// The JetBrains plugin icons carry the app mark unchanged and the family's one corner disc from tools/make-icons.js.
+// The JetBrains plugin icons carry the app mark unchanged.
+// They add the family's one corner disc from tools/make-icons.js.
 "use strict";
 
 const test = require("node:test");
@@ -14,17 +15,17 @@ const inner = (svg) =>
     .replace(/^<svg [^>]*>/, "")
     .replace(/<\/svg>$/, "");
 
-// The app mark lives in apps/desktop, which a public export without Windows' source leaves out, so the checks that
-// need it skip there, as tests/brand-drift.test.js does.
+// The app mark lives in apps/desktop, which a public export without Windows' source leaves out.
+// The checks that need it skip there, as tests/brand-drift.test.js does.
 const hasAppMark = fs.existsSync(APP_MARK);
 
 for (const file of JETBRAINS_ICONS) {
   const name = path.basename(file);
   const svg = fs.readFileSync(file, "utf8");
 
-  test(`${name} carries the app mark unchanged`, (t) => {
+  test(`${name} carries the app mark unchanged`, (context) => {
     if (!hasAppMark) {
-      t.skip("this checkout has no apps folder");
+      context.skip("this checkout has no apps folder");
       return;
     }
     const nested = svg.match(/<svg x="0" y="0" width="128" height="128" viewBox="0 0 128 128">(.*?)<\/svg>/);
@@ -33,7 +34,7 @@ for (const file of JETBRAINS_ICONS) {
   });
 
   test(`${name} has the one corner disc and is what make-icons.js draws`, () => {
-    const circles = [...svg.matchAll(/<circle [^>]*>/g)].map((m) => m[0]);
+    const circles = [...svg.matchAll(/<circle [^>]*>/g)].map((match) => match[0]);
     assert.strictEqual(circles.length, 1, `${name} should have exactly one disc`);
     const attr = (k) => circles[0].match(new RegExp(`\\b${k}="([^"]+)"`))[1];
     assert.deepStrictEqual(

@@ -121,8 +121,8 @@ internal class GuardSetupDialog(
         }
     }
 
-    // One tool's dry run: what Guard would change, and a note when that assistant's settings folder isn't
-    // there.
+    // One tool's dry run, which says what Guard would change.
+    // It adds a note when that assistant's settings folder isn't there.
     private fun previewOne(cli: Path, cwd: Path, verb: String, tool: String, options: List<String>): String {
         val args = GuardSetup.commandArgs(verb, tool, options, dryRun = true)
         val result = GuardSetup.run(cli, args, cwd)

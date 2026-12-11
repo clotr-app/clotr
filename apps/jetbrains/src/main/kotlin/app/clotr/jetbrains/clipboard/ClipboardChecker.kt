@@ -37,8 +37,8 @@ sealed interface Hidden {
     class Clean(val text: String, val more: Int) : Hidden
 
     /**
-     * Hide it stopped (cancelled, or a piece still ran out of time) with lines `fromLine` to `toLine` not
-     * checked.
+     * Hide it stopped (cancelled, or a piece still ran out of time).
+     * Lines `fromLine` to `toLine` weren't checked.
      */
     class Unfinished(val fromLine: Int, val toLine: Int) : Hidden
 }
@@ -56,8 +56,8 @@ object ClipboardChecker {
     private const val SMALLEST_PIECE = 8 * 1024
     // How far a piece's edge moves to land on a line break, so a value on one line is never cut there.
     private const val LINE_REACH = 512
-    // The engine reads a private key longer than its overlap in one block up to this long, and so does Hide
-    // it.
+    // The engine reads a private key longer than its overlap in one block up to this long.
+    // Hide it does the same.
     private const val LONGEST_KEY = 64 * 1024
     private val KEY_BEGIN = Regex("-----[ \\t]*BEGIN (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?[ \\t]*-----(?!-)")
     private val KEY_END = Regex("-----[ \\t]*END (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?[ \\t]*-----(?!-)")
@@ -186,8 +186,8 @@ object ClipboardChecker {
         return pieces(text, from, text.length, PIECE, OVERLAP)
     }
 
-    // The key from `start` to its last line (or to the end of the text), or null when that's longer than
-    // LONGEST_KEY.
+    // The key from `start` to its last line (or to the end of the text).
+    // Null when that's longer than LONGEST_KEY.
     private fun readKeyBlock(engine: EngineBridge, text: String, start: Int): Pass? {
         val end = KEY_END.find(text, start)?.range?.last?.plus(1) ?: text.length
         if (end - start > LONGEST_KEY) return null
@@ -232,8 +232,8 @@ object ClipboardChecker {
     }
 
     /**
-     * An overlap before `stoppedAt`, moved back to a line's start when one is near, and never inside a
-     * surrogate pair.
+     * An overlap before `stoppedAt`, moved back to a line's start when one is near.
+     * It never lands inside a surrogate pair.
      */
     internal fun restartBefore(text: String, stoppedAt: Int): Int {
         if (stoppedAt <= OVERLAP) return 0
@@ -256,9 +256,7 @@ object ClipboardChecker {
         return if (newline >= from && newline >= at - LINE_REACH) newline + 1 else at
     }
 
-    /**
-     * The line, counting from 1, that `offset` is on; a newline at the very end starts no line of its own.
-     */
+    /** The line, counting from 1, that `offset` is on. A newline at the very end starts no line of its own. */
     internal fun lineOf(text: String, offset: Int): Int {
         val pastLastNewline = offset >= text.length && text.endsWith('\n')
         val end = if (pastLastNewline) text.length - 1 else minOf(offset, text.length)

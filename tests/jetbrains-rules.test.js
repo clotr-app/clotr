@@ -11,17 +11,17 @@ const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 
 // ---------- Finding the plugin's code ----------
 
-// Code is found by what it declares, not by its file's path, so a file can move or split without this test following
-// it. A lookup that finds nothing, or finds two files, fails, so a check can never pass on a file that isn't there.
+// Code is found by what it declares, so a file can move or split without this test following it.
+// A lookup that finds nothing, or finds two files, fails, so a check never passes on a file that isn't there.
 function mainSources() {
   const found = [];
-  const walk = (dir) => {
+  function walk(dir) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const file = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(file);
       else if (/\.(kt|java)$/.test(entry.name)) found.push({ file, text: fs.readFileSync(file, "utf8") });
     }
-  };
+  }
   walk(path.join(ROOT, "src", "main"));
   return found;
 }
@@ -36,18 +36,19 @@ function declaring(declaration) {
   return found[0].text;
 }
 
-// The files that declare these, each once, as one text: the code of one feature, however it's split into files.
+// The files that declare these, each once, as one text.
+// That's the code of one feature, however it's split into files.
 function feature(...declarations) {
   return [...new Set(declarations.map(declaring))].join("\n");
 }
 
-// The build makes the engine bundle from the manifest each time (clotrEngineBundle), so a build number typed into the
-// README would go stale with the next batch.
+// The build makes the engine bundle from the manifest each time (clotrEngineBundle).
+// A build number typed into the README would go stale with the next engine change.
 test("JetBrains shows its release version and leaves the engine build to the package", () => {
   const build = read("build.gradle.kts");
   const pluginVersion = build.match(/^version = "([^"]+)"/m)?.[1];
   const readme = read("README.md");
-  assert.equal(pluginVersion, "0.1.3");
+  assert.equal(pluginVersion, "0.1.4");
   assert.equal(readme.match(/^Version (\d+\.\d+\.\d+)\.$/m)?.[1], pluginVersion);
   assert.doesNotMatch(readme, /engine \d+\.\d+\.\d+/i);
   assert.match(build, /commandLine\("node", "tools\/engine-bundle\.js", "--out"/);
@@ -57,13 +58,13 @@ test("JetBrains shows its release version and leaves the engine build to the pac
 test("JetBrains app has no network clients or AI runtime dependencies", () => {
   const sourceRoot = path.join(ROOT, "src", "main");
   const sources = [];
-  const walk = (dir) => {
+  function walk(dir) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const file = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(file);
       else if (/\.(kt|kts|java)$/.test(entry.name)) sources.push(fs.readFileSync(file, "utf8"));
     }
-  };
+  }
   walk(sourceRoot);
   assert.doesNotMatch(sources.join("\n"), /java\.net|javax\.net|HttpClient|URLConnection|Socket\s*\(/);
   const dependencies = read("build.gradle.kts").toLowerCase();
@@ -93,7 +94,9 @@ test("JetBrains shows an unchecked file state when inspection cannot check it", 
 
 test("JetBrains hands text, salt and settings to the engine as arguments, never inside its source", () => {
   const engine = declaring("class EngineBridge");
-  const sources = [...engine.matchAll(/context\.eval\("js",\s*("""[\s\S]*?"""|"(?:[^"\\]|\\.)*")/g)].map((m) => m[1]);
+  const sources = [...engine.matchAll(/context\.eval\("js",\s*("""[\s\S]*?"""|"(?:[^"\\]|\\.)*")/g)].map(
+    (match) => match[1],
+  );
   assert.ok(sources.length >= 5, "the engine's functions are found");
   for (const source of sources) {
     assert.doesNotMatch(source, /\$/, "a Kotlin template would splice a value into JavaScript");
@@ -121,8 +124,9 @@ test("JetBrains finds Guard only where the person put it, and sets it up only in
   assert.match(guard, /"root", "-g"/);
   assert.match(guard, /fun showGuardSetup[\s\S]*?GuardSetup\.trusted\(project\)[\s\S]*?Messages\.showDialog\(/);
   assert.match(guard, /TrustedProjects\.isProjectTrusted/);
-  // The dialog only lays out choices: Guard and npm run after the person clicks. The dry run sits in its own helper,
-  // previewOne, so a call to that before doOKAction would start Guard too.
+  // The dialog only lays out choices. Guard and npm run after the person clicks.
+  // The dry run sits in its own helper, previewOne.
+  // So a call to that before doOKAction would start Guard too.
   const dialogFile = declaring("class GuardSetupDialog");
   const start = dialogFile.indexOf("class GuardSetupDialog");
   const end = dialogFile.indexOf("override fun doOKAction", start);
@@ -157,7 +161,7 @@ test("JetBrains status widget only uses its tooltip to report unchecked files", 
   assert.doesNotMatch(words, /^status\.tooltip=.*settings/im);
 });
 
-// The repo's own workflows, and in the fuller checkout this test came from, the public repo's copies beside them too.
+// The repo's own workflows, plus the public repo's copies under public/ in a checkout that keeps them.
 const workflowFiles = () =>
   [".github", path.join("public", ".github")]
     .map((dir) => path.join(__dirname, "..", dir, "workflows"))
@@ -165,7 +169,8 @@ const workflowFiles = () =>
     .flatMap((dir) => fs.readdirSync(dir).map((name) => path.join(dir, name)))
     .filter((file) => /\.ya?ml$/.test(file));
 
-// Every workflow that runs the plugin's Gradle wrapper: the JetBrains build, and CodeQL's build of its Kotlin.
+// Every workflow that runs the plugin's Gradle wrapper.
+// That's the JetBrains build and CodeQL's build of its Kotlin.
 test("each CI job that builds the plugin checks the committed Gradle wrapper before Gradle runs", () => {
   const workflows = workflowFiles().filter((file) =>
     /working-directory: apps\/jetbrains/.test(fs.readFileSync(file, "utf8")),
@@ -184,8 +189,9 @@ test("each CI job that builds the plugin checks the committed Gradle wrapper bef
   }
 });
 
-// CodeQL reads Kotlin only while it compiles. Its default setup scanned the plugin without a build and found none of
-// it, so the public repo's CodeQL workflow compiles the main and test sources itself, with nothing cached.
+// CodeQL reads Kotlin only while it compiles.
+// Its default setup scanned the plugin without a build and found none of it.
+// So the public repo's CodeQL workflow compiles the main and test sources itself, with nothing cached.
 test("CodeQL compiles the plugin's Kotlin itself instead of scanning it without a build", () => {
   const workflows = workflowFiles().filter((file) => path.basename(file) === "codeql.yml");
   assert.ok(workflows.length > 0, "no CodeQL workflow");
@@ -253,7 +259,8 @@ test("JetBrains checks credentials by default and keeps personal details opt-in"
   const preferences = declaring("class ClotrPreferences");
   assert.match(inspection, /personalDetailsInFiles/);
   assert.match(preferences, /var personalDetailsInFiles = false/);
-  // Card and bank numbers are in the engine's personal group but stay on, so the setting and the README say so.
+  // Card and bank numbers are in the engine's personal group but stay on.
+  // The setting and the README say so.
   assert.match(inspection, /MONEY_KINDS = setOf\("credit_card", "card_code", "gift_card", "bank_account"\)/);
   assert.match(
     read("src/main/resources/messages/ClotrBundle.properties"),
@@ -281,25 +288,25 @@ test("JetBrains uses the same default skip patterns as VS Code", () => {
   );
 });
 
-// The IDE only reads <add-to-group> inside the <action> it adds. Standing on its own under <actions> it's skipped
-// with a parser error, and the action exists but shows in no menu.
+// The IDE only reads <add-to-group> inside the <action> it adds. Standing on its own under <actions> it's
+// skipped with a parser error, and the action exists but shows in no menu.
 test("each JetBrains menu entry sits inside the action it adds, so the menus show it", () => {
   const xml = read("src/main/resources/META-INF/plugin.xml");
   const actions = xml.match(/<actions>([\s\S]*?)<\/actions>/)[1];
   const outside = actions.replace(/<action\b[^>]*?(?:\/>|>[\s\S]*?<\/action>)/g, "");
   assert.doesNotMatch(outside, /<add-to-group/);
-  const groupOf = (id) => {
+  function groupOf(id) {
     const start = actions.indexOf(`<action id="${id}"`);
     const entry = start < 0 ? "" : actions.slice(start, actions.indexOf("</action>", start));
     return entry.match(/<add-to-group group-id="([^"]+)"/)?.[1];
-  };
+  }
   assert.equal(groupOf("app.clotr.CheckSelection"), "EditorPopupMenu");
   assert.equal(groupOf("app.clotr.CheckClipboard"), "ToolsMenu");
   assert.equal(groupOf("app.clotr.GuardSetup"), "ToolsMenu");
 });
 
-// An action's menu label comes from the plugin's bundle under action.<id>.text; the IDE doesn't read a %key% in its
-// text attribute, and would show the key itself.
+// An action's menu label comes from the plugin's bundle under action.<id>.text.
+// The IDE doesn't read a %key% in its text attribute, and would show the key itself.
 test("each JetBrains action has its menu label in both languages", () => {
   const xml = read("src/main/resources/META-INF/plugin.xml");
   const ids = [...xml.matchAll(/<action id="([^"]+)"([^>]*)>/g)];

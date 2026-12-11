@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.4 (2026-12-10)
+
+- Engine 1.6.5 finds a password named in a plain sentence, like `Is Harbor159 a good password for my bank?` or "I
+  forgot my password, it was Maple268". A product or game name asked about the same way, like
+  `Is Windows11 a good password?`, stays quiet.
+- More passwords and keys under a camelCase setting are found, in a sentence, in inline code, on a `.env` line and in
+  XML, like `<DbPassword>Maple268</DbPassword>`. A value that only points at a secret stays quiet, like
+  `apiKey: user_id` or `authToken: /run/secrets/db_password`, where 0.1.3 warned.
+- A password under a dashed ref name is found, like `db-password-ref: Hollow!Crane44`, and a vault path under a ref
+  name, like `password_ref: prod/db/main`, stays quiet. In inline code a password under a dotted name is found too,
+  like `` `db.password.value='myMonkey'` ``.
+- The code in a sign-in, verify or reset link is found, like
+  `https://app.wibblecorp.io/auth/reset/Q8zR2LmX9vTn4KpWc7Yb`. A password in a link is covered whole when the link's
+  scheme name is long or the password is five or six words.
+- A password set through AWS Secrets Manager is found in more ways it's written, like `<SecretString>` in XML, Go's
+  `aws.String(…)`, the CLI's `--secret-string` and the output of `get-secret-value`.
+- A login code in backticks or a `<code>` tag before its name is found, like `` `482913` is my verification code ``,
+  and so is one 6-digit backup code after its label. "The backup codes page shows error code 404" stays quiet, where
+  0.1.3 warned.
+- With personal details on, more UK and Australian phone numbers are found after words like "ring me on" or "my
+  number is", like `0355506627` run together or a number said aloud with "nought" for a zero.
+
+Known issues: a few short values 0.1.3 warns on under a camelCase setting are quiet now, like `apiKey: ~/sunshine` or
+`licenseKey: SYZ0033-OX8-TNF23`. An algorithm's or a product's name under one on a config line can warn as a
+password, like `passwordEncoder: Argon2` or `authToken=SENTRY-Staging-Token`. As in 0.1.3, a link with `token=` in
+it, like an unsubscribe link, warns as a password, and a plain number after a login code and "and" gets a warning of
+its own.
+
 ## 0.1.3 (2026-11-28)
 
 Known issues: a path under a camelCase setting, like `authToken: /run/secrets/db_password`, gets a password warning,

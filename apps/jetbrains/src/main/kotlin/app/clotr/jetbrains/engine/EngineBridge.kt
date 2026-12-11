@@ -326,10 +326,7 @@ class EngineBridge private constructor(private val context: Context) : AutoClose
 
         // ---------- Lists the engine takes ----------
 
-        /**
-         * A JSON array of strings, for lists the engine takes,
-         * since a host list isn't readable from the guest.
-         */
+        /** A JSON array of strings for a list the engine takes, since a host list isn't readable from the guest. */
         internal fun jsonStrings(values: List<String>): String =
             values.joinToString(",", "[", "]") { value -> jsonString(value) }
 

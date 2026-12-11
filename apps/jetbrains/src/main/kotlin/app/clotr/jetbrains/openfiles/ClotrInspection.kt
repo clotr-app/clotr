@@ -155,8 +155,8 @@ class ClotrInspection : LocalInspectionTool() {
         // ---------- Where a copy stands ----------
 
         /**
-         * Whether `text[start, end)` isn't part of a longer word or number: no letter, digit or `_` runs on
-         * past it.
+         * Whether `text[start, end)` stands apart from a longer word or number.
+         * No letter, digit or `_` runs on past it.
          */
         fun standsAlone(text: String, start: Int, end: Int): Boolean {
             val joinedBefore = start > 0 && isWordChar(text[start - 1]) && isWordChar(text[start])

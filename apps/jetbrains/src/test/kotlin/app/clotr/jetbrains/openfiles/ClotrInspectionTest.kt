@@ -92,7 +92,7 @@ class ClotrInspectionTest : BasePlatformTestCase() {
         assertEquals(0, myFixture.doHighlighting().count { it.description?.contains("AWS Access Key") == true })
     }
 
-    // Found in a real IDE (27 Oct 2026): unticking a setting left the open editor's warnings until the tab was reopened.
+    // Unticking a setting has to clear the open editor's warnings without the tab being reopened.
     fun testSavingChangedSettingsRechecksOpenFiles() {
         myFixture.configureByText("Sample.kt", "val key = \"AKIA4HPQ7XZ2R6TWLJ3N\"")
         myFixture.doHighlighting()
