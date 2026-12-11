@@ -38,8 +38,8 @@ internal object GuardSetup {
         ?.takeIf { it.isAbsolute && Files.isRegularFile(it) }
 
     /**
-     * Guard in npm's global folder, where `npm install -g` or `npm link` puts it. Runs npm, so never on the
-     * UI thread.
+     * Guard in npm's global folder, where `npm install -g` or `npm link` puts it.
+     * It runs npm, so never on the UI thread.
      */
     fun globalCli(excludedRoot: Path? = null): Path? {
         val globalRoot = npmGlobalRoot(excludedRoot) ?: return null
@@ -143,8 +143,8 @@ internal object GuardSetup {
     }
 
     /**
-     * Every process Clotr starts comes through here, with an argument list and a time limit, off the UI
-     * thread.
+     * Every process Clotr starts comes through here, with an argument list and a time limit.
+     * It runs off the UI thread.
      */
     internal fun exec(command: List<String>, cwd: Path, timeoutSeconds: Long, home: Path? = null): GuardResult {
         checkOffUiThread("processes")

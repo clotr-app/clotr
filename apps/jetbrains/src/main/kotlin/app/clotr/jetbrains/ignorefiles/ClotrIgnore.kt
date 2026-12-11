@@ -109,8 +109,8 @@ object ClotrIgnore {
         return decoder.decode(ByteBuffer.wrap(bytes.array(), 0, bytes.position())).toString()
     }
 
-    // A newline at the end closes the last line rather than starting another, so it doesn't count toward the
-    // limit.
+    // A newline at the end closes the last line rather than starting another.
+    // So it doesn't count toward the limit.
     private fun tooManyLines(lines: List<String>, content: String): Boolean {
         val closingNewline = if (content.endsWith('\n')) 1 else 0
         return lines.size - closingNewline > MAX_LINES
@@ -162,8 +162,8 @@ object ClotrIgnore {
         return ClotrIgnoreConfig(salt = salt, fingerprints = fingerprints, rules = rules)
     }
 
-    // A rule line the way Git reads one: \# and \! start a plain # or !, # starts a comment, ! turns the rule
-    // around.
+    // A rule line the way Git reads one. \# and \! start a plain # or !.
+    // A # starts a comment, and ! turns the rule around.
     private fun parseRule(raw: String): ClotrIgnoreRule? {
         var pattern = raw
         var negate = false
@@ -406,8 +406,7 @@ object ClotrIgnore {
         }
     }
 
-    // Walks text once and says, for each position in `ends` (ascending), whether the rule matches text up to
-    // there.
+    // Walks text once and says whether the rule matches text up to each position in `ends` (ascending).
     private fun globMatchesAt(steps: List<GlobStep>, text: String, ends: IntArray): BooleanArray {
         val count = steps.size
         val matched = BooleanArray(ends.size)

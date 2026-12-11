@@ -60,12 +60,12 @@ internal fun showCheck(project: Project?, text: String) {
 // ---------- The result window ----------
 
 /**
- * `checkRest`: Hide it's check of the rest of `text`, for a check that stopped early. It runs off the UI
- * thread.
+ * `checkRest` is Hide it's check of the rest of `text`, for a check that stopped early.
+ * It runs off the UI thread.
  */
 internal fun showCheckResult(project: Project, text: String, result: ClipboardCheck, checkRest: () -> Hidden) {
-    // A check that ran out of time never says the text is clear: the part it didn't reach could hold
-    // anything.
+    // A check that ran out of time never says the text is clear.
+    // The part it didn't reach could hold anything.
     if (result.findings.isEmpty()) {
         val none = if (result.truncated) "found.partNone" else "found.none"
         Messages.showInfoMessage(project, ClotrBundle.message(none), "Clotr")

@@ -197,10 +197,7 @@ class ClotrProjectService(private val project: Project) : Disposable {
         refreshStatus()
     }
 
-    /**
-     * `partial`: the check stopped before the end of the file, so the file still counts as one Clotr couldn't
-     * check.
-     */
+    /** `partial` means the check stopped before the end of the file, so the file still counts as unchecked. */
     fun updateCount(path: String, value: Int, partial: Boolean = false) {
         counts[path] = value.coerceAtLeast(0)
         if (partial) uncheckedFiles.add(path) else uncheckedFiles.remove(path)

@@ -27,9 +27,8 @@ internal fun guardTitle(project: Project?): String =
 
 internal fun addGuardSettingsButton(panel: JPanel, show: (Project?) -> Unit = ::showGuardSetup) {
     val button = JButton(ClotrBundle.message("guard.settingsButton"))
-    // The project of the window whose Settings this is, not just the first one open: Guard and Git run in its
-    // folder. Settings opened with no project (the welcome screen) has only the default one, which has no
-    // folder.
+    // The project of the window whose Settings this is, since Guard and Git run in its folder.
+    // Settings opened with no project (the welcome screen) has only the default one, which has no folder.
     button.addActionListener {
         val settingsProject = CommonDataKeys.PROJECT.getData(DataManager.getInstance().getDataContext(button))
         show(settingsProject?.takeUnless { it.isDefault })
