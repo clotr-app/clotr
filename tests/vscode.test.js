@@ -34,7 +34,8 @@ const currentBundle = build().text;
 buildVscode();
 assert.equal(fs.readFileSync(BUNDLE, "utf8"), currentBundle, "VS Code's engine bundle is stale");
 
-// Guard's lib files from its package.json `files` list, which is what the build copies, as paths in the built copy.
+// Guard's lib files from its package.json `files` list, which is what the build copies.
+// They come back as paths in the built copy.
 function guardLibFiles() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "apps", "guard", "package.json"), "utf8"));
   // The build skips lib/mcp-server/, which the extension never runs, so it isn't in the built copy.
@@ -50,11 +51,20 @@ test("VS Code runtime and its bundled Guard have no network calls", () => {
     path.join(APP, "guard", "bin", "clotr-guard.js"),
     ...guardLibFiles().map((file) => path.join(APP, file)),
   ];
-  const network = /\b(?:fetch|XMLHttpRequest|WebSocket)\b|node:https?|https?\.request|net\.connect|axios|got\s*\(/i;
+  // Each way the code could reach the network.
+  const networkCalls = [
+    String.raw`\b(?:fetch|XMLHttpRequest|WebSocket)\b`,
+    "node:https?",
+    String.raw`https?\.request`,
+    String.raw`net\.connect`,
+    "axios",
+    String.raw`got\s*\(`,
+  ];
+  const network = new RegExp(networkCalls.join("|"), "i");
   for (const file of files) assert.doesNotMatch(fs.readFileSync(file, "utf8"), network, path.relative(ROOT, file));
 });
-// Guard setup asks npm where global packages live. An empty prefix of the tests' own keeps a Guard installed on this
-// computer out of them, and a test that wants a global Guard puts one there.
+// Guard setup asks npm where global packages live. An empty prefix of the tests' own keeps a Guard installed
+// on this computer out of them, and a test that wants a global Guard puts one there.
 const NPM_PREFIX = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-npm-"));
 const GLOBAL_MODULES =
   process.platform === "win32" ? path.join(NPM_PREFIX, "node_modules") : path.join(NPM_PREFIX, "lib", "node_modules");
@@ -181,7 +191,7 @@ test(
   { skip: !fs.existsSync(VSIX) },
   () => {
     const manifest = JSON.parse(readZipEntry(VSIX, "extension/package.json"));
-    assert.equal(manifest.version, "0.3.2");
+    assert.equal(manifest.version, "0.3.3");
     assert.equal(manifest.engines.vscode, "^1.57.0");
     assert.deepEqual(manifest.extensionKind, ["workspace"]);
     assert.equal(manifest.icon, "icon.png");
@@ -215,17 +225,17 @@ test(
   },
 );
 
-// Open VSX shows the version beside the README, and the engine build changes with every batch, so neither
-// number is typed into the README, where it would go stale.
-test("VS Code is 0.3.2 and its README leaves version numbers to the extension listing", () => {
+// Open VSX shows the version beside the README, and the engine build changes often, so neither number is
+// typed into the README, where it would go stale.
+test("VS Code is 0.3.3 and its README leaves version numbers to the extension listing", () => {
   const editor = JSON.parse(fs.readFileSync(path.join(APP, "package.json"), "utf8"));
   const readme = fs.readFileSync(path.join(APP, "README.md"), "utf8");
-  assert.equal(editor.version, "0.3.2");
+  assert.equal(editor.version, "0.3.3");
   assert.doesNotMatch(readme, /^Version \d/m);
   assert.doesNotMatch(readme, /engine \d+\.\d+\.\d+/i);
 });
 
-test("the VS Code README reads as a store page in the owner's voice and keeps build steps behind a link", () => {
+test("the VS Code README reads as a store page in the first person and keeps build steps behind a link", () => {
   const readme = fs.readFileSync(path.join(APP, "README.md"), "utf8");
   const expectedOpening = [
     "# Clotr for VS Code-compatible editors",
@@ -237,8 +247,8 @@ test("the VS Code README reads as a store page in the owner's voice and keeps bu
     "![Clotr warning on an unsaved sample in Cursor](https://github.com/clotr-app/clotr/raw/HEAD/apps/vscode/images/open-file-warning.png)",
   ].join("\n");
   assert.ok(readme.startsWith(`${expectedOpening}\n\n## Install\n`), "README opening and screenshot match exactly");
-  // The packager points a relative link at the repository's root, which this folder isn't, so the listing would get a
-  // dead link. Every link here is a full one.
+  // The packager points a relative link at the repository's root, which this folder isn't,
+  // so the listing would get a dead link. Every link here is a full one.
   assert.doesNotMatch(readme, /\]\((?!https?:|#|mailto:)/);
   assert.match(readme, /no network calls/);
   assert.match(readme, /without showing its value/);
@@ -354,7 +364,8 @@ test("the Open VSX listing has its install metadata, icon, banner, and repositor
     editor.categories.filter(
       (category) =>
         ![
-          // 0.2.0 and 0.2.1 were accepted by both stores with AI; it is the Marketplace shelf AI-editor users browse.
+          // Both stores accepted 0.2.0 and 0.2.1 with AI.
+          // It's the Marketplace shelf people using AI editors browse.
           "Programming Languages",
           "Snippets",
           "AI",
@@ -380,12 +391,12 @@ test("the Open VSX listing has its install metadata, icon, banner, and repositor
   );
   assert.ok(editor.activationEvents.includes("onStartupFinished"));
   assert.ok(!editor.activationEvents.includes("*"));
-  const en = require("../apps/vscode/package.nls.json");
-  const es = require("../apps/vscode/package.nls.es.json");
-  assert.equal(en.displayName, "Clotr for VS Code-compatible editors");
-  assert.equal(es.displayName, "Clotr para editores compatibles con VS Code");
-  assert.match(en.description, /secrets.*API keys.*credentials.*AI coding assistant/i);
-  assert.match(es.description, /secretos.*claves API.*credenciales.*un asistente de programación con IA/i);
+  const english = require("../apps/vscode/package.nls.json");
+  const spanish = require("../apps/vscode/package.nls.es.json");
+  assert.equal(english.displayName, "Clotr for VS Code-compatible editors");
+  assert.equal(spanish.displayName, "Clotr para editores compatibles con VS Code");
+  assert.match(english.description, /secrets.*API keys.*credentials.*AI coding assistant/i);
+  assert.match(spanish.description, /secretos.*claves API.*credenciales.*un asistente de programación con IA/i);
 });
 
 test("Open VSX hosts use the workspace host and the VS Code 1.57 API floor", () => {
@@ -418,7 +429,8 @@ test("finding: VS Code 1.57's Node 14 host can load the extension", () => {
 });
 
 test("the extension's code files name their own folder only through bundled-guard.js", () => {
-  // __dirname is the folder of the file it's written in, so a line that moves into src/ would silently change it.
+  // __dirname is the folder of the file it's written in,
+  // so a line that moves into src/ would silently change it.
   for (const file of codeFiles().filter((name) => name.startsWith("src/") && name !== "src/bundled-guard.js")) {
     assert.doesNotMatch(fs.readFileSync(path.join(APP, file), "utf8"), /\b__dirname\b/, file);
   }
@@ -484,11 +496,11 @@ test("a first-run welcome offers one dismissible Try it action, once per install
   assert.equal(again.vscode.window.messageCalls.length, 0, "dismissing the welcome does not show it again");
 
   const editor = JSON.parse(fs.readFileSync(path.join(APP, "package.json"), "utf8"));
-  const en = require("../apps/vscode/package.nls.json");
-  const es = require("../apps/vscode/package.nls.es.json");
+  const english = require("../apps/vscode/package.nls.json");
+  const spanish = require("../apps/vscode/package.nls.es.json");
   const command = editor.contributes.commands.find((item) => item.command === "clotr.tryIt");
   assert.equal(command.title, "%tryItCommand%");
-  assert.ok(en.tryItCommand && es.tryItCommand);
+  assert.ok(english.tryItCommand && spanish.tryItCommand);
 });
 
 test("the welcome Try it button opens the same checked sample", async () => {
@@ -518,8 +530,8 @@ test("Try it opens an untitled fake-key sample and diagnoses it", async () => {
 
 test("a first-run walkthrough says what Clotr checks, how to try it, and how to set up Guard, in both languages", () => {
   const editor = JSON.parse(fs.readFileSync(path.join(APP, "package.json"), "utf8"));
-  const en = require("../apps/vscode/package.nls.json");
-  const es = require("../apps/vscode/package.nls.es.json");
+  const english = require("../apps/vscode/package.nls.json");
+  const spanish = require("../apps/vscode/package.nls.es.json");
   const [walkthrough, ...others] = editor.contributes.walkthroughs;
   assert.equal(others.length, 0);
   assert.equal(walkthrough.steps.length, 3);
@@ -530,22 +542,22 @@ test("a first-run walkthrough says what Clotr checks, how to try it, and how to 
   );
   const altKeys = walkthrough.steps.map((step) => words(step.media.altText));
   assert.equal(new Set(altKeys).size, 3, "each walkthrough picture has its own alt text");
-  for (const language of [en, es]) {
+  for (const language of [english, spanish]) {
     assert.equal(new Set(altKeys.map((key) => language[key])).size, 3, "each picture's alt text is distinct");
   }
   for (const value of [walkthrough.title, walkthrough.description]) {
-    assert.ok(en[words(value)] && es[words(value)], `${value} is in both languages`);
+    assert.ok(english[words(value)] && spanish[words(value)], `${value} is in both languages`);
   }
   for (const step of walkthrough.steps) {
     for (const value of [step.title, step.description, step.media.altText]) {
-      assert.ok(en[words(value)] && es[words(value)], `${value} is in both languages`);
+      assert.ok(english[words(value)] && spanish[words(value)], `${value} is in both languages`);
     }
     assert.ok(fs.existsSync(path.join(APP, step.media.image)), `${step.id}'s picture ships`);
   }
   const [what, tryIt, guardStep] = walkthrough.steps.map((step) => words(step.description));
   for (const [language, keyPhrase] of [
-    [en, "made-up AWS key that starts with AKIA"],
-    [es, "clave de AWS inventada que empieza por AKIA"],
+    [english, "made-up AWS key that starts with AKIA"],
+    [spanish, "clave de AWS inventada que empieza por AKIA"],
   ]) {
     assert.match(language[what], /\b(AI|IA)\b/);
     assert.ok(
@@ -559,16 +571,16 @@ test("a first-run walkthrough says what Clotr checks, how to try it, and how to 
   assert.deepEqual(walkthrough.steps[1].completionEvents, ["onCommand:clotr.tryIt"]);
   assert.deepEqual(walkthrough.steps[2].completionEvents, ["onCommand:clotr.setupGuard"]);
   assert.equal(walkthrough.steps[0].completionEvents, undefined);
-  assert.match(en[guardStep], /open-vsx\.org\/extension\/clotr-app\/clotr\/reviews/i);
-  assert.match(en[guardStep], /github\.com\/clotr-app\/clotr\/issues/i);
+  assert.match(english[guardStep], /open-vsx\.org\/extension\/clotr-app\/clotr\/reviews/i);
+  assert.match(english[guardStep], /github\.com\/clotr-app\/clotr\/issues/i);
   assert.match(
-    en[guardStep],
+    english[guardStep],
     /Did Clotr catch something\? Tell us\]\(https:\/\/github\.com\/clotr-app\/clotr\/discussions\)/,
   );
-  assert.match(es[guardStep], /open-vsx\.org\/extension\/clotr-app\/clotr\/reviews/i);
-  assert.match(es[guardStep], /github\.com\/clotr-app\/clotr\/issues/i);
+  assert.match(spanish[guardStep], /open-vsx\.org\/extension\/clotr-app\/clotr\/reviews/i);
+  assert.match(spanish[guardStep], /github\.com\/clotr-app\/clotr\/issues/i);
   assert.match(
-    es[guardStep],
+    spanish[guardStep],
     /¿Clotr detectó algo\? Cuéntanos\]\(https:\/\/github\.com\/clotr-app\/clotr\/discussions\)/,
   );
 });
@@ -614,13 +626,13 @@ test("the VSIX package lists its Guard runtime without the MCP binary", () => {
   try {
     buildVscode({ outDir: packageRoot, repoRoot: ROOT });
     const files = [];
-    const visit = (directory) => {
+    function visit(directory) {
       for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
         const file = path.join(directory, entry.name);
         if (entry.isDirectory()) visit(file);
         else files.push(path.relative(packageRoot, file).replace(/\\/g, "/"));
       }
-    };
+    }
     visit(packageRoot);
     assert.deepEqual(files.sort(), [
       "LICENSE",
@@ -777,8 +789,10 @@ function fakeVscode(
     },
     workspace: {
       textDocuments: documents,
-      asRelativePath: (u) =>
-        workspaceRoot ? path.relative(workspaceRoot, u.fsPath).replace(/\\/g, "/") : path.basename(u.fsPath),
+      asRelativePath: (fileUri) =>
+        workspaceRoot
+          ? path.relative(workspaceRoot, fileUri.fsPath).replace(/\\/g, "/")
+          : path.basename(fileUri.fsPath),
       workspaceFolders: workspaceRoot ? [{ uri: { fsPath: workspaceRoot } }] : undefined,
       isTrusted: true,
       async openTextDocument(options) {
@@ -799,7 +813,7 @@ function fakeVscode(
         return document;
       },
       async applyEdit(edit) {
-        const offsetFor = (text, position) => {
+        function offsetFor(text, position) {
           if (!position.line) return Math.min(position.character, text.length);
           let line = 0;
           let offset = 0;
@@ -810,7 +824,7 @@ function fakeVscode(
             line += 1;
           }
           return Math.min(offset + position.character, text.length);
-        };
+        }
         for (const operation of edit.operations) {
           if (operation.type === "createFile") {
             fs.writeFileSync(operation.uri.fsPath, "", { flag: "wx" });
@@ -872,9 +886,9 @@ function fakeVscode(
     languages: {
       createDiagnosticCollection() {
         return {
-          set: (u, value) => entries.set(u.toString(), value),
-          get: (u) => entries.get(u.toString()),
-          delete: (u) => entries.delete(u.toString()),
+          set: (fileUri, value) => entries.set(fileUri.toString(), value),
+          get: (fileUri) => entries.get(fileUri.toString()),
+          delete: (fileUri) => entries.delete(fileUri.toString()),
           dispose() {},
         };
       },
@@ -885,23 +899,23 @@ function fakeVscode(
     },
     extensions: {},
     commands: {
-      registerCommand: (name, fn) => {
-        commands.set(name, fn);
+      registerCommand: (name, handler) => {
+        commands.set(name, handler);
         return { dispose() {} };
       },
       executeCommand: async (name, ...args) => commands.get(name)?.(...args),
     },
   };
-  const mkDocument = (file, content) => {
+  function mkDocument(file, content) {
     let text = content;
     let getTextCalls = 0;
     let lineStarts = [0];
-    const indexLines = () => {
+    function indexLines() {
       lineStarts = [0];
       for (let index = 0; index < text.length; index += 1) {
         if (text.charCodeAt(index) === 10) lineStarts.push(index + 1);
       }
-    };
+    }
     indexLines();
     return {
       uri: uri(file),
@@ -941,7 +955,7 @@ function fakeVscode(
         return Math.min(lineStarts[line] + position.character, lineEnd);
       },
     };
-  };
+  }
   const globalValues = globalStateValues;
   const context = {
     subscriptions: [],
@@ -1973,9 +1987,9 @@ test("environment references and placeholders do not show findings", async () =>
 });
 
 test("English and Spanish package words have matching keys", () => {
-  const en = require("../apps/vscode/package.nls.json");
-  const es = require("../apps/vscode/package.nls.es.json");
-  assert.deepEqual(Object.keys(es).sort(), Object.keys(en).sort());
+  const english = require("../apps/vscode/package.nls.json");
+  const spanish = require("../apps/vscode/package.nls.es.json");
+  assert.deepEqual(Object.keys(spanish).sort(), Object.keys(english).sort());
 });
 
 test("English and Spanish include a label for every detection type", () => {
@@ -2063,14 +2077,36 @@ test("personal details in ordinary files are off unless enabled", async () => {
   assert.equal([...enabled.entries.values()].flat().length, 1);
 });
 
-// The kinds the extension held back before it read the engine's personal group. They stay quiet with the setting off.
-const OLD_PERSONAL_WORDS =
-  /email|phone|person|name|address|ssn|social|passport|license.?plate|national.?id|account.?id|student.?id|birth|dob|vin|ip.?address/i;
-// Card, gift-card and bank numbers sit in the personal group, but they're money, so they're checked like a credential.
+// The kinds the extension held back before it read the engine's personal group.
+// They stay quiet with the setting off.
+const OLD_PERSONAL_WORDS = new RegExp(
+  [
+    "email",
+    "phone",
+    "person",
+    "name",
+    "address",
+    "ssn",
+    "social",
+    "passport",
+    "license.?plate",
+    "national.?id",
+    "account.?id",
+    "student.?id",
+    "birth",
+    "dob",
+    "vin",
+    "ip.?address",
+  ].join("|"),
+  "i",
+);
+// Card, gift-card and bank numbers sit in the personal group, but they're money,
+// so they're checked like a credential.
 const MONEY_KINDS = new Set(["credit_card", "card_code", "gift_card", "bank_account"]);
 
-// Opens one file per engine kind, with the engine's detect stubbed so each file finds exactly its own kind once, and returns
-// the kinds that got a mark. Stubbing lets the walk cover every kind, including ones that need a vault or a picture.
+// Opens one file per engine kind and returns the kinds that got a mark. The engine's detect is stubbed,
+// so each file finds exactly its own kind once.
+// Stubbing lets the walk cover every kind, including ones that need a vault or a picture.
 async function markedKinds(settings) {
   const fake = fakeVscode([], {}, { minSeverity: "low", ...settings });
   await activateExtension(fake);
@@ -2547,14 +2583,14 @@ test("Guard setup uses a global Guard first and the copy inside the extension on
   const fake = fakeVscode([], {}, {}, workspace);
   const settingsFile = path.join(fake.context.clotrGuardHome, ".codex", "hooks.json");
   fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
-  const setUpCodex = async () => {
+  async function setUpCodex() {
     fake.setPicks([
       (items) => items.find((item) => item.remove === false),
       (items) => items.filter((item) => item.tool === "codex"),
     ]);
     await fake.commands.get("clotr.setupGuard")();
     return guard.managedHooks("codex", { home: fake.context.clotrGuardHome }).map((entry) => entry.script);
-  };
+  }
   try {
     await activateExtension(fake);
     assert.deepEqual(await setUpCodex(), [path.join(APP, "guard", "bin", "clotr-guard.js")]);
@@ -2586,33 +2622,33 @@ function guardUpdateFixture(prefix) {
   const home = path.join(scratch, "home");
   const oldScript = path.join(before, "guard", "bin", "clotr-guard.js");
   const newScript = path.join(after, "guard", "bin", "clotr-guard.js");
-  const setUpOld = (args, cwd = scratch) => {
+  function setUpOld(args, cwd = scratch) {
     const env = { ...process.env, HOME: home, USERPROFILE: home };
     const result = spawnSync(process.execPath, [oldScript, ...args], { cwd, env, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
-  };
-  const repo = (name) => {
+  }
+  function repo(name) {
     const folder = path.join(scratch, name);
     fs.mkdirSync(folder, { recursive: true });
     assert.equal(spawnSync("git", ["init", "-q"], { cwd: folder }).status, 0);
     return folder;
-  };
+  }
   // A window of the new version starting, with the version the last one recorded.
-  const start = async (workspace, globalValues, setUp = () => {}) => {
+  async function start(workspace, globalValues, setUp = () => {}) {
     const fake = fakeVscode([], {}, {}, workspace, globalValues);
     fake.context.clotrGuardHome = home;
     fake.setInformationChoice(undefined);
     setUp(fake);
     await activateContainedExtension(after, fake);
     return fake;
-  };
+  }
   return { scratch, home, before, after, oldScript, newScript, setUpOld, repo, start };
 }
 
 const GUARD_MOVED = "Clotr Guard moved since the last update. Set it up again?";
 
-// Waits as waitFor does, but a message in any of these windows, such as the question after a quiet update fails, ends
-// the wait at once with its words. Nothing answers it here, so waiting would only run out the 30 s.
+// Waits as waitFor does, but a message in any of these windows ends the wait at once with its words, such as
+// the question after a quiet update fails. Nothing answers it here, so waiting would only run out the 30 s.
 async function waitUnlessAsked(windows, condition, what) {
   const asked = () => windows.flatMap((window) => window.vscode.window.messages);
   await waitFor(() => condition() || asked().length > 0, what);
@@ -2647,8 +2683,9 @@ test("after an update Clotr points its own hooks at the new Guard without asking
     fs.writeFileSync(claudeFile, `${JSON.stringify(claude, null, 2)}\n`);
     const settingsFiles = [claudeFile, path.join(home, ".codex", "hooks.json")];
     const beforeUpdate = settingsFiles.map((file) => fs.readFileSync(file, "utf8"));
-    // Clotr's hooks name Guard as an argument in Claude Code's settings and inside a quoted command in Codex's. Both
-    // files are JSON, so a Windows path shows there with its backslashes doubled.
+    // Clotr's hooks name Guard as an argument in Claude Code's settings,
+    // and inside a quoted command in Codex's.
+    // Both files are JSON, so a Windows path shows there with its backslashes doubled.
     const named = (script) => [`${JSON.stringify(script)},`, JSON.stringify(`'${script}'`).slice(1, -1)];
     assert.ok(beforeUpdate.every((text) => named(oldScript).some((name) => text.includes(name))));
     const expected = beforeUpdate.map((text) =>
@@ -2735,7 +2772,8 @@ test("each workspace's Git hook is rewritten in every window, and never in an un
     const hookB = hookOf(repoB);
     assert.equal(guard.gitHookScript(hookB), oldScript);
 
-    // An untrusted window: the assistant's hook in the home folder moves, the workspace's Git hook isn't touched.
+    // In an untrusted window the assistant's hook in the home folder moves,
+    // and the workspace's Git hook isn't touched.
     const globalValues = { welcomeShown: true, extensionVersion: "0.0.1" };
     const untrusted = await fixture.start(repoB, globalValues, (window) => {
       window.vscode.workspace.isTrusted = false;
@@ -2761,9 +2799,10 @@ test("each workspace's Git hook is rewritten in every window, and never in an un
   }
 });
 
-// Windows refuses to replace a file while another process has it open, such as a second window's Guard reading the
-// same settings. The new Guard copy here refuses the first replaces of each file that has a marker beside it, the same
-// way: once, or as many times as given (Infinity refuses them all). The marker holds the refusals left.
+// Windows refuses to replace a file while another process has it open,
+// such as a second window's Guard reading the same settings.
+// The new Guard copy here does the same to each file that has a marker beside it,
+// once or as many times as given (Infinity refuses them all). The marker holds the refusals left.
 function refuseFirstReplace(fixture, files, times = 1) {
   const cli = path.join(fixture.after, "guard", "bin", "clotr-guard.js");
   const lines = fs.readFileSync(cli, "utf8").split("\n");
@@ -2965,7 +3004,8 @@ test(
   "a Guard run that fails partway leaves the update open and asks, whatever the files say after",
   { skip: posixOnly },
   async (t) => {
-    // Guard writes Cline's first hook file, then fails on the second, so a read afterwards finds nothing stale.
+    // Guard writes Cline's first hook file, then fails on the second,
+    // so a read afterwards finds nothing stale.
     const cases = [
       {
         name: "the second hook file is a link to a file kept elsewhere",
@@ -3070,7 +3110,8 @@ test(
       fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
       fixture.setUpOld(["setup", "claude"]);
       const log = path.join(fixture.scratch, "ran.log");
-      // The workspace's own node first on PATH, as a tool like direnv puts it, and a Guard it would name as global.
+      // The workspace's own node first on PATH, as a tool like direnv puts it,
+      // and a Guard it would name as global.
       const inside = path.join(workspace, "tools", "bin");
       const evilRoot = path.join(workspace, "evil-root");
       shellStub(path.join(inside, "node"), `echo "workspace node" >> "${log}"\necho "${evilRoot}"`);
@@ -3151,24 +3192,25 @@ test(
 test("an untrusted workspace that holds several folders, the extension or the home folder gets the question", async () => {
   const fixture = guardUpdateFixture("clotr-vscode-update-untrusted-skip-");
   const { home, oldScript } = fixture;
-  // os.homedir() reads HOME on Linux and macOS and USERPROFILE on Windows, so the home folder moves through both.
+  // os.homedir() reads HOME on Linux and macOS and USERPROFILE on Windows,
+  // so the home folder moves through both.
   const originalHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  const moveHome = (values) => {
+  function moveHome(values) {
     for (const [name, value] of Object.entries(values)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-  };
+  }
   try {
     fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
     fixture.setUpOld(["setup", "claude"]);
     const holdsHome = fixture.repo("holds-home");
-    const me = path.join(holdsHome, "me");
-    fs.mkdirSync(me);
+    const homeInside = path.join(holdsHome, "me");
+    fs.mkdirSync(homeInside);
     const cases = [
       [fixture.repo("first"), (fake) => fake.vscode.workspace.workspaceFolders.push({ uri: { fsPath: home } })],
       [fixture.scratch, () => {}],
-      [holdsHome, () => moveHome({ HOME: me, USERPROFILE: me })],
+      [holdsHome, () => moveHome({ HOME: homeInside, USERPROFILE: homeInside })],
     ];
     for (const [workspace, setUp] of cases) {
       const globalValues = { welcomeShown: true, extensionVersion: "0.0.1" };
@@ -3195,7 +3237,8 @@ test("Cline's hooks are left alone after an update on Windows, where they don't 
   const fixture = guardUpdateFixture("clotr-vscode-update-cline-windows-");
   const { home, oldScript } = fixture;
   try {
-    // Guard's setup won't write Cline's hooks on Windows, so the old Guard writes them as it does on Linux and macOS.
+    // Guard's setup won't write Cline's hooks on Windows,
+    // so the old Guard writes them as it does on Linux and macOS.
     require(oldScript).updateClineHooks({ home, cwd: fixture.scratch, platform: "linux" });
     const globalValues = { welcomeShown: true, extensionVersion: "0.0.1" };
     const window = await fixture.start(null, globalValues, (fake) => {
@@ -3545,7 +3588,8 @@ test("without the Git extension, a nested repository's secret file isn't hidden 
   assert.equal(await gitIgnoreFallbackNote({ ".gitignore": ".env\n", "nested/keep": "" }, "nested/.env"), false);
 });
 
-// The skip list's regex before it moved to Guard's glob walker, kept here so every answer can be compared with it.
+// The skip list's regex before it moved to Guard's glob walker.
+// It's kept here so every answer can be compared with it.
 function previousSkipListMatch(pattern, value) {
   const escaped = pattern
     .split("**/")
@@ -3757,10 +3801,10 @@ test("skipList patterns of every form answer as the old regex did", async () => 
 test("random skipList patterns answer as the old regex did", async () => {
   const skipListMatches = await skipListMatcher();
   let seed = 20261113;
-  const random = (limit) => {
+  function random(limit) {
     seed = (seed * 1103515245 + 12345) % 2147483648;
     return seed % limit;
-  };
+  }
   const patternParts = ["*", "**", "**/", "?", "/", "a", "A", "b", ".", "[", "]", "{", "}", ",", "\\", "!", "-", "\n"];
   const valueParts = ["a", "A", "b", "/", ".", "[", "]", "{", "}", ",", "\\", "!", "-", "\n", "ab", "a/b"];
   const draw = (parts, length) => Array.from({ length }, () => parts[random(parts.length)]).join("");

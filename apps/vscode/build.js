@@ -4,7 +4,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-// Guard's lib files as its package.json `files` list names them; none when that file is missing or unreadable.
+// Guard's lib files as its package.json `files` list names them.
+// None when that file is missing or unreadable.
 function guardLibFiles(packageJson) {
   try {
     const files = JSON.parse(fs.readFileSync(packageJson, "utf8")).files;
