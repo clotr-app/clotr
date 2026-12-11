@@ -65,8 +65,8 @@ function ships(file, patterns) {
   return shipped;
 }
 
-// The pattern shapes .vscodeignore uses: "**", "name", "folder/" and "folder/**". Any other shape fails loudly,
-// so a new shape needs its own matcher before it's used.
+// The pattern shapes .vscodeignore uses: "**", "name", "folder/" and "folder/**".
+// Any other shape fails loudly, so a new shape needs its own matcher before it's used.
 function namedBy(file, pattern) {
   if (pattern === "**") return true;
   if (pattern.endsWith("/**")) return file.startsWith(pattern.slice(0, -2));
@@ -92,10 +92,10 @@ function inside(root, target) {
   return !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative);
 }
 
-// Loads extension.js and returns its exports. Every code file of the extension's own is loaded fresh, and gets
-// `vscode` and, when given, `childProcess` for its require("vscode") and require("child_process"). Guard's files
-// and the JSON files come through Node's own require, as before. With `contained`, a require that leaves the
-// folder throws, as it would for someone who installed the package.
+// Loads extension.js and returns its exports. Every code file of the extension's own is loaded fresh.
+// It gets `vscode` and, when given, `childProcess` for its require("vscode") and require("child_process").
+// Guard's files and the JSON files come through Node's own require. With `contained`, a require that leaves
+// the folder throws, as it would for someone who installed the package.
 function loadVscodeExtension({ root = APP, vscode, childProcess, contained = false }) {
   const loaded = new Map();
   const guardFolder = path.join(root, "guard");

@@ -31,8 +31,7 @@ function withoutByteOrderMark(text) {
 }
 
 // A skipList pattern as steps for Guard's glob walker. The walker reads a path once in bounded steps, so a
-// star-heavy pattern can't stall a check the way a backtracking regex did.
-// The steps keep the old regex's meaning:
+// star-heavy pattern can't stall a check the way a backtracking regex can.
 // "**/" is any folders or none, "**" is anything, "*" and "?" stay inside one folder,
 // and every other character is literal, so brackets, braces and backslashes are plain characters here.
 function skipListSteps(pattern) {

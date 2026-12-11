@@ -2,6 +2,25 @@
 
 What changed in each version of Clotr for VS Code, Cursor, Windsurf and VSCodium.
 
+## 0.3.3 (2026-12-11)
+
+- The engine is 1.6.5, up from 1.6.4. Open files get a warning for a password named in a sentence, like
+  `Is Harbor159 a good password for my bank?`, and for more passwords under a camelCase setting, like
+  `<DbPassword>Maple268</DbPassword>`. A value that only points at a secret, like `apiKey: user_id`, is quiet now.
+- Guard is now 0.1.5. It stops more reads of a secret file, like `git show HEAD:.env`, a folder listing piped into a
+  reader like `ls -a | grep env$ | xargs cat`, and an add-on tool's read with `.env` in its `filePath`.
+- With Git set up, a commit with a key in a staged image or database is stopped.
+- Fewer harmless commands are stopped, like `grep -i creds docs/notes.md`, `cp .env.example .env # first run only`
+  and, in Claude Code, a `.gitignore` line your assistant writes that names `.env`.
+
+Known issues: a few short values 0.3.2 marks are quiet now, like `apiKey: ~/sunshine`, and an algorithm's name under
+a camelCase password setting gets a warning, like `passwordEncoder: Argon2`. In Claude Code's PowerShell tool and in
+Cursor, a hidden listing filtered on the extension and piped to a reader, like
+`gci -Force | Where-Object { $_.Extension -eq '.md' } | gc`, is stopped when the folder holds a secret file. A copy of
+`.env.example` in a command that also has `alias`, `function` or `hash` is still stopped, as in 0.3.2.
+
+Every change in detail is in `apps/vscode/docs/0.3.3-details.md` in the repo.
+
 ## 0.3.2 (2026-11-28)
 
 Known issue: Guard stops a command that copies a template file like `.env.example` when the command also has `alias`,

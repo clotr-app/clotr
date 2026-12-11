@@ -112,8 +112,7 @@ function setUpGuard({ context, t, editor, hostPlatform, nodeCommand }) {
   // The second list. For setup, each assistant found here starts ticked; for removal, each with Clotr hooks.
   // Git comes last and starts unticked.
   function guardToolChoices(remove, home, workspace) {
-    // Cline hooks don't run on Windows, so there it's offered only for removing hooks set up elsewhere.
-    const tools = guard.IMPLEMENTED_TOOL_NAMES.filter((tool) => tool !== "cline" || hostPlatform !== "win32" || remove);
+    const tools = guard.IMPLEMENTED_TOOL_NAMES.filter((tool) => offeredHere(tool, remove));
     const choices = tools.map((tool) => guardToolChoice(tool, remove, home, workspace));
     choices.push({
       label: TOOL_LABELS.git,
@@ -122,6 +121,11 @@ function setUpGuard({ context, t, editor, hostPlatform, nodeCommand }) {
       picked: false,
     });
     return choices;
+  }
+  // Cline hooks don't run on Windows, so there it's offered only for removing hooks set up elsewhere.
+  function offeredHere(tool, remove) {
+    if (remove) return true;
+    return tool !== "cline" || hostPlatform !== "win32";
   }
   function guardToolChoice(tool, remove, home, workspace) {
     const detected = assistantFound(tool, home, workspace);
