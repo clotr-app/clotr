@@ -1,4 +1,4 @@
-// Private keys: PEM, OpenSSH, WireGuard and age blocks, and JSON Web Keys that carry a private member.
+// Private-key formats: PEM, OpenSSH, PuTTY, SSH2, WireGuard, age and JSON Web Keys with a private member.
 (() => {
   "use strict";
 
@@ -182,6 +182,104 @@
     return hasBody ? end : from;
   }
 
+  // ── PuTTY and SSH2 private keys ──────────
+
+  const SSH2_KEY_HEADER = String.raw`(?<!-)---- BEGIN (SSH2 (?:ENCRYPTED )?PRIVATE KEY) ----[ \t]*\r?\n`;
+  const PUTTY_KEY_HEADER = String.raw`\bPuTTY-User-Key-File-([23]):[ \t]+[A-Za-z0-9@._+-]+[ \t]*\r?\n`;
+  const SSH_KEY_HEADER = new RegExp(`${SSH2_KEY_HEADER}|${PUTTY_KEY_HEADER}`, "g");
+  const SSH_KEY_LINE = /(?:[ \t]*\r?\n)?([^\n]*)\n?/y;
+  const SSH_BODY_LINE = /^[A-Za-z0-9+/]+={0,2}$/;
+  const PUTTY_PUBLIC_LINES = /^Public-Lines:[ \t]+([1-9]\d*)$/;
+  const PUTTY_PRIVATE_LINES = /^Private-Lines:[ \t]+([1-9]\d*)$/;
+  const PUTTY_ARGON2_FIELDS = [
+    /^Argon2-Memory:[ \t]+\d+$/,
+    /^Argon2-Passes:[ \t]+\d+$/,
+    /^Argon2-Parallelism:[ \t]+\d+$/,
+    /^Argon2-Salt:[ \t]+[0-9a-f]+$/i,
+  ];
+
+  function readSshKeyLine(text, from) {
+    // Some editors put a blank line between each line of the paste.
+    SSH_KEY_LINE.lastIndex = from;
+    const match = SSH_KEY_LINE.exec(text);
+    const value = match[1].trim();
+    return { value, start: from + match[0].indexOf(value), next: SSH_KEY_LINE.lastIndex };
+  }
+
+  function afterPuttyBody(text, header, countPattern) {
+    const count = Number(countPattern.exec(header.value)?.[1]);
+    if (!Number.isSafeInteger(count)) return -1;
+    let at = header.next;
+    for (let i = 0; i < count; i++) {
+      const line = readSshKeyLine(text, at);
+      if (!SSH_BODY_LINE.test(line.value)) return -1;
+      at = line.next;
+    }
+    return at;
+  }
+
+  function puttyKeyEnd(text, from, version) {
+    const encryption = readSshKeyLine(text, from);
+    if (!/^Encryption:[ \t]+[a-z0-9-]+$/.test(encryption.value)) return -1;
+    let line = readSshKeyLine(text, encryption.next);
+    if (line.value.startsWith("Comment:")) line = readSshKeyLine(text, line.next);
+    const publicEnd = afterPuttyBody(text, line, PUTTY_PUBLIC_LINES);
+    if (publicEnd < 0) return -1;
+
+    line = readSshKeyLine(text, publicEnd);
+    if (version === "3" && /^Key-Derivation:[ \t]+Argon2(?:d|i|id)$/.test(line.value)) {
+      // Encrypted v3 files put the key derivation fields between the two bodies.
+      for (const field of PUTTY_ARGON2_FIELDS) {
+        line = readSshKeyLine(text, line.next);
+        if (!field.test(line.value)) return -1;
+      }
+      line = readSshKeyLine(text, line.next);
+    }
+    const privateEnd = afterPuttyBody(text, line, PUTTY_PRIVATE_LINES);
+    if (privateEnd < 0) return -1;
+
+    const last = readSshKeyLine(text, privateEnd);
+    const mac = version === "2" ? /^Private-MAC:[ \t]+[0-9a-f]{40}\b/i : /^Private-MAC:[ \t]+[0-9a-f]{64}\b/i;
+    const match = mac.exec(last.value);
+    return match ? last.start + match[0].length : -1;
+  }
+
+  function ssh2KeyEnd(text, from, type) {
+    const footer = `---- END ${type} ----`;
+    let bodyLength = 0;
+    let continued = false;
+    for (let at = from; at < text.length;) {
+      const line = readSshKeyLine(text, at);
+      if (line.value.startsWith(footer) && line.value[footer.length] !== "-") {
+        return bodyLength >= 24 ? line.start + footer.length : -1;
+      }
+      if (!bodyLength && (continued || /^[\w-]+:[ \t]/.test(line.value))) {
+        continued = line.value.endsWith("\\");
+      } else {
+        if (!SSH_BODY_LINE.test(line.value)) return -1;
+        bodyLength += line.value.length;
+      }
+      at = line.next;
+    }
+    return -1;
+  }
+
+  function findSshPrivateKeys(text) {
+    const headers = [...text.matchAll(SSH_KEY_HEADER)];
+    const found = [];
+    // Stop at the next header so an unfinished key can't absorb a later one.
+    for (let i = 0; i < headers.length; i++) {
+      const [header, ssh2Type, puttyVersion] = headers[i];
+      const start = headers[i].index;
+      const block = text.slice(start, headers[i + 1]?.index);
+      const end = ssh2Type
+        ? ssh2KeyEnd(block, header.length, ssh2Type)
+        : puttyKeyEnd(block, header.length, puttyVersion);
+      if (end > 0) found.push(block.slice(0, end));
+    }
+    return found;
+  }
+
   // A whole PEM block encoded again as base64 starts "LS0tLS1CRUdJTi" ("-----BEGIN"). Only the first 64 characters
   // are decoded, so other base64 data stays out of the private-key path.
   function decodesToPrivateKey(encoded) {
@@ -203,7 +301,6 @@
     return decoded.includes("PRIVATE KEY");
   }
 
-  // PEM and OpenSSH blocks, WireGuard and age keys, JWKs and base64 PEM all count as private_key.
   function findPrivateKeys(text) {
     const found = [];
     const hasPemMarker = text.includes("-----");
@@ -238,7 +335,9 @@
       for (const match of text.matchAll(OTHER_PRIVATE_KEY_RE)) found.push(match[0]);
     }
     const jwks = text.includes("{") ? findJwkPrivateKeys(text) : [];
-    return found.concat(jwks, base64Pem);
+    const sshKeys =
+      text.includes("---- BEGIN SSH2 ") || text.includes("PuTTY-User-Key-File-") ? findSshPrivateKeys(text) : [];
+    return found.concat(jwks, base64Pem, sshKeys);
   }
 
   globalThis.ClotrInternal = { ...globalThis.ClotrInternal, findPrivateKeys };

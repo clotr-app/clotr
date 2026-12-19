@@ -10,6 +10,7 @@
     CREDENTIAL_KEY_LABEL,
     namedValue,
     LOOKUP_KEY_LABEL,
+    lookupKeyHoldsCredential,
     typedPasswordLabel,
     twinName,
     ABOUT_THE_SECRET,
@@ -46,14 +47,14 @@
   // Whether LABELLED_API_KEY reads the twin as its label: stripe_key_ref has a word after its key, so it isn't read.
   const KEY_LABEL_AT_START = new RegExp(String.raw`^(?:${LABELLED_API_KEY.source})`, "i");
   const twinIsKeyLabel = (name) => KEY_LABEL_AT_START.test(`${twinName(name)}: x`);
-  // A camelCase key name read as its snake_case twin's label is: a lookup key's name (storageKey) holds a name unless
-  // the value is a cloud key, and a key not named for a credential holds a name when the value is made of words.
-  // A generated key of joined parts is never a name.
+  // A camelCase key name read as its snake_case twin's label is: a lookup key's name (storageKey) holds a
+  // name unless the value has a cloud key's shape, and a key not named for a credential holds a name when the
+  // value is made of words. A generated key of joined parts is never a name.
   function camelKeyNamesSomething(name, value) {
     if (generatedJoinedValue(value)) return false;
     const twin = twinName(name);
     if (camelValueNamesSomething(value, "key") && !looksRandomLetters(value)) return true;
-    if (LOOKUP_KEY_LABEL.test(twin) && !(/^[A-Za-z0-9+/]{40,88}={0,2}$/.test(value) && keyLike(value))) return true;
+    if (LOOKUP_KEY_LABEL.test(twin) && !lookupKeyHoldsCredential(twin, value)) return true;
     return !CREDENTIAL_KEY_LABEL.test(twin) && namedValue(value);
   }
   // Whether a camelCase setting's value names something rather than holding a secret. A config written in camelCase
@@ -150,14 +151,24 @@
   }
   // A licence key's groups: three or more runs of capitals and digits, 12 or more in all,
   // with a group mixing both or every group the same length (HW3PN-8KD2Q-7MX4T, UC4U-6ZHF-K53W).
-  // Groups of different lengths whose only digits end a group name an algorithm (PBKDF2-HMAC-SHA512).
+  // Groups of different lengths whose only digits end a group name an algorithm (PBKDF2-HMAC-SHA512),
+  // unless every group is a serial's (serialGroups).
   function codeGroups(parts) {
-    if (parts.length < 3 || !parts.every((part) => /^[A-Z0-9]{3,}$/.test(part))) return false;
-    if (parts.join("").length < 12) return false;
+    if (parts.length < 3 || parts.join("").length < 12) return false;
+    if (serialGroups(parts)) return true;
+    if (!parts.every((part) => /^[A-Z0-9]{3,}$/.test(part))) return false;
     const sameLength = parts.every((part) => part.length === parts[0].length);
     if (parts.some((part) => /\d[A-Z]/.test(part))) return true;
     if (sameLength && parts.some((part) => /\d/.test(part) && /[A-Z]/.test(part))) return true;
     return sameLength && parts[0].length >= 4;
+  }
+  // A licence serial's groups of different lengths: each is capitals then digits (SYZ0033-OX8-TNF23).
+  // An algorithm's or a product's name has a group without digits (PBKDF2-HMAC-SHA512) or is one of
+  // the names listed for that (SHA512, AES256).
+  const SERIAL_GROUP = /^[A-Z]{1,4}\d{1,4}$/;
+  function serialGroups(parts) {
+    if (!parts.every((part) => SERIAL_GROUP.test(part))) return false;
+    return !parts.some((part) => ALGORITHM_NAME.test(part));
   }
   // Whether a value with "-" or "_" and a capital is made of generated parts rather than a name's.
   function randomJoinedParts(value, parts) {
@@ -173,9 +184,52 @@
   // A UUID in either case, with a short number or two to four capitals on the end (…29CE-01, …29CE-CB).
   const UUID_HEX = String.raw`[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}`;
   const UUID_WITH_SUFFIX = new RegExp(String.raw`^${UUID_HEX}(?:-(?:\d{1,4}|[A-Z]{2,4}))?$`);
+  // A class in code with its package, as a setting names the class that handles it
+  // (com.example.auth.TokenService, org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder). A dotted
+  // passphrase can end in a capitalised word too (harbor.river.lantern.Canyon), so a bare capitalised ending isn't
+  // enough. Two shapes count, one pattern each.
+  // First: it starts with a usual package word, then lowercase parts, then one or more class words.
+  const CLASS_PATH_PACKAGE =
+    /^(?:com|org|net|io|dev|java|javax|jakarta)(?:\.[a-z][a-z0-9]*)+\.[A-Z][A-Za-z]*[a-z](?:\.[A-Z][A-Za-z]*[a-z])*$/;
+  // Second: any lowercase package, when the last class word has a capital inside it (TokenService, BCryptPasswordEncoder).
+  const CLASS_PATH_INNER_CAPITAL =
+    /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+\.[A-Z][a-z0-9]*[A-Z][A-Za-z0-9]*[a-z](?:\.[A-Z][A-Za-z]*[a-z])*$/;
+  // The headers that carry a credential, which a setting names when it says where to send it
+  // (bearerToken: "Authorization"). Their hyphenated forms (Proxy-Authorization, Set-Cookie) read as names already.
+  const CREDENTIAL_HEADER = /^(?:authorization|cookie)$/i;
+  // A translation file puts plain words under these names (newPassword: "Nueva contraseña"), so words stay quiet.
+  // Two words or more, a ¿ or ¡ in front and a ? or ! after. A word is parts joined by "-" or an apostrophe
+  // (palavra-passe, E-Mail-Passwort, d'accès). A part is a few capitals (API), a word with a capital in front
+  // (Passwort) or letters with no case (한국어). Letters in random case (QpWoEiRuTy) fit no part, so they aren't words.
+  // Two small letters in a row, or one uncased letter, keep a line of capitals from reading as words.
+  const WORD_PART = String.raw`(?:\p{Lu}{1,5}|\p{Lu}?\p{Ll}+|[\p{Lo}\p{M}]+)`;
+  const WORD = String.raw`${WORD_PART}(?:[-'’]${WORD_PART})*`;
+  const PLAIN_WORDS = new RegExp(String.raw`^(?=.*(?:\p{Ll}{2}|\p{Lo}))[¿¡]?${WORD}(?: ${WORD})+ ?[?!]?$`, "u");
+  // One capitalised word, with capitals and a hyphen in front (Passwort, API-Schlüssel) and a ? or ! after.
+  const PLAIN_CAPITALISED_WORD = /^(?:\p{Lu}+-)?\p{Lu}\p{Ll}+[?!]?$/u;
+  // A line an app shows, as a translation file holds it. Anything with a space or a letter outside English, written
+  // out or as a \uXXXX escape, is left to the first reading, which finds what 1.6.5 found ("Save & continue").
+  const SPACE_OR_OTHER_SCRIPT = /[^\x21-\x7e]|\\u(?!00[0-7])[0-9A-Fa-f]{4}/;
+  // One English word or hyphened pair with a label's mark after it (Password:, API-Key*, Password(s), Refreshing...).
+  const LABEL_WITH_MARK = /^[A-Za-z]+(?:-[A-Za-z]+)*(?:\(s\)[:*]?|[:*]|\.{3})$/;
+  // An error code, a version, a time or a length range (ERR_401, v1.2, 10:30, 8-64).
+  const SHORT_CODE = /^(?:[A-Z]{1,4}[-_]?\d{1,4}|v?\d{1,3}(?:\.\d{1,3})+|\d{1,2}:\d{2}|\d{1,3}-\d{1,3})$/;
+  function camelValueIsAppLine(value) {
+    const line = value.trim();
+    return SPACE_OR_OTHER_SCRIPT.test(line) || LABEL_WITH_MARK.test(line) || SHORT_CODE.test(line);
+  }
+  // Three words or more that read as a passphrase (velvet canyon harbor) are still read, as on 1.6.5.
+  function camelValueIsPlainWords(value) {
+    const words = value.trim();
+    if (!PLAIN_WORDS.test(words) && !PLAIN_CAPITALISED_WORD.test(words)) return false;
+    const phrase = PASSPHRASE.exec(words);
+    // Only spaces split words here, so "Nova palavra-passe" is two words, not a three-word passphrase.
+    return !(phrase && words.split(" ").length > 2 && realPassphrase(phrase[1]));
+  }
   function camelValueNamesSomething(value, kind = "password") {
     const trimmed = value.trim();
     const underKey = kind === "key";
+    if (CREDENTIAL_HEADER.test(trimmed)) return true;
     // A UUID in either case is an id under a password's name and can be the key under a key's name,
     // with or without its suffix.
     if (UUID_WITH_SUFFIX.test(trimmed)) return !underKey;
@@ -187,6 +241,7 @@
       const parts = trimmed.split(/[-_.]/);
       if (underKey && trimmed.includes(".") && parts.every(randomMixedCase)) return false;
       if (randomJoinedParts(trimmed, parts)) return false;
+      if (CLASS_PATH_PACKAGE.test(trimmed) || CLASS_PATH_INNER_CAPITAL.test(trimmed)) return true;
       if (!/\d/.test(trimmed) && parts.length <= 3) return true;
       const joinedWords = underKey && /^[a-z0-9_-]+$/.test(trimmed);
       if (!joinedWords && /\d/.test(trimmed) && parts.length >= 3) return true;
@@ -257,7 +312,10 @@
   // A lone part with digits and no extension is a password or a key (D:\hunter2), as a word and
   // digits after ~/ is. A lone word without digits stays a folder, since a label reader can stop a
   // longer path there (D:\keys). `letterKeys` says when a lone part of small letters is a key (LETTER_KEYS).
-  function windowsPathPoints(value, letterKeys = LETTER_KEYS.long) {
+  // A path in JSON or a Java string has each "\" written twice (C:\\Program Files\\App\\app.key), so it's read as the
+  // path it spells.
+  function windowsPathPoints(written, letterKeys = LETTER_KEYS.long) {
+    const value = written[1] === ":" && written.includes("\\\\") ? written.replace(/\\\\/g, "\\") : written;
     if (value[1] !== ":" || !WINDOWS_PATH.test(value)) return false;
     const parts = value.slice(3).split("\\");
     if (parts.length === 1 && loneKeyPart(parts[0], letterKeys)) return false;
@@ -352,11 +410,18 @@
   const SCHEME_REFERENCE = new RegExp(
     String.raw`^(?:${REFERENCE_SCHEMES}):(?:\/\/)?[A-Za-z][A-Za-z_]*(?:[/.#-][A-Za-z_]+)*$`,
   );
+  // "secret:" and one capitalised word (secret:Tiger) is a short password after the word secret. A store's
+  // reference names a path or a variable (secret:prod/db, env:TOKEN).
+  const SECRET_THEN_WORD = /^secrets?:[A-Z][a-z]+$/;
+  function secretThenWord(value) {
+    return SECRET_THEN_WORD.test(value);
+  }
   const CODE_PATH = /^[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)+$/;
   // A code path's part: a lowercase word, camelCase humps, and a version at the end (openaiApiKeyV2x).
   const CODE_PART = /^[a-z]+(?:[A-Z][a-z]+)*(?:V?\d+[a-z]?)?$/;
   function labelValueNamesSomething(value) {
-    if (SHORT_NAME.test(value) || SCHEME_REFERENCE.test(value)) return true;
+    if (SHORT_NAME.test(value)) return true;
+    if (SCHEME_REFERENCE.test(value)) return !secretThenWord(value);
     if (!CODE_PATH.test(value)) return false;
     const parts = value.split(".");
     if (!parts.every((part) => CODE_PART.test(part))) return false;
@@ -634,10 +699,13 @@
     twinIsKeyLabel,
     camelKeyNamesSomething,
     camelValueNamesSomething,
+    camelValueIsPlainWords,
+    camelValueIsAppLine,
     UUID_WITH_SUFFIX,
     generatedJoinedValue,
     LETTER_KEYS,
     camelPasswordLacksShape,
+    HASH_DIGEST,
     pascalPasswordShape,
     camelInlineValueNamesSomething,
     camelInlineAboutTheSecret,

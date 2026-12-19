@@ -399,3 +399,70 @@ test("a password right after a tag that follows the password word is found", () 
     );
   }
 });
+
+// ---------- A "!" that ends the sentence ----------
+// A password told in a sentence keeps the "!" after it when the value already looks like a password
+// ("my password is Summer2024!"). A word that describes a password ("case-sensitive", "Expired") isn't one because a
+// "!" came after it.
+test("a word that describes a password stays quiet with a sentence's ! after it", () => {
+  const words = ["case-sensitive", "one-time", "single-use", "auto-generated", "Case-Sensitive", "Expired", "Locked"];
+  const ends = ["!", "!!!", "! Can you help?", "! Thanks."];
+  const fronts = ["Note: password is ", "my password is ", "Your temporary password is ", "The password is: "];
+  const loud = [];
+  for (const front of fronts) {
+    for (const word of words) {
+      for (const end of ends) if (passwords(front + word + end).length) loud.push(front + word + end);
+    }
+  }
+  for (const text of ["my password is Okay!!!", "your password is Required!!!", "my password is Incorrect! Thanks."]) {
+    if (passwords(text).length) loud.push(text);
+  }
+  assert.deepEqual(loud, []);
+});
+
+test("a password told in a sentence that ends in ! is found with its !", () => {
+  const cases = [
+    ["my password is Summer2024!", "Summer2024!"],
+    ["my password is Summer2024!!", "Summer2024!!"],
+    ["Your temporary password is Tr0ub4dor! Can you help?", "Tr0ub4dor!"],
+    ["my password is hunter-2!", "hunter-2!"],
+    ["my password is Dragon!", "Dragon!"],
+    ["the password is blue-cat-77!", "blue-cat-77!"],
+  ];
+  for (const [text, value] of cases) assert.deepEqual(passwords(text), [value], text);
+});
+
+test("a labelled value keeps its ! as it did before", () => {
+  assert.deepEqual(passwords("password: Locked!"), ["Locked!"]);
+});
+
+// A value in quotes says where it ends, so the "!" inside the quotes is part of it, as on 1.6.5. 3c087d6b9 dropped it
+// whenever what was left didn't read as a password ("Qz7", "wrong", "temporary").
+test("a password told in a sentence and put in quotes keeps its ! inside them", () => {
+  const quotes = [
+    ['"', '"'],
+    ["'", "'"],
+    ["\u201c", "\u201d"],
+    ["\u2018", "\u2019"],
+  ];
+  for (const [open, close] of quotes) {
+    for (const value of ["Qz7!", "abcdefgh!", "wrong!", "temporary!", "x!y!"]) {
+      const text = `my password is ${open}${value}${close}`;
+      assert.deepEqual(passwords(text), [value], text);
+    }
+  }
+  assert.deepEqual(passwords('Password is "temporary!" for now'), ["temporary!"]);
+  assert.deepEqual(passwords('my password is "wrong!".'), ["wrong!"]);
+});
+
+test("a whole sentence in quotes, or none, stays quiet when it ends in !", () => {
+  const sentence = "The password is case-sensitive!";
+  for (const text of [sentence, `"${sentence}"`, `'${sentence}'`, `\u201c${sentence}\u201d`]) {
+    assert.deepEqual(passwords(text), [], text);
+  }
+});
+
+test("backticks and guillemets around a told password read as they did before", () => {
+  assert.deepEqual(passwords("my password is `Qz7!`"), ["`Qz7!`"]);
+  assert.deepEqual(passwords("my password is \u00abQz7!\u00bb"), ["\u00abQz7!\u00bb"]);
+});

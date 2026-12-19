@@ -9,7 +9,7 @@ code yet. `tests/engine/interface.test.js` checks the files and functions it nam
 A string goes in. Out comes an array with one result for each kind of detail found, each with the rule's `id`, `group`,
 `name` and `severity` and its `matches`, the values as they're written in the text. A password result can also carry
 `asks`, and the array gets `truncated: true` when the time limit stopped the scan early. Results come highest severity
-first. The exact shapes, and what happens with input that isn't text, are in [interface.md](interface.md). The engine
+first, except a kind added by the camelCase step below, which comes last. The exact shapes, and what happens with input that isn't text, are in [interface.md](interface.md). The engine
 only finds things. Turning a finding into a warning, a quiet count or a hold is a separate step, `respFor()` in
 `extension/engine/respond/decide.js`, which reads the person's own setting for that rule's id.
 
@@ -43,6 +43,13 @@ The engine is the classic scripts under `extension/engine/`, in the order `files
    7. A weaker match is dropped when every place it occurs sits inside a more severe match. A separate copy of it
       keeps its own result.
    8. Each value is mapped back to the text as it was written, so Hide it replaces exactly what the person typed.
+6. `readCamelNamesAsSnake()` in `extension/engine/detect/second-readings.js` runs last, once per call. A
+   setting named in camelCase or PascalCase, like `clientSecret: …`, on a config line that isn't code, whose value
+   nothing found yet, is read again with its name in snake_case, and what that finds is added. That happens only when
+   the value reads like a secret, a real-looking password or a long random or hex value. Where the camelCase reader
+   reads the value as a name, a reference, a version, a digest, an alias or a path, nothing is added. It only adds, so a
+   new value comes after its kind's own values, and a kind that wasn't in the list yet comes after the last result.
+   Settings named in camelCase are caught almost as often as snake_case ones, but not every time.
 
 ## What one rule is made of
 

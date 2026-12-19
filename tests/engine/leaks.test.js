@@ -50,6 +50,62 @@ const assert = require("node:assert/strict");
 
   const kindsOf = (text) => detect(text).map((result) => result.id);
 
+  // ---------- Private-key formats ----------
+
+  const publicBody = "AAAAB3NzaC1yc2EAAAADAQAB" + "AAABAQDXpeJm0v5/rD2p";
+  const privateBody = "Qp7mX2sV9wL4nK8c" + "H3dT0aN6jG1yRb5E";
+
+  function expectPrivateBlockCovered(block) {
+    const text = `Can I paste this? ${block} Thanks for checking.`;
+    const findings = detect(text);
+    assert.deepEqual(findings.find((result) => result.id === "private_key")?.matches, [block]);
+    assert.equal(expectGone(text, block), "Can I paste this? [REDACTED PRIVATE KEY] Thanks for checking.");
+  }
+
+  for (const version of [2, 3]) {
+    test(`a PuTTY v${version} private key file is found and covered whole`, () => {
+      const encrypted = version === 3;
+      const kdf = encrypted
+        ? [
+            "Key-Derivation: Argon2id",
+            "Argon2-Memory: 8192",
+            "Argon2-Passes: 34",
+            "Argon2-Parallelism: 1",
+            "Argon2-Salt: " + "b39dec97".repeat(4),
+          ]
+        : [];
+      const mac = "a42f9c37".repeat(encrypted ? 8 : 5);
+      const block = [
+        `PuTTY-User-Key-File-${version}: ssh-rsa`,
+        encrypted ? "Encryption: aes256-cbc" : "Encryption: none",
+        "Comment: Made-up key",
+        "Public-Lines: 1",
+        publicBody,
+        ...kdf,
+        "Private-Lines: 2",
+        privateBody,
+        privateBody.slice(0, 22) + "==",
+        "Private-" + `MAC: ${mac}`,
+      ].join(encrypted ? "\r\n" : "\n");
+      expectPrivateBlockCovered(block);
+    });
+  }
+
+  for (const encrypted of [false, true]) {
+    const type = encrypted ? "SSH2 ENCRYPTED PRIVATE KEY" : "SSH2 PRIVATE KEY";
+    test(`an ${type} block is found and covered whole`, () => {
+      const edge = "-".repeat(4);
+      const block = [
+        `${edge} BEGIN ${type} ${edge}`,
+        ...(encrypted ? ['Comment: "Made-up key"'] : []),
+        "P2/56w" + privateBody,
+        privateBody.slice(0, 22) + "==",
+        `${edge} END ${type} ${edge}`,
+      ].join("\n");
+      expectPrivateBlockCovered(block);
+    });
+  }
+
   // ---------- %40 in a URL's user part ----------
 
   test("a connection string with an encoded @ in its user name is found and its password covered", () => {
@@ -409,5 +465,91 @@ const assert = require("node:assert/strict");
     const text = `SSN 078-05-1120 also written ${twice}`;
     const hidden = redact(text, detect(text));
     assert.doesNotMatch(hidden, /078-05-1120|%2530%2537/, hidden);
+  });
+}
+
+// ---------- A "!" after a told password, and Cover it's own labels ----------
+// A password told in a sentence that ends in "!" is covered with its "!".
+// No label the engine writes is read as a password when a check runs again on covered text.
+// Every value is made up.
+{
+  require("../load-engine.js")("rules", "detect");
+  const { detect, redact, PATTERNS } = globalThis.Clotr;
+  const { BANDAGE_WORDS, BANDAGE_BORN_IN } = globalThis.ClotrInternal;
+  const cover = (text) => redact(text, detect(text));
+  const LABEL = "[REDACTED PASSWORD OR SECRET]";
+
+  test("a password told in a sentence is covered with its closing !", () => {
+    // Written in pieces, so the file passes the prompt check.
+    const textA = "my password is " + "pass555" + "2345678word" + "! ok";
+    const textB = "my password is " + "Summer" + "2024" + "!";
+    assert.equal(cover(textA), `my password is ${LABEL} ok`);
+    assert.equal(cover(textB), `my password is ${LABEL}`);
+    assert.deepEqual(detect(cover(textA)), []);
+    assert.deepEqual(detect(cover(textB)), []);
+  });
+
+  // Every label Hide it writes, and Bandage's labels in each language.
+  // Only [Me] and [My company] go without a number.
+  function engineLabels() {
+    const hidden = PATTERNS.map((pattern) => `[REDACTED ${pattern.name.toUpperCase()}]`);
+    const alone = [...BANDAGE_WORDS.bl_me, ...BANDAGE_WORDS.bl_company].map((word) => `[${word}]`);
+    const numbered = Object.values(BANDAGE_WORDS)
+      .flat()
+      .map((word) => `[${word} 2]`);
+    const bandage = [...alone, ...numbered];
+    const born = BANDAGE_BORN_IN.map((label) => `[${label.replace("$1", "1940")}]`);
+    return [...hidden, ...bandage, ...born];
+  }
+
+  test("no label the engine writes is read as a password on a second check", () => {
+    const told = ["my password is ", "mi contraseña es ", "password: ", "the password ", "my pin is ", ""];
+    const marks = ["", "!", "?", ".", ",", ";", ":", ")", "!!", "#", "$", "*", "&"];
+    const read = [];
+    for (const label of engineLabels()) {
+      for (const front of told) {
+        for (const mark of marks) {
+          const text = front + label + mark;
+          const found = detect(text).flatMap((result) => result.matches);
+          if (found.length) read.push(`${JSON.stringify(text)} → ${found.join(", ")}`);
+        }
+      }
+    }
+    assert.deepEqual(read, []);
+  });
+
+  // A password can hold a label's shape, and a password can be typed straight after a label.
+  // Either way it's reported as written and Cover it leaves none of it.
+  test("a password holding a label's shape is found as written and covered whole", () => {
+    const fronts = ["password: ", "db_password=", "my password is "];
+    const shapes = [(label) => `Hx${label}9931!`, (label) => `Pq9${label}44Lm`, (label) => `Wv3x9${label}`];
+    const wrong = [];
+    for (const label of ["[Me]", "[Yo]", "[Phone 2]"]) {
+      for (const front of fronts) {
+        for (const shape of shapes) {
+          const text = front + shape(label);
+          const found = detect(text).flatMap((result) => result.matches);
+          const out = cover(text);
+          if (found.some((value) => !text.includes(value)) || out !== front + LABEL) wrong.push(`${text} → ${out}`);
+        }
+      }
+    }
+    assert.deepEqual(wrong, []);
+  });
+
+  test("a password typed straight after a label is found and covered", () => {
+    const fronts = ["my password is ", "the password is "];
+    const values = ["Oak" + "4412", "Pine" + "77#Xy", "Oak" + "4412!"];
+    const wrong = [];
+    for (const label of [LABEL, "[REDACTED EMAIL ADDRESS]", "[Me]", "[Phone 2]"]) {
+      for (const front of fronts) {
+        for (const value of values) {
+          const text = front + label + value;
+          const out = cover(text);
+          if (out !== front + label + LABEL || detect(out).length) wrong.push(`${text} → ${out}`);
+        }
+      }
+    }
+    assert.deepEqual(wrong, []);
   });
 }

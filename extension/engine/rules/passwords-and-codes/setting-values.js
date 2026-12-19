@@ -3,13 +3,13 @@
   "use strict";
 
   const {
-    isPlaceholder,
     PASSPHRASE,
     realPassphrase,
     QUOTE_CLOSE,
     wholeValue,
     LOOKUP_TOKEN_LABEL,
     LOOKUP_KEY_LABEL,
+    lookupKeyHoldsCredential,
     nameRole,
     roleNameValueReads,
     SECRET_WORD_AT_END,
@@ -26,8 +26,6 @@
     storageKeyName,
     settingRecord,
     labelledNotSecret,
-    keyLike,
-    hexKey,
     looksRandomLetters,
     looksLikePath,
     SETTING_CALL,
@@ -118,14 +116,12 @@
     return "holds";
   }
   // Whether a snake_case name is a lookup's, as its own line's labels read it: a page token, or a cache, sort or bucket
-  // key that the password label doesn't read either, and that isn't holding a cloud key or a primary key's hex.
+  // key that the password label doesn't read either, and that isn't holding a cloud key's shape.
   function underNameLookup(name, value) {
     const nameLabel = `${name}:`;
     if (LOOKUP_TOKEN_LABEL.test(nameLabel)) return true;
     if (!LOOKUP_KEY_LABEL.test(nameLabel) || SECRET_LABEL_AT_START.test(`${nameLabel} x`)) return false;
-    const cloudKey = /^[A-Za-z0-9+/]{40,88}={0,2}$/.test(value) && keyLike(value);
-    const primary = /\bprimary[ _.-]key\b/i.test(nameLabel) && ((hexKey(value) && !isPlaceholder(value)) || cloudKey);
-    return !primary && !(/(?:storage|s3)[ _.-]key\b/i.test(nameLabel) && cloudKey);
+    return !lookupKeyHoldsCredential(nameLabel, value, true);
   }
   // The settings one level under a name with nothing after its ":", each as the record of the name and the value under
   // it. Only the keys in UNDER_NAME_KEYS are read, and not one whose value is a key of its own (`- name: x`). A
@@ -233,7 +229,7 @@
       if (readings.has(valueKey)) return readings.get(valueKey);
       const reading = readName(name, role, value);
       const readAs = name.split(NAME_SPLIT).filter(Boolean).join("_");
-      const valueRead = VALUE_ROWS.some((r) => r.role === role && r.shape.test(readAs));
+      const valueRead = VALUE_ROWS.some((r) => [r.role].flat().includes(role) && r.shape.test(readAs));
       readings.set(valueRead ? valueKey : key, reading);
       return reading;
     };
@@ -281,9 +277,11 @@
       if (camelValuePoints(value, inline || tagged, ids, letterKeysFor(tagged, inline))) return null;
       const keyNamesSomething = (part) =>
         camelKeyNamesSomething(name, part) || (camelValueNamesSomething(part, "key") && !looksRandomLetters(part));
-      // A whole UUID, with its suffix, or a generated key of joined parts is a key's shape, so it isn't cut
-      // where a next line could start (…29CE-CB as …29CE-C and B, …-8KQX as …-8KQ and X).
-      const keyShape = () => UUID_WITH_SUFFIX.test(value) || generatedJoinedValue(value);
+      // A whole UUID, with its suffix, a generated key of joined parts or a cloud key under its lookup name
+      // (azureSearchKey) is a key's shape, so it isn't cut where a next line could start (…29CE-CB as …29CE-C
+      // and B, …-8KQX as …-8KQ and X).
+      const keyShape = () =>
+        UUID_WITH_SUFFIX.test(value) || generatedJoinedValue(value) || lookupKeyHoldsCredential(readAs, value);
       const cutAtNextLine = () => !keyShape() && pointsBeforeNextLine(value, keyNamesSomething);
       if (reading.kind === "key") {
         if (keyNamesSomething(value) || cutAtNextLine()) return null;

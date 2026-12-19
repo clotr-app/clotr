@@ -1,6 +1,6 @@
 # Engine rule reference
 
-Engine version: 1.6.5
+Engine version: 1.6.6
 
 This table describes every built-in rule in `extension/engine/rules/rule-table.js`. Vault and team rules are made from details the
 person or organization chose to save, so their matches depend on those settings. Examples are invented shapes, not

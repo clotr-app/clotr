@@ -1342,6 +1342,27 @@ const assert = require("node:assert/strict");
     expectKind(key, "private_key", key);
   });
 
+  test("SSH public keys, PuTTY public parts and private-key format prose stay quiet", () => {
+    const edge = "-".repeat(4);
+    const publicBody = "AAAAB3NzaC1yc2EAAAADAQAB" + "AAABAQDXpeJm0v5/rD2p";
+    const puttyPublic = (version) =>
+      [`PuTTY-User-Key-File-${version}: ssh-rsa`, "Encryption: none", "Public-Lines: 1", publicBody].join("\n");
+    const prefix = "sk_" + "test_";
+    expectQuiet(
+      `ssh-rsa ${publicBody}`,
+      `${edge} BEGIN SSH2 PUBLIC KEY ${edge}\n${publicBody}\n${edge} END SSH2 PUBLIC KEY ${edge}`,
+      puttyPublic(2),
+      puttyPublic(3),
+      `${puttyPublic(3)}\nPrivate-Lines: 0\nPrivate-MAC: ${"a42f9c37".repeat(8)}`,
+      `${edge} BEGIN SSH2 PRIVATE KEY ${edge}\n<your private key here>\n${edge} END SSH2 PRIVATE KEY ${edge}`,
+      `${edge} BEGIN SSH2 PRIVATE KEY ${edge}\n${publicBody}\n${edge} END SSH2 ENCRYPTED PRIVATE KEY ${edge}`,
+      "Export it as a .ppk file.",
+      `A key that starts with ${prefix} is used in testing.`,
+      prefix + "Qm7vX2pL9tR4wK8nZq3Hb6Y",
+      prefix + "yourStripeSecretKeyGoesHere",
+    );
+  });
+
   test("a local database's default login is quiet, and the same login on a real host is not", () => {
     for (const text of [
       "DATABASE_URL=postgres://postgres:postgres@localhost:5432/test",

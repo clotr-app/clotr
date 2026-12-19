@@ -133,20 +133,22 @@ files load, so you can find where a rule lives before you open the code.
 80. `Settings under a name` opens `extension/engine/rules/passwords-and-codes/setting-values.js` and reads a value
     one level under a YAML name with nothing after its colon.
 81. `Reading every setting` reads every setting in a text by its name, in YAML, JSON and XML, once per text.
-82. `What other rules already own` opens `extension/engine/rules/passwords-and-codes/secret-reader.js` and holds the
+82. `Keys copied from a cloud portal` opens `extension/engine/rules/api-tokens/service-tokens.js` and reads an Azure
+    primary key copied from the portal's keys page, after a tab or on the next line under its heading.
+83. `What other rules already own` opens `extension/engine/rules/passwords-and-codes/secret-reader.js` and holds the
     values other rules report, which the secret reader leaves out.
-83. `Settings and headers` reads a password or token after a password-like label, as in `password: …`, and in an
+84. `Settings and headers` reads a password or token after a password-like label, as in `password: …`, and in an
     Authorization header.
-84. `Escaped JSON labels` reads a value after an escaped label, as in `{\"password\":\"…\"}`, only when it's quoted and
+85. `Escaped JSON labels` reads a value after an escaped label, as in `{\"password\":\"…\"}`, only when it's quoted and
     the name holds the secret itself.
-85. `Sentences, commands and named settings` reads a secret told in a sentence, given to a command or written in
+86. `Sentences, commands and named settings` reads a secret told in a sentence, given to a command or written in
     markup, and a setting named as a secret.
-86. `Codes after their label` reads a door or remote-access code, a session cookie and recovery code lists, and skips
+87. `Codes after their label` reads a door or remote-access code, a session cookie and recovery code lists, and skips
     a tag list or a dated sentence.
-87. `Numbers named as something else` skips a recovery code list that only names an error, a status, a page or a
+88. `Numbers named as something else` skips a recovery code list that only names an error, a status, a page or a
     time, as in "backup codes page shows error code 404".
-88. `The secret reader` puts each reader's finds together, once each, in the order found.
-89. `One rule per kind` opens `extension/engine/rules/rule-table.js`, the table of every kind's rule: credentials,
+89. `The secret reader` puts each reader's finds together, once each, in the order found.
+90. `One rule per kind` opens `extension/engine/rules/rule-table.js`, the table of every kind's rule: credentials,
     then personal data, then links.
-90. `Names and what the table shares` gives each rule its name in the browser's language and puts the table and the
+91. `Names and what the table shares` gives each rule its name in the browser's language and puts the table and the
     engine's other shared names on `Clotr`.

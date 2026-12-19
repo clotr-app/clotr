@@ -15,13 +15,17 @@ const HIDDEN = "[REDACTED PASSWORD OR SECRET]";
 const cover = (text) => globalThis.Clotr.redact(text, globalThis.Clotr.detect(text));
 const found = (text) => globalThis.Clotr.detect(text).flatMap((r) => r.matches);
 
-// What of `secret` is still in `out`: any 8-character run, or a shorter piece of its start or end right against a
-// cover label, like the "!Qz" once left in "[REDACTED PASSWORD OR SECRET]!Qz".
+// What of `secret` is still in `out`: any 8-character run, or all of it when it's shorter (a 6-digit code).
+// Or a shorter piece of its start or end right against a cover label, like the "!Qz" once left in
+// "[REDACTED PASSWORD OR SECRET]!Qz".
 function leftOf(secret, out) {
   const plain = (s) => s.replace(/\[REDACTED [^\]]*\]/g, "\u0000").replace(/\\[nrt]|[\s"'\\]/g, "");
   const body = plain(secret);
   const rest = plain(out);
-  for (let i = 0; i + 8 <= body.length; i++) if (rest.includes(body.slice(i, i + 8))) return body.slice(i, i + 8);
+  const run = Math.min(8, body.length);
+  for (let i = 0; i + run <= body.length; i++) {
+    if (rest.includes(body.slice(i, i + run))) return body.slice(i, i + run);
+  }
   for (let k = Math.min(body.length - 1, 7); k >= 2; k--) {
     if (out.includes("]" + secret.slice(-k))) return secret.slice(-k);
     if (out.includes(secret.slice(0, k) + "[")) return secret.slice(0, k);
@@ -64,7 +68,9 @@ test("a quoted password with spaces is covered to its closing quote", () => {
 
 test("the punctuation after a password still ends it where it ends a sentence or a setting", () => {
   assert.deepEqual(found("my password is hunter22, and I forgot it"), ["hunter22"]);
-  assert.deepEqual(found("my password is hunter22!"), ["hunter22"]);
+  // A "!" right after it is kept, since so many passwords end in one. A "?" still ends the sentence.
+  assert.deepEqual(found("my password is hunter22!"), ["hunter22!"]);
+  assert.deepEqual(found("my password is hunter22?"), ["hunter22"]);
   assert.deepEqual(found('my password is "hunter22", right?'), ["hunter22"]);
   assert.deepEqual(found("my password is hunter22; the old one was worse"), ["hunter22"]);
   const conn = "Server=db;Database=app;User Id=sa;Password=Tr0ub4dor9;Trusted_Connection=False";
@@ -675,4 +681,51 @@ test("a password column read back from a rich editor, with a blank line between 
   expectGone(csv, PW2);
   expectGone(csv, "Hunter2-Quinn!88");
   assert.deepEqual(found("name,password\n\nsee the attached sheet, it has a,b"), []);
+});
+
+// A word glued to a label isn't the password a sentence goes on to give, so the real one later is still covered.
+test("a word glued to a label after a password front doesn't stop the password told later", () => {
+  const real = "Hx" + "9931!";
+  const fronts = ["my password is ", "the password is ", "mi contraseña es "];
+  const labels = [HIDDEN, "[REDACTED EMAIL ADDRESS]", "[Me]", "[Phone 2]"];
+  const wrong = [];
+  for (const front of fronts) {
+    for (const label of labels) {
+      for (const glued of ["-ish", "-related", "Tr" + "8841!", "Kk2" + "Zz9"]) {
+        for (const after of [", actually ", " no wait it's "]) {
+          const text = front + label + glued + after + real;
+          const out = cover(text);
+          const plainWord = glued.startsWith("-");
+          if (leftOf(real, out) || (plainWord && !out.includes(label + glued))) wrong.push(`${text} → ${out}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
+// Two passwords can hold labels of the same length, so they look the same once the labels are filled.
+test("two passwords holding same-length labels are both covered", () => {
+  const pairs = [
+    ["[Me]", "[Yo]"],
+    ["[Phone 2]", "[Phone 3]"],
+  ];
+  const fronts = [
+    ["password: ", "backup password: "],
+    ["db_password=", "api_password="],
+    ["my password is ", "my old password is "],
+  ];
+  const wrong = [];
+  for (const [first, second] of pairs) {
+    for (const [front1, front2] of fronts) {
+      for (const join of ["\n", " and "]) {
+        const one = `Hx${first}9931!`;
+        const two = `Hx${second}9931!`;
+        const text = front1 + one + join + front2 + two;
+        const out = cover(text);
+        if (leftOf(one, out) || leftOf(two, out)) wrong.push(`${text} → ${out}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
 });

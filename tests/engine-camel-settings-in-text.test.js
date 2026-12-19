@@ -99,13 +99,19 @@ test("placeholders, references and names under a camelCase setting in a sentence
   assert.deepEqual(noisy, []);
 });
 
+// A password set in a config line or an object's entry is found like its snake_case twin
+// (db_password = "..."), by the step that reads a camelCase name as snake_case.
+test("a password set under a camelCase name in a config line or an object is found like its twin", () => {
+  const texts = [`dbPassword = "${PASSWORD}"`, `const config = { dbPassword: "${PASSWORD}" };`];
+  const missed = texts.filter((text) => !kinds(text).includes("password"));
+  assert.deepEqual(missed, []);
+});
+
 test("code that sets a camelCase name reads the same as before", () => {
   const texts = [
     `const dbPassword = "${PASSWORD}";`,
     "const dbPassword = process.env.DB_PASSWORD;",
-    `dbPassword = "${PASSWORD}"`,
     `dbPassword := "${PASSWORD}"`,
-    `const config = { dbPassword: "${PASSWORD}" };`,
     `- dbPassword: ${PASSWORD}`,
     "interface Opts { host: string; dbPassword: string }",
   ];

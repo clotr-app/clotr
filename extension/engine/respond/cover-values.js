@@ -311,6 +311,9 @@
       layer = readAnotherPercentLayer(layer);
       layers.push({ read: layer, starts: startsOf(layer.clean, readValues) });
     }
+    // Copies of saved words held back for not standing as words, each with the characters beside it
+    // (gluedCopies).
+    const held = [];
     for (const { match, replacement, clean, label, whole } of replacements) {
       if (!match) continue;
       const copies = [];
@@ -319,7 +322,14 @@
       // is never left showing.
       if (whole) {
         const standing = at.filter(({ start }) => standsAsWord(text, match, start));
-        if (standing.length) at = standing;
+        if (standing.length) {
+          for (const copy of at) {
+            if (standing.includes(copy)) continue;
+            const beside = { before: charBefore(text, copy.start), after: text[copy.end] };
+            held.push({ ...copy, ...beside, value: match, replacement, clean, label });
+          }
+          at = standing;
+        }
       }
       if (read) {
         for (const value of readAs.get(match)) {
@@ -327,8 +337,13 @@
             const last = readAt + value.length - 1;
             // Its left edge is read as standsAsWord reads it, so a letter written as percent escapes ("Jos%C3%A9Ann")
             // still makes a longer word, where this reading sees only the escape's last hex digit.
-            if (whole && insideWord(value, charBefore(text, read.start[readAt]), read.clean[last + 1])) continue;
-            at.push({ start: read.start[readAt], end: read.end[last] });
+            const copy = { start: read.start[readAt], end: read.end[last] };
+            const beside = { before: charBefore(text, copy.start), after: read.clean[last + 1] };
+            if (whole && insideWord(value, beside.before, beside.after)) {
+              held.push({ ...copy, ...beside, value, replacement, clean, label });
+              continue;
+            }
+            at.push(copy);
           }
         }
       }
@@ -336,10 +351,13 @@
         for (const value of readAs.get(match)) {
           for (const readAt of nestedStarts.get(value)) {
             const last = readAt + value.length - 1;
-            if (whole && insideWord(value, charBefore(text, nestedRead.start[readAt]), nestedRead.clean[last + 1])) {
+            const copy = { start: nestedRead.start[readAt], end: nestedRead.end[last] };
+            const beside = { before: charBefore(text, copy.start), after: nestedRead.clean[last + 1] };
+            if (whole && insideWord(value, beside.before, beside.after)) {
+              held.push({ ...copy, ...beside, value, replacement, clean, label });
               continue;
             }
-            at.push({ start: nestedRead.start[readAt], end: nestedRead.end[last] });
+            at.push(copy);
           }
         }
       }
@@ -355,7 +373,55 @@
         if (!(loose && glued)) spans.push({ start, end, replacement, clean, label });
       }
     }
+    for (const copy of gluedCopies(spans, held)) spans.push(copy);
     return replaceSpans(text, spans);
+  }
+
+  // ---------- Saved words written into each other ----------
+  // A held copy glued to a covered copy or to another held copy ("QuenwickAB-1234", both saved) goes too, as
+  // long as each of its edges stands as a word's edge or touches one of those. Held copies drop out until
+  // none is left without that, so a run of three saved words goes whole. A copy glued on one side but inside
+  // an unrelated word on the other ("AB-1234Annex", with "Ann" saved) stays.
+  function gluedCopies(spans, held) {
+    if (!held.length) return [];
+    const coveredStarts = new Set(spans.map((span) => span.start));
+    const coveredEnds = new Set(spans.map((span) => span.end));
+    // How many copies still in start or end at each place, and which copies those are.
+    const startingAt = new Map();
+    const endingAt = new Map();
+    for (const copy of held) {
+      if (!startingAt.has(copy.start)) startingAt.set(copy.start, []);
+      if (!endingAt.has(copy.end)) endingAt.set(copy.end, []);
+      startingAt.get(copy.start).push(copy);
+      endingAt.get(copy.end).push(copy);
+    }
+    const startsLeft = new Map([...startingAt].map(([place, copies]) => [place, copies.length]));
+    const endsLeft = new Map([...endingAt].map(([place, copies]) => [place, copies.length]));
+    const dropped = new Set();
+
+    function holds(copy) {
+      const touchesBefore = coveredEnds.has(copy.start) || endsLeft.get(copy.start) > 0;
+      const touchesAfter = coveredStarts.has(copy.end) || startsLeft.get(copy.end) > 0;
+      if (!touchesBefore && !touchesAfter) return false;
+      if (!touchesBefore && edgeInside(copy.value[0], copy.before)) return false;
+      if (!touchesAfter && edgeInside(lastLetter(copy.value), copy.after)) return false;
+      return true;
+    }
+
+    // Dropping a copy can only change the copies that touched it, so only they are read again.
+    const toCheck = [...held];
+    while (toCheck.length) {
+      const copy = toCheck.pop();
+      if (dropped.has(copy) || holds(copy)) continue;
+      dropped.add(copy);
+      startsLeft.set(copy.start, startsLeft.get(copy.start) - 1);
+      endsLeft.set(copy.end, endsLeft.get(copy.end) - 1);
+      for (const neighbor of startingAt.get(copy.end) || []) toCheck.push(neighbor);
+      for (const neighbor of endingAt.get(copy.start) || []) toCheck.push(neighbor);
+    }
+    return held
+      .filter((copy) => !dropped.has(copy))
+      .map(({ start, end, replacement, clean, label }) => ({ start, end, replacement, clean, label }));
   }
 
   // ---------- Replacing the spans ----------

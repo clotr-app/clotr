@@ -183,6 +183,137 @@ const assert = require("node:assert/strict");
     });
   });
 
+  // ---------- Saved words written into each other, and escaped twice ----------
+
+  const GLUED = [saved("watch_list", "Zorblat Quenwick"), saved("watch_list", "AB-1234")];
+  const W = LABEL_WATCH;
+
+  test("two saved words written into each other are both covered whole, plainly or in a link", () => {
+    withVault(GLUED, () => {
+      covers("x Zorblat%20QuenwickAB-1234 y", "watch_list", `x ${W}${W} y`);
+      covers("x Zorblat QuenwickAB-1234 y", "watch_list", `x ${W}${W} y`);
+      covers("q=Zorblat+QuenwickAB-1234&p=2", "watch_list", `q=${W}${W}&p=2`);
+      covers("q=Zorblat%2BQuenwickAB-1234", "watch_list", `q=${W}${W}`);
+      covers('{"q":"Zorblat%20QuenwickAB-1234"}', "watch_list", `{"q":"${W}${W}"}`);
+    });
+  });
+
+  test("saved words written into each other are covered in either order, and three in a row", () => {
+    withVault(GLUED, () => {
+      covers("x AB-1234Zorblat%20Quenwick y", "watch_list", `x ${W}${W} y`);
+      covers("/u/AB-1234Zorblat%20Quenwick/edit", "watch_list", `/u/${W}${W}/edit`);
+    });
+    withVault([...GLUED, saved("watch_list", "Mirelda Fosk")], () => {
+      covers("x Zorblat%20QuenwickAB-1234Mirelda%20Fosk y", "watch_list", `x ${W}${W}${W} y`);
+      covers("x Mirelda%20FoskZorblat%20QuenwickAB-1234 y", "watch_list", `x ${W}${W}${W} y`);
+    });
+    // The words around an escape and the ID glued to them far from it, as a link writes them.
+    withVault([saved("watch_list", "Mirelda Fosk"), saved("watch_list", "Zorblat.Quenwick"), GLUED[1]], () => {
+      covers("x Mirelda%20FoskZorblat.QuenwickAB-1234 y", "watch_list", `x ${W}${W}${W} y`);
+    });
+    withVault([saved("watch_list", "Zörblat Quenwick"), GLUED[1]], () => {
+      covers("q=Z%C3%B6rblat+QuenwickAB-1234", "watch_list", `q=${W}${W}`);
+      covers("q=Z%c3%b6rblat%2BQuenwickAB-1234", "watch_list", `q=${W}${W}`);
+    });
+  });
+
+  test("saved words glued together again and again are all covered, not only the copies at the ends", () => {
+    withVault(GLUED, () => {
+      covers("AB-1234Zorblat%20QuenwickAB-1234Zorblat%20Quenwick", "watch_list", W.repeat(4));
+      covers("AB-1234Zorblat QuenwickAB-1234Zorblat Quenwick.", "watch_list", `${W.repeat(4)}.`);
+    });
+    withVault([saved("watch_list", "Ann"), GLUED[1]], () => {
+      covers("Ann went. AB-1234AnnAB-1234 then AB-1234Annex", "watch_list", `${W} went. ${W.repeat(3)} then ${W}Annex`);
+    });
+  });
+
+  test("a saved word escaped twice or three times in a link (%2520, %252520, %252B) is found and covered", () => {
+    withVault(GLUED, () => {
+      covers("u=Zorblat%2520Quenwick", "watch_list", `u=${W}`);
+      covers("u=Zorblat%252520Quenwick&x=1", "watch_list", `u=${W}&x=1`);
+      covers("u=Zorblat%252BQuenwick", "watch_list", `u=${W}`);
+      covers("u=Zorblat%2520QuenwickAB-1234", "watch_list", `u=${W}${W}`);
+    });
+    withVault([saved("watch_list", "Zörblat Quenwick")], () => {
+      covers("u=Z%25C3%25B6rblat%2520Quenwick", "watch_list", `u=${W}`);
+      covers("u=Z%25c3%25b6rblat%2520Quenwick", "watch_list", `u=${W}`);
+    });
+  });
+
+  // A link can mix both: the saved word escaped once, and a byte escaped twice right beside it. Read twice, the
+  // byte becomes a letter glued to the word, so the reading once has to look near that byte too.
+  test("a saved word escaped once beside a byte escaped twice (Zo%C3%AB%2541) is found and covered", () => {
+    withVault([saved("watch_list", "Zoë")], () => covers("q=Zo%C3%AB%2541&k=1", "watch_list", `q=${W}%2541&k=1`));
+    withVault([saved("watch_list", "Ann Lee")], () => covers("?q=Ann%20Lee%2541x", "watch_list", `?q=${W}%2541x`));
+  });
+
+  // An escaped "%" (%25) right before a saved word that starts with two hex letters (Dave, Ada, Ed) or two digits
+  // isn't a twice-escaped byte: it reads "%" and the word after it stays as written.
+  test("a saved word right after an escaped percent sign (100%25Dave%20Lee) is found and covered", () => {
+    const AFTER_PERCENT = [
+      ["Dave Lee", "q=100%25Dave%20Lee", "q=100%25"],
+      ["Dave Lee", "q=100%25Dave Lee", "q=100%25"],
+      ["Dave Lee", "100%25 Dave Lee", "100%25 "],
+      ["Ada Lovelace", "x=50%25Ada%20Lovelace", "x=50%25"],
+      ["Becky Fosk", "u=%25Becky%20Fosk", "u=%25"],
+      ["Ed Quenwick", "a=1%25Ed%20Quenwick", "a=1%25"],
+      ["Cecil Fosk", "%25Cecil+Fosk", "%25"],
+      ["AB-1234", "q=%25AB-1234", "q=%25"],
+      ["Fe Zorblat", "q=10%25Fe%20Zorblat", "q=10%25"],
+      ["Dave", "q=100%25Dave", "q=100%25"],
+      ["4471 Elm", "q=100%254471%20Elm", "q=100%25"],
+    ];
+    for (const [word, text, before] of AFTER_PERCENT) {
+      withVault([saved("watch_list", word)], () => covers(text, "watch_list", `${before}${W}`));
+    }
+    withVault([saved("watch_list", "Ada")], () => covers("q=%25Ada%2520x", "watch_list", `q=%25${W}%2520x`));
+    withVault([saved("watch_list", "Dave Lee")], () => {
+      assert.ok(!C.detect("%25Dave").some((r) => r.id === "watch_list"));
+    });
+  });
+
+  // The same when the first two characters of the saved word name a control byte, a space or punctuation.
+  // "%2520" is both "%" then "20" and a space escaped twice, so a word read either way is found.
+  test("a saved word after %25 is found whatever its first two characters (q=50%252024%20Elm)", () => {
+    // A phone number or street address may cover the same words, so check that nothing of the word is left.
+    const AFTER_PERCENT = [
+      ["1234 5678", "q=%251234%205678"],
+      ["10 Main Street", "q=100%2510%20Main%20Street"],
+      ["20 Elm Street", "q=100%2520%20Elm%20Street"],
+      ["2024 Elm", "q=50%252024%20Elm"],
+      ["40 Oak Lane", "q=5%2540%20Oak%20Lane"],
+      ["1F Zorblat", "q=%251F%20Zorblat"],
+      ["7E Quosk", "q=1%257E%20Quosk"],
+    ];
+    for (const [word, text] of AFTER_PERCENT) {
+      withVault([saved("watch_list", word)], () => {
+        const found = C.detect(text);
+        assert.ok(
+          found.some((r) => r.id === "watch_list"),
+          `${JSON.stringify(text)}: watch_list not found`,
+        );
+        const covered = C.redact(text, found);
+        assert.ok(!C.detect(covered).some((r) => r.id === "watch_list"), `${JSON.stringify(covered)} still has it`);
+      });
+    }
+    // The twice-escaped reading still counts: a space escaped twice joins the two words.
+    withVault([saved("watch_list", "Zorblat Quenwick")], () =>
+      covers("u=Zorblat%2520Quenwick", "watch_list", `u=${W}`),
+    );
+  });
+
+  test("a saved word glued to another saved word doesn't make a match inside an unrelated word", () => {
+    withVault([saved("watch_list", "Ann"), saved("watch_list", "AB-1234")], () => {
+      assert.ok(!C.detect("planning%20Annex").some((r) => r.id === "watch_list"));
+      assert.ok(!C.detect("planning%2520Annex").some((r) => r.id === "watch_list"));
+      covers("x AB-1234Annex y", "watch_list", `x ${W}Annex y`);
+    });
+    withVault(GLUED, () => {
+      assert.ok(!C.detect("x Zorblat QuenwickXY y").some((r) => r.id === "watch_list"));
+      assert.ok(!C.detect("a 100%25 match").some((r) => r.id === "watch_list"));
+    });
+  });
+
   test("a company saved with its closing dot (Acme Corp., Smith Jr.) is found written without it", () => {
     withVault([saved("employer", "Acme Corp.")], () =>
       covers("I work at Acme Corp now", "employer", `I work at ${LABEL_EMPLOYER} now`),

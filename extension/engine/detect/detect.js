@@ -55,6 +55,7 @@
     BANDAGE_BORN_IN,
     bandageKindOf,
     readBandageLabels,
+    readCamelNamesAsSnake,
   } = globalThis.ClotrInternal;
 
   // ---------- Window seams ----------
@@ -326,7 +327,9 @@
     ) {
       return copyResults(kept.results);
     }
-    const results = detectFresh(text);
+    // A file list from before the camelCase step (the extension's last release) loads without it.
+    const firstList = detectFresh(text);
+    const results = readCamelNamesAsSnake ? readCamelNamesAsSnake(text, firstList, detectFresh) : firstList;
     lastDetect = results.truncated
       ? null
       : { text, vault, rules, names: rules.map((rule) => rule.name), results: copyResults(results) };
