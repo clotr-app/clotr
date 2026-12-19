@@ -47,9 +47,19 @@
     return cells;
   }
 
+  // Splits on the line-break character, not a pattern, which would be tried once per character. A carriage return
+  // before a break goes too, so Windows lines read the same. One at the very end stays, as before.
+  function splitLines(text) {
+    const lines = text.split("\n");
+    for (let index = 0; index + 1 < lines.length; index++) {
+      if (lines[index].endsWith("\r")) lines[index] = lines[index].slice(0, -1);
+    }
+    return lines;
+  }
+
   function csvPasswords(text) {
     if (!/[,;\t]/.test(text) || !CSV_PASSWORD_HINT.test(text)) return [];
-    const lines = text.split(/\r?\n/);
+    const lines = splitLines(text);
     const passwords = [];
     for (let headerIndex = 0; headerIndex + 1 < lines.length; headerIndex++) {
       const line = lines[headerIndex];

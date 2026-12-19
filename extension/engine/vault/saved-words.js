@@ -392,12 +392,75 @@
     return false;
   }
   // ── Finding saved words in a text ──
-  function vaultWordsIn(view, asWritten, hits, lookups, near = null) {
+  // ── Saved words written into each other ──
+
+  // Three saved words in a row need two rounds, each finding the next one's edge. One more for safety.
+  const GLUED_ROUNDS = 3;
+  // A word split where it reads as two has more parts than words, so a phrase may span this many parts per
+  // word.
+  const GLUED_PARTS = 3;
+
+  // The places strictly inside a word where a find starts or ends (`foundAt` holds start, end pairs), not yet
+  // in `triedEdges`, in order.
+  function gluedEdges(words, foundAt, triedEdges) {
+    const edges = new Set();
+    let wordIndex = 0;
+    const sorted = [...new Set(foundAt)].sort((left, right) => left - right);
+    for (const place of sorted) {
+      while (wordIndex < words.length && words[wordIndex].end <= place) wordIndex++;
+      if (wordIndex === words.length) break;
+      const word = words[wordIndex];
+      const inside = word.start < place && place < word.end;
+      if (inside && !triedEdges.has(place)) edges.add(place);
+    }
+    return [...edges];
+  }
+
+  // Inside a word, where a small letter meets a capital or a letter meets a digit ("FoskZorblat", "Ann1234").
+  const SOFT_EDGE = /(?<=\p{Ll})(?=\p{Lu})|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/gu;
+
+  // The words of `view`, each split at the edges inside it and where it reads as two (SOFT_EDGE). A part
+  // after a split touches the one before it.
+  function wordsSplitAt(view, words, edges) {
+    const parts = [];
+    const sortedEdges = [...edges].sort((left, right) => left - right);
+    let edgeIndex = 0;
+    for (const word of words) {
+      const splits = new Set();
+      while (edgeIndex < sortedEdges.length && sortedEdges[edgeIndex] <= word.start) edgeIndex++;
+      for (let index = edgeIndex; index < sortedEdges.length && sortedEdges[index] < word.end; index++) {
+        splits.add(sortedEdges[index]);
+      }
+      for (const soft of view.slice(word.start, word.end).matchAll(SOFT_EDGE)) {
+        if (soft.index > 0) splits.add(word.start + soft.index);
+      }
+      let partStart = word.start;
+      let first = true;
+      for (const split of [...splits].sort((left, right) => left - right)) {
+        parts.push(partOf(word, partStart, split, first));
+        partStart = split;
+        first = false;
+      }
+      parts.push(partOf(word, partStart, word.end, first));
+    }
+    return parts;
+  }
+
+  function partOf(word, start, end, first) {
+    if (first) return { start, end, spaced: word.spaced, stop: word.stop };
+    return { start, end, spaced: false, stop: false };
+  }
+
+  // `foundAt` collects where each word found starts and ends in `view`, as start, end pairs, for the saved
+  // words written into it (gluedEdges). It may come in holding finds already made in another reading of the
+  // same text.
+  function vaultWordsIn(view, asWritten, hits, lookups, near = null, foundAt = []) {
     const { typeOf, lookup, markOf } = lookups;
 
     function hit(type, start, end) {
       if (!type) return;
       hits.push({ type, span: asWritten(start, end) });
+      foundAt.push(start, end);
     }
     function writtenBefore(start) {
       return asWritten(Math.max(0, start - HTML_BACK), start);
@@ -406,8 +469,9 @@
     // A phrase from `start` to `end`, as written and in the other ways a saved word may be written there.
     // A phrase of letters, digits and marks alone (`isPlainPhrase`) has nothing between its words to read another
     // way, so a long paste of words written straight into each other ("3年B組") skips those readings.
-    function tryPhrase(start, end, isPlainPhrase = false) {
-      if (near && !near(start, end)) return;
+    // A phrase at a glued word's edge (`atEdge`) is read wherever it is: its edge may come from far away.
+    function tryPhrase(start, end, isPlainPhrase = false, atEdge = false) {
+      if (near && !atEdge && !near(start, end)) return;
       const span = view.slice(start, end);
       // A name found split across cells counts only where they hold one (cellsHoldName).
       function phraseHit(type, from, to) {
@@ -415,6 +479,7 @@
         const written = PERSON_KINDS.has(type) && !isPlainPhrase && asWritten(from, to);
         if (written && CELL_SPLIT.test(written) && !cellsHoldName(view, from, written, writtenBefore)) return;
         hits.push({ type, span: asWritten(from, to) });
+        foundAt.push(from, to);
       }
 
       phraseHit(typeOf(span), start, end);
@@ -546,6 +611,39 @@
           if (pieces[lastPieceIndex].joint === "quote") break;
           phrase += ` ${view.slice(pieces[lastPieceIndex].start, pieces[lastPieceIndex].end)}`;
           hit(typeOf(phrase), pieces[firstPieceIndex].start, pieces[lastPieceIndex].end);
+        }
+      }
+    }
+
+    // ── Saved words written into each other ──
+    // A saved word found inside a longer word ("QuenwickAB-1234", with "AB-1234" saved) leaves the rest of
+    // that word with an edge there. Phrases that end or start at such an edge are tried too, so "Zorblat
+    // Quenwick" saved before it is found as well. Only an edge a find made counts, so a word inside an
+    // unrelated word stays unread.
+    // Not in a link read once (`near.readOnce`): live has no such reading, and the view read twice has it.
+    const gluedRounds = near?.readOnce ? 0 : GLUED_ROUNDS;
+    const triedEdges = new Set();
+    for (let round = 0; round < gluedRounds; round++) {
+      const edges = gluedEdges(words, foundAt, triedEdges);
+      if (!edges.length) break;
+      for (const edge of edges) triedEdges.add(edge);
+      const newEdges = new Set(edges);
+      const partsReach = GLUED_PARTS * (vault.maxWords + GLUE);
+      const parts = wordsSplitAt(view, words, triedEdges);
+      for (let firstPartIndex = 0; firstPartIndex < parts.length; firstPartIndex++) {
+        let spacedGroups = 1;
+        for (
+          let lastPartIndex = firstPartIndex;
+          lastPartIndex < parts.length && lastPartIndex - firstPartIndex < partsReach;
+          lastPartIndex++
+        ) {
+          const lastPart = parts[lastPartIndex];
+          if (lastPartIndex > firstPartIndex && lastPart.spaced) spacedGroups++;
+          else if (lastPartIndex > firstPartIndex && lastPart.stop) break;
+          if (spacedGroups > vault.maxWords) break;
+          const start = parts[firstPartIndex].start;
+          const touchesNewEdge = newEdges.has(start) || newEdges.has(lastPart.end);
+          if (touchesNewEdge) tryPhrase(start, lastPart.end, false, true);
         }
       }
     }
@@ -786,6 +884,28 @@
     return shortened + text.slice(keptFrom);
   }
 
+  // ── Finds carried into the unescaped view ──
+  // Where the finds in the text as written (start, end pairs) are in `view`, so a saved word glued to one
+  // found there is read in the view too. A find whose edge is inside an escape is left out.
+  function findsInView(view, foundAt) {
+    if (!foundAt.length) return [];
+    const viewStartAt = new Map();
+    const viewEndAt = new Map();
+    for (let viewIndex = view.text.length - 1; viewIndex >= 0; viewIndex--) {
+      viewStartAt.set(view.from[viewIndex], viewIndex);
+    }
+    for (let viewIndex = 0; viewIndex < view.text.length; viewIndex++) {
+      viewEndAt.set(view.to[viewIndex], viewIndex + 1);
+    }
+    const inView = [];
+    for (let pairIndex = 0; pairIndex < foundAt.length; pairIndex += 2) {
+      const start = viewStartAt.get(foundAt[pairIndex]);
+      const end = viewEndAt.get(foundAt[pairIndex + 1]);
+      if (start !== undefined && end !== undefined) inView.push(start, end);
+    }
+    return inView;
+  }
+
   // ── Every vault hit in a text ──
   // Computed once per text for all vault categories (once per scan when the scan's deadline cut it short).
   function vaultMatches(text) {
@@ -807,14 +927,19 @@
     if (vault.words.size && vault.salt) {
       const lookups = lookupsFor(text.length);
       const shortened = textWithoutRepeatedMiddle(text);
-      cut = vaultWordsIn(shortened, (start, end) => shortened.slice(start, end), hits, lookups);
+      const foundAsWritten = [];
+      const asWrittenInShortened = (start, end) => shortened.slice(start, end);
+      cut = vaultWordsIn(shortened, asWrittenInShortened, hits, lookups, null, foundAsWritten);
       decodedView = !cut && unescapedView(text, source);
       // Only the phrases in or beside what an escape was read into: the rest read as they do in the text.
-      if (decodedView) {
-        const asWritten = (start, end) => text.slice(decodedView.from[start], decodedView.to[end - 1]);
-        cut = vaultWordsIn(decodedView.text, asWritten, hits, lookups, (start, end) =>
-          changedNear(decodedView, start, end),
-        );
+      // A link escaped twice is read both ways ("%2520" as "%" then "20", and as a space).
+      for (const view of decodedView ? [decodedView, decodedView.once] : []) {
+        if (!view || cut) continue;
+        const asWritten = (start, end) => text.slice(view.from[start], view.to[end - 1]);
+        const near = (start, end) => changedNear(view, start, end);
+        near.readOnce = view === decodedView.once;
+        const foundBefore = shortened === text ? findsInView(view, foundAsWritten) : [];
+        cut = vaultWordsIn(view.text, asWritten, hits, lookups, near, foundBefore);
       }
       short = lookups.left < 0;
       if (short) vaultShort = true;
@@ -830,11 +955,14 @@
         foundAt.add(match.index);
         hits.push({ type, span: match[0] });
       }
-      if (!decodedView) continue;
-      for (const match of decodedView.text.matchAll(re)) {
-        const start = decodedView.from[match.index];
-        if (foundAt.has(start) || (nearWords && !nearBefore(decodedView.text, match.index, nearWords))) continue;
-        hits.push({ type, span: text.slice(start, decodedView.to[match.index + match[0].length - 1]) });
+      for (const view of decodedView ? [decodedView, decodedView.once] : []) {
+        if (!view) continue;
+        for (const match of view.text.matchAll(re)) {
+          const start = view.from[match.index];
+          if (foundAt.has(start) || (nearWords && !nearBefore(view.text, match.index, nearWords))) continue;
+          foundAt.add(start);
+          hits.push({ type, span: text.slice(start, view.to[match.index + match[0].length - 1]) });
+        }
       }
     }
     vaultHits = { text, hits, cut, short, deadline: scanDeadline, source: vaultSource };

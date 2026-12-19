@@ -398,6 +398,13 @@
     return undefined;
   }
 
+  // The "!" run that opens a run of closing marks, found without a regular expression run.
+  function leadingBangs(marks) {
+    let count = 0;
+    while (marks[count] === "!") count++;
+    return marks.slice(0, count);
+  }
+
   function wholeValue(text, at, value) {
     const close = QUOTE_CLOSE[text[at - 1]];
     const quoted = close ? valueInQuotes(text, at, value, close) : undefined;
@@ -410,7 +417,9 @@
       let word = text.slice(at, stop);
       const setting = NEXT_SETTING.exec(word);
       if (setting) word = word.slice(0, setting.index);
-      word = word.replace(/[.,;:!?'"”’)\]}>]+$/u, "");
+      // A run of "!" right after a password is kept, since so many passwords end in one ("Summer2024!").
+      // The marks after that run still end the sentence.
+      word = word.replace(/[.,;:!?'"”’)\]}>]+$/u, leadingBangs);
       const plain = word.replace(/[,;!?'"”’]/gu, "");
       if (word.length > value.length && looksLikePassword(plain)) end = at + word.length;
     }

@@ -26,6 +26,7 @@
     isProviderCredentialLabel,
     keyLike,
     hexKey,
+    lookupKeyHoldsCredential,
     looksRandomLetters,
     readName,
     CAMEL_PAIR,
@@ -129,15 +130,10 @@
           .slice(Math.max(0, m.index - 40), m.index)
           .trimEnd()
           .toLowerCase();
+        if (!lookupKeyHoldsCredential(lookupLabel, value, true)) return;
+        // "Duplicate primary key" is a database error, not an Azure key.
         const duplicateDatabaseKey = contextBefore.endsWith("duplicate");
-        // An Azure storage account key or an AWS secret pasted as someone's bucket key is still a credential.
-        const cloudKey = /^[A-Za-z0-9+/]{40,88}={0,2}$/.test(value) && keyLike(value);
-        const primaryCredential =
-          /\bprimary[ _.-]key\b/i.test(lookupLabel) &&
-          !duplicateDatabaseKey &&
-          ((hexKey(value) && !isPlaceholder(value)) || cloudKey);
-        const storageCredential = /(?:storage|s3)[ _.-]key\b/i.test(lookupLabel) && cloudKey;
-        if (!primaryCredential && !storageCredential) return;
+        if (duplicateDatabaseKey && /primary[ _.-]?key/i.test(lookupLabel)) return;
       }
       // A key named for a credential (api, access, secret, license…) is read whatever its value; any other key or
       // token holding a name or a file path is a lookup key.
@@ -188,6 +184,9 @@
       const value = secretValue(m[1], false, 8);
       if (value) found.push(value);
     }
+    for (const portalCopy of text.matchAll(PORTAL_PRIMARY_KEY)) {
+      if (lookupKeyHoldsCredential("primary key", portalCopy[1])) found.push(portalCopy[1]);
+    }
     for (const token of findPrefixedTokens(text)) found.push(token);
     return [...new Set(found)];
   }
@@ -196,6 +195,21 @@
     return matches.some((m) => m.index <= at && at < m.index + m[0].length);
   }
   const NPMRC_TOKEN = /(?<![\w-]):?_authToken\s*=\s*["']?([^\s"']+)/g;
+
+  // ---------- Keys copied from a cloud portal ----------
+
+  // The Azure portal's keys page copies as a "Primary key" heading with the key after a tab or on the next
+  // line. Only a long base64 key counts there, since a table's primary key column holds IDs.
+  const PORTAL_HEADING = String.raw`(?:^|\n)[^\S\n]*primary[ _]?key`;
+  // The gap holds a tab or one line break. Its first tab, or its line break, is the only place the run of
+  // spaces can split, so a long run of tabs is read once instead of tried at every split.
+  const SPACES_NOT_TAB = String.raw`[^\S\n\t]*`;
+  const PORTAL_GAP =
+    String.raw`(?:${SPACES_NOT_TAB}\t[^\S\n]*(?:\r?\n[^\S\n]*)?` + String.raw`|${SPACES_NOT_TAB}\r?\n[^\S\n]*)`;
+  const PORTAL_PRIMARY_KEY = new RegExp(
+    String.raw`${PORTAL_HEADING}${PORTAL_GAP}([A-Za-z0-9+/]{40,88}={0,2})(?![A-Za-z0-9+/=])`,
+    "gi",
+  );
 
   globalThis.ClotrInternal = { ...globalThis.ClotrInternal, findServiceTokens };
 })();

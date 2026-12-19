@@ -3,7 +3,7 @@
 (() => {
   "use strict";
 
-  const { trimTrail, entropy, looksRandomHex, ruleTable, settingRecord } = globalThis.ClotrInternal;
+  const { trimTrail, ruleTable, settingRecord } = globalThis.ClotrInternal;
 
   // ---------- Labels and headers ----------
 
@@ -117,7 +117,7 @@
   );
   // ── Keys and recovery answers told in a sentence ──
   // A key told in a sentence, as in "my API key is …" or "el token es …". "Token" and "key" lead into plenty of
-  // ordinary sentences ("the token is expired"), so the value has to look machine-made (keyLike below). A login
+  // ordinary sentences ("the token is expired"), so the value has to look machine-made (keyLike). A login
   // token (eyJ…) already has its own kind, and a crypto token's 0x… contract address is public.
   const KEY_WORDS = [
     String.raw`api[ _-]?key`,
@@ -131,16 +131,6 @@
     String.raw`(?<![\p{L}\d])(?:${KEY_WORDS})\s+(?:is|was|es|era)${AFTER_IS}${TOLD_VALUE}`,
     "giu",
   );
-  const keyLike = (value) =>
-    value.length >= 16 &&
-    /\d/.test(value) &&
-    /\p{L}/u.test(value) &&
-    !/^(?:eyJ|0x)/.test(value) &&
-    entropy(value) >= 3.5;
-  // A key in hex, like DeepSeek's "sk-" and 32 hex characters, has less spread than keyLike asks of a mixed-case
-  // key, so after a key's label it only has to look like random hex. Without a label, "sk-" and hex stays quiet.
-  const hexKey = (value) =>
-    /^(?:[a-z]{2,6}[-_])?[0-9a-f]{32,64}$/i.test(value) && looksRandomHex(value.replace(/^[a-z]{2,6}[-_]/i, ""));
   // Answers to account-recovery questions work the same way passwords do, as in "my mother's maiden name
   // is Smith" or "the answer to my security question is Rover". Each label here is written once and read
   // twice: once by the rule that finds a code told after it, and once by the scam-detection check in
@@ -181,7 +171,8 @@
   // bank?", "can you check if Maple268 is a strong password?", "I picked Orchid689! as my password".
   // The words around it are the ones a person rates a password with, so "Harbor159 is the kind of
   // password the guide shows" and "an example password" stay sentences. The phrase ends where the
-  // sentence or a "for my bank" does, so "a good password manager" or "a password hash" names a thing.
+  // sentence does, or goes on with "for my bank" or "to use", so "a good password manager" or
+  // "a password hash" names a thing.
   const RATING_WORD_LIST = "strong|good|safe|secure|decent|solid|ok|okay|fine|great|bad|weak|reasonable";
   const RATING_WORD = String.raw`(?:${RATING_WORD_LIST})`;
   const RATING_WORDS = String.raw`(?:(?:${RATING_WORD}|enough|new)\s+){0,2}`;
@@ -227,23 +218,31 @@
     "giu",
   );
   // ── What "it" means after the password word ──
-  // "it" in "it was" is the password when nothing else is named in between: "I forgot my password. it was …",
-  // "Forgot my password again lol, it was …". A story that names a claim, a laptop or a seat in between
-  // ("I forgot my password so I filed a claim, it was Claim88213") may mean that thing. Then only a value no
-  // claim, model or seat number has is read: a mark like & or $ inside, or a generator's mix.
-  // The gap's words that name nothing: fillers, thanks and hedges.
-  const GAP_WORDS = new Set(
-    ["is", "again", "lol", "haha", "ugh", "oops", "sorry", "thanks", "thank", "you", "so", "and", "but", "now"]
-      .concat(["though", "ok", "okay", "oh", "well", "anyway", "too", "also", "i", "think", "guess", "um", "uh"])
-      .concat(["honestly", "actually", "just", "m", "pretty", "sure", "if", "remember", "right", "yesterday"]),
-  );
+  // "it" in "it was" is the password when the words in between name no thing of their own:
+  // "I forgot my password at work, it was …", "this morning, it was …".
+  // A thing named with a determiner ("the hospital", "another laptop", "my wifi") may own a number or code.
+  // So can someone dealt with ("on hold with support"), whose desk gives out a queue or ticket number. Then only
+  // a value no claim, model or seat number has is read: a mark like & or $ inside, or a generator's mix.
+  const GAP_THING = /(?<![\p{L}'’])(?:a|an|another|the|my|our|his|her|their|with)\s+[\p{L}\d]/iu;
+  // A thing after the last "it" names its referent; uppercase "IT" names the help desk.
+  const GAP_SAYS_IT = /(?<![\p{L}'’])(?:it|It)(?![\p{L}])/gu;
   // Whose password it is comes first and names nothing else: "the password to my Netflix", "for my bank".
   const PASSWORD_OWNER = /^\s*(?:to|for)\s+(?:(?:my|the|our|your)\s+)?[\p{L}\d.'-]+(?:\s+[\p{L}\d.'-]+)?/u;
+  // Who remembers it comes last and names nothing either: "my brother says it was …".
+  const TOLD_BY_VERB = "says|said|thinks|thought|reckons|swears|swore|insists|remembers|remembered";
+  const TOLD_BY = new RegExp(
+    String.raw`(?:^|[\s,])(?:(?:my|his|her|their|our)\s+)?[\p{L}'’]+\s+(?:${TOLD_BY_VERB})(?:\s+that)?\s*$`,
+    "iu",
+  );
 
   function forgotGapNamesThing(gap) {
-    const rest = gap.replace(PASSWORD_OWNER, "");
-    const words = rest.toLowerCase().match(/\p{L}+/gu) || [];
-    return words.some((word) => !GAP_WORDS.has(word));
+    const rest = gap.replace(PASSWORD_OWNER, "").replace(TOLD_BY, "");
+    const itWords = [...rest.matchAll(GAP_SAYS_IT)];
+    if (itWords.length) {
+      const lastIt = itWords[itWords.length - 1];
+      return GAP_THING.test(rest.slice(lastIt.index + lastIt[0].length));
+    }
+    return GAP_THING.test(rest);
   }
 
   // A value that no claim, model or seat number has. Slashes, colons, plus signs and @ join a code, a link
@@ -588,8 +587,6 @@
     PW_WORD,
     TOLD_SECRET_MORE,
     TOLD_KEY,
-    keyLike,
-    hexKey,
     ANSWER_LABEL,
     ANSWER_LABEL_ES,
     TOLD_ANSWER,

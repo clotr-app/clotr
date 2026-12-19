@@ -311,6 +311,20 @@ const vm = require("node:vm");
     assert.deepEqual(credentialKinds(`eyJrIjoi${wordy(ALNUM, 80)}`), []);
   });
 
+  test("bare Stripe test secrets are found and covered as Stripe Secret Keys", () => {
+    const prefix = "sk_" + "test_";
+    for (const length of [24, 40]) {
+      const key = prefix + random(ALNUM, length);
+      for (const [text, covered] of [
+        [key, "[REDACTED STRIPE SECRET KEY]"],
+        [`Will ${key} work?`, "Will [REDACTED STRIPE SECRET KEY] work?"],
+      ]) {
+        assert.deepEqual(detect(text).stripe_secret_key, [key]);
+        assert.equal(Clotr.redact(text, Clotr.detect(text)), covered);
+      }
+    }
+  });
+
   // Credential kinds that had few direct tests: a positive in the documented shape and a near miss for each.
   test("thinly tested credential kinds: one positive and one near miss each", () => {
     const cases = [

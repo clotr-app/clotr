@@ -113,12 +113,13 @@
       secret: true,
       name: "Stripe Secret Key",
       severity: "high",
+      // Test secrets still grant access to a Stripe account's test data.
       // A webhook's signing secret (whsec_…) lets anyone forge Stripe's events to that site.
       // One that goes on in base64 ("+", "/" or "=") is a Standard Webhooks secret, which the service-token rule reads.
       // It steps aside only when that rule's whole shape fits from the same "whsec_": a run that goes on past it, into
       // a path, a second secret or more than 88 characters, is still Stripe's.
       regex:
-        /\b(?:[sr]k_live_[A-Za-z0-9]{24,}|whsec_(?!(?=[A-Za-z0-9]{32,88}[+/=])[A-Za-z0-9+/]{32,88}={0,2}(?![A-Za-z0-9+/=-])(?!_[A-Za-z0-9_+/=-]))[A-Za-z0-9]{32,})\b/g,
+        /\b(?:(?:[sr]k_live_|sk_test_)[A-Za-z0-9]{24,}|whsec_(?!(?=[A-Za-z0-9]{32,88}[+/=])[A-Za-z0-9+/]{32,88}={0,2}(?![A-Za-z0-9+/=-])(?!_[A-Za-z0-9_+/=-]))[A-Za-z0-9]{32,})\b/g,
     },
     {
       id: "anthropic_key",

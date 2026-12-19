@@ -517,14 +517,20 @@
     let run = [];
     let lastEnd = -1;
     for (const match of text.matchAll(/[A-Za-z]+/g)) {
+      // Most words aren't seed words, so the list is asked first and their number and gap are never read.
+      if (!BIP39.has(match[0].toLowerCase())) {
+        checkRun(scan, run);
+        run = [];
+        lastEnd = match.index + match[0].length;
+        continue;
+      }
       const listWord = readListWord(text, match, lastEnd);
       const gapOk = lastEnd < 0 || SEED_GAP.test(listWord.gap);
-      const inList = BIP39.has(listWord.word);
-      if (!inList || !gapOk) {
+      if (!gapOk) {
         checkRun(scan, run);
         run = [];
       }
-      if (inList) run.push(listWord);
+      run.push(listWord);
       lastEnd = listWord.end;
     }
     checkRun(scan, run);

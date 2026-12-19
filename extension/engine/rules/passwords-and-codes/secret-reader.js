@@ -140,6 +140,65 @@
     return text;
   }
 
+  // The text with the labels Cover it and Bandage write filled in at the same length.
+  // A check run again on covered text then never reads a piece of one as the secret ("SECRET]!", "1940s]").
+  // The fill keeps the brackets and holds no letter, so a reader stops at it, not at the word after it.
+  const fillLabel = (label) => `[${"_".repeat(label.length - 2)}]`;
+  let coverLabelPattern = null;
+  function coverLabels() {
+    if (!coverLabelPattern) {
+      const names = globalThis.ClotrInternal.ruleTable().map((pattern) => pattern.name.toUpperCase());
+      const escaped = [...new Set(names)].map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      coverLabelPattern = new RegExp(String.raw`\[REDACTED (?:${escaped.join("|")})\]`, "g");
+    }
+    return coverLabelPattern;
+  }
+
+  function blankCoverLabels(text) {
+    if (!text.includes("[")) return text;
+    // Cover it's label always opens with "[REDACTED ", so a text without one skips the search.
+    let out = text.includes("[REDACTED ") ? text.replace(coverLabels(), fillLabel) : text;
+    const bandage = globalThis.ClotrInternal.readBandageLabels?.(out) || [];
+    for (const { label, index } of bandage) {
+      out = out.slice(0, index) + fillLabel(label) + out.slice(index + label.length);
+    }
+    return out;
+  }
+
+  // A filled label right before a value isn't part of it: "the password is [Phone 2]Pine77#Xy".
+  // What's glued after it counts only when it holds a letter and a digit, so "-ish" and "-related" don't.
+  const LEADING_FILL = /^\[_+\]/;
+  // The marks a quoted value opens with: straight double and single quotes, and the curly pair (“ ‘).
+  const OPENING_QUOTES = new Set(['"', "'", "“", "‘"]);
+  const GLUED_PASSWORD = /^(?=.*\p{L})(?=.*\d)/u;
+  // A label and a colon right after a setting's name go with the name: "password: [REDACTED …]: Hx9931!".
+  const LABEL_THEN_VALUE = /^\[_+\]:[^\S\r\n]+([^\s"'”’,;]+)/;
+
+  // A value that doesn't open with "[_" holds no fill there, so it skips the regular expression run.
+  function startsWithFill(value) {
+    return value.startsWith("[_") && LEADING_FILL.test(value);
+  }
+
+  function withoutLeadingFill(raw) {
+    if (!raw.startsWith("[_")) return raw;
+    const glued = raw.replace(LEADING_FILL, "");
+    if (glued === raw || GLUED_PASSWORD.test(glued)) return glued;
+    return "";
+  }
+
+  // A value found in the filled text, read back from the text as written, at every place it sits.
+  // The fill keeps every length, so a value holding a label ("Hx[Me]9931!") sits at the same place.
+  // Two labels of the same length fill the same, so "Hx[Me]9931!" and "Hx[Yo]9931!" are one value here.
+  function unfill(value, filled, written) {
+    if (!value.includes("[_")) return [value];
+    const places = new Set();
+    for (let at = filled.indexOf(value); at >= 0; at = filled.indexOf(value, at + 1)) {
+      places.add(written.slice(at, at + value.length));
+    }
+    if (!places.size) return [value];
+    return [...places];
+  }
+
   // ---------- Settings and headers ----------
 
   // ── Settings with a password-like label ──
@@ -295,6 +354,12 @@
       if (inTwilio(at, at + m[1].length)) return;
       if (isProviderCredentialLabel(m[0], labelTwilio, m[1], at)) return;
       const whole = wholeValue(text, at, m[1]);
+      const afterLabel = text.startsWith("[_", at) && LABEL_THEN_VALUE.exec(text.slice(at, at + 200));
+      if (afterLabel) {
+        const valueAt = at + afterLabel[0].length - afterLabel[1].length;
+        add(wholeValue(text, valueAt, afterLabel[1]), true, 4, true);
+        return;
+      }
       if (secretStringNotValue(text, m, at, whole)) return;
       if (escapedLabelSkips(text, m, at)) return;
       const setting = { name: labelName(m[0]), from: m.index, labelPart: m[0].slice(0, m[0].length - m[1].length) };
@@ -726,6 +791,23 @@
 
   // ---------- The secret reader ----------
 
+  // An email setting on the line under a bare password label is the sign-in note's next field,
+  // as in "Password:" then "Email=sam@example.com". The email rule finds the address, so it isn't
+  // read as the password. Only a value the email rule takes whole counts: "Wifi=Pa$$w0rd!@Home.Net"
+  // or "x=Tr0ub4dor&3@x.io" is still the password. The same setting with its value already covered
+  // ("Email=[REDACTED EMAIL ADDRESS]", read here as a filled label) is the covered email, so a check run again on
+  // covered text finds nothing there.
+  const EMAIL_SETTING = /^[A-Za-z][A-Za-z_.-]{0,40}=([^\s=]+)$/;
+  function emailSettingUnderLabel(labelPart, value) {
+    if (!/[\r\n]/.test(labelPart)) return false;
+    const setting = EMAIL_SETTING.exec(value);
+    if (!setting) return false;
+    if (/^\[_+\]$/.test(setting[1])) return true;
+    // The email rule loads before this one, so it's looked up when needed.
+    const emails = globalThis.ClotrInternal.findEmails(setting[1]);
+    return emails.length === 1 && emails[0] === setting[1];
+  }
+
   // Each value once, in the order found, leaving out what other rules own, with its reason copied into `why`.
   function finishSecrets({ found, theirs, reasons, why }) {
     // Several ways of saying it can find the same value.
@@ -754,13 +836,15 @@
     // A two-step sign-in key or link is already reported as its own otp_secret kind, even a documentation
     // example, so it's blanked out here to keep its "secret=…" from also being read as a password.
     text = blankSignInKeys({ text });
+    const unfilled = text;
+    text = blankCoverLabels(text);
     // The pairs as the label finders below see the text, with those sign-in keys blanked.
     const labelTwilio = text === rawText ? inTwilio : twilioLookup(text);
     const labelHasConfusableLabel = text === rawText ? hasConfusableLabel : CONFUSABLE_LABEL_CHAR.test(text);
     // Returns the value taken as a secret, or false.
     // typed: the value was typed after a password label, so it gets secretValue's typed placeholder rules.
     const add = (raw, needsComplexity, minLength = 4, typed = false) => {
-      const value = secretValue(raw, needsComplexity, minLength, typed);
+      const value = secretValue(withoutLeadingFill(raw), needsComplexity, minLength, typed);
       if (!value) return false;
       found.push(value);
       return value;
@@ -774,10 +858,22 @@
     };
     const valueStart = (m) => m.index + m[0].length - m[1].length;
     // The value read on past punctuation inside it (wholeValue), or the value as matched when that isn't a secret.
-    const addWhole = (m, needsComplexity, typed = false) => {
-      const whole = wholeValue(text, valueStart(m), m[1]);
+    // In a sentence (`told`), the "!" that ends it is part of the value only when the value without it is read as a
+    // password too: "my password is Summer2024!" is covered whole, while "the password is case-sensitive!" and "my
+    // password is Expired!" are read as they were before the "!" was kept. A value that opens with a quote
+    // (my password is "Qz7!") says where it ends, so the "!" inside the quotes stays, as it did on 1.6.5.
+    const addWhole = (m, needsComplexity, typed = false, told = false) => {
+      const written = wholeValue(text, valueStart(m), m[1]);
+      const bare = written.replace(/!+$/, "");
+      const inQuotes = OPENING_QUOTES.has(text[valueStart(m) - 1]);
+      const bangEndsSentence =
+        told && !inQuotes && bare !== written && !secretValue(withoutLeadingFill(bare), needsComplexity, 4, typed);
+      const whole = bangEndsSentence ? bare : written;
+      const labelPart = m[0].slice(0, m[0].length - m[1].length);
+      if (emailSettingUnderLabel(labelPart, whole)) return false;
       return add(whole, needsComplexity, 4, typed) || (whole !== m[1] && add(m[1], needsComplexity, 4, typed));
     };
+    const addToldWhole = (m, needsComplexity, typed = false) => addWhole(m, needsComplexity, typed, true);
     // Reads a secret told in words, trying a passphrase first, then the word right after "is", then the
     // first password-looking word shortly after that.
     const told = (m) => {
@@ -788,7 +884,8 @@
       if (/^\d+[-–]\d+$/.test(m[1]) && /^\s+(?:characters|chars|letters|digits|caracteres)/i.test(after)) return;
       // A PIN is digits: "my pin is loose" is about hardware.
       if (/^(?:(?:my|the|our|his|her|their|your)\s+)?pin\b/i.test(m[0]) && !/\d/.test(m[1])) return;
-      if (addWhole(m, false, true)) return;
+      // A value glued to a label doesn't end the sentence: "my password is [Me]Tr8841!, actually Hx9931!".
+      if (addToldWhole(m, false, true) && !startsWithFill(m[1])) return;
       const later = LATER_SECRET.exec(text.slice(matchEnd, matchEnd + 40));
       if (later) add(later[0], true, 4, true);
     };
@@ -812,11 +909,18 @@
       },
     });
     readHeaders({ text, add });
-    readToldSecrets({ text, labelHasConfusableLabel, add, addWhole, valueStart, told, because });
+    readToldSecrets({ text, labelHasConfusableLabel, add, addWhole: addToldWhole, valueStart, told, because });
     readCommandsAndMarkup({ text, add });
     readNamedSettings({ text, add, passphraseAt });
     readCodes({ text, found, add, because });
-    return finishSecrets({ found: settleRefNames(text, found), theirs, reasons, why });
+    if (text === unfilled) return finishSecrets({ found: settleRefNames(text, found), theirs, reasons, why });
+    const asWritten = (value) => unfill(value, text, unfilled);
+    const written = settleRefNames(text, found).flatMap(asWritten);
+    const writtenReasons = new Map();
+    for (const [value, reason] of reasons) {
+      for (const each of asWritten(value)) writtenReasons.set(each, reason);
+    }
+    return finishSecrets({ found: written, theirs, reasons: writtenReasons, why });
   }
 
   globalThis.ClotrInternal = { ...globalThis.ClotrInternal, findSecrets };

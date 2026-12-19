@@ -12,7 +12,9 @@
   // ("&nbsp;", "&#39;", "&eacute;"; an unknown one stays as written), and a tag is a space, so a name split by one
   // ("<b>Ann</b> Smith") is found too. UTF-8 read as Windows-1252, as a spreadsheet shows a CSV, reads as meant
   // ("JosÃ©" is "José"); a lone "Ã" before a small letter is an "í" whose second byte, a soft hyphen, was taken out
-  // ("GarcÃa"). Null when the text has none of them.
+  // ("GarcÃa"). A link escaped twice or more reads two ways. The view reads "%2520" as a space,
+  // and its `once` reading as "%" then "20", as a link escaped once reads.
+  // Null when the text has none of them.
 
   // What Windows-1252 shows for the bytes 0x80 to 0x9f.
   const CP1252 =
@@ -26,7 +28,7 @@
     [
       String.raw`\\u[0-9a-fA-F]{4}`,
       String.raw`\\[nrt]`,
-      String.raw`(?:%[0-9a-fA-F]{2})+`,
+      String.raw`(?:%(?:25)*[0-9a-fA-F]{2})+`,
       String.raw`&#[0-9]{1,7};`,
       String.raw`&#[xX][0-9a-fA-F]{1,6};`,
       String.raw`&[A-Za-z]{2,8};`,
@@ -121,6 +123,44 @@
     return { char: String.fromCodePoint(codePoint), size };
   }
 
+  // ── Bytes of an escape ──
+  // A percent escape, written once or escaped again ("%20", "%2520", "%252520"), is the byte its last two
+  // digits name. Windows-1252 letters are a byte each.
+  const PERCENT_BYTE = /%(?:25)*([0-9a-fA-F]{2})/g;
+  // "%25" is three characters, an escaped "%".
+  const ESCAPED_PERCENT_LENGTH = 3;
+  const PERCENT = 0x25;
+  // How far from an escape a phrase is looked up again (changedNear).
+  const NEAR = 4;
+
+  // The bytes `escape` holds, and where each starts in the text as written (`at` is where `escape` starts).
+  // The list of starts has one more, where the last byte ends. `twice` marks a byte escaped again ("%25" first).
+  // Read `once`, a byte escaped again is the "%" its first "%25" names.
+  function bytesOf(escape, at, once) {
+    const bytes = [];
+    const byteStarts = [];
+    const twice = [];
+    if (escape[0] === "%") {
+      for (const byteMatch of escape.matchAll(PERCENT_BYTE)) {
+        const escapedAgain = byteMatch[0].length > ESCAPED_PERCENT_LENGTH;
+        bytes.push(once && escapedAgain ? PERCENT : parseInt(byteMatch[1], 16));
+        byteStarts.push(at + byteMatch.index);
+        twice.push(escapedAgain);
+      }
+      byteStarts.push(at + escape.length);
+      return { bytes, byteStarts, twice };
+    }
+    for (let offset = 0; offset < escape.length; offset++) {
+      const characterCode = escape.charCodeAt(offset);
+      if (characterCode < 0x100) bytes.push(characterCode);
+      else bytes.push(0x80 + CP1252.indexOf(escape[offset]));
+      byteStarts.push(at + offset);
+      twice.push(false);
+    }
+    byteStarts.push(at + escape.length);
+    return { bytes, byteStarts, twice };
+  }
+
   // ---------- The unescaped view ----------
 
   // ── Reading escapes before cleaning ──
@@ -130,7 +170,15 @@
   // misread "López" is read before it's cleaned. Everything outside an escape is the cleaned text, so the view's
   // places are always places in `text`. `changed` counts, up to each place in the view, how many characters an escape
   // was read into, so a phrase with none in or beside it, already looked up in `text`, needn't be again (changedNear).
+  // Where a byte escaped again was read, `once` is the view read once, with places in `text` the same way.
   function unescapedView(text, source) {
+    const view = readView(text, source, false);
+    if (view?.readTwice) view.once = readView(text, source, true);
+    return view;
+  }
+
+  // The view, with each byte escaped again read as "%" and the rest as written when `once` is true.
+  function readView(text, source, once) {
     const raw = source ? source.text : text;
     ESCAPE.lastIndex = 0;
     const containsEscape = ESCAPE.test(raw);
@@ -156,29 +204,34 @@
     const escapeCounts = [0];
     let decodedCharacterCount = 0;
 
+    // `changed` counts what reads differently from the text, or, read `once`, from the view read twice: there
+    // only a byte escaped again reads another way, so only it needs looking up again.
     // `decodedText`, read from the text as written between `rawStart` and `rawEnd`.
-    function keep(decodedText, rawStart, rawEnd) {
+    function keep(decodedText, rawStart, rawEnd, counts = !once) {
       for (let characterIndex = 0; characterIndex < decodedText.length; characterIndex++) {
         decodedCharacters.push(decodedText[characterIndex]);
         fromOffsets.push(cleanOffsetForRaw(rawStart));
         toOffsets.push(cleanOffsetForRaw(rawEnd));
-        escapeCounts.push(++decodedCharacterCount);
+        if (counts) decodedCharacterCount++;
+        escapeCounts.push(decodedCharacterCount);
       }
     }
     // The text from `rawStart` to `rawEnd` as it is in `text`.
-    function asIs(rawStart, rawEnd) {
+    function asIs(rawStart, rawEnd, counts = false) {
       const cleanStart = cleanOffsetForRaw(rawStart);
       const cleanEnd = cleanOffsetForRaw(rawEnd);
       for (let cleanIndex = cleanStart; cleanIndex < cleanEnd; cleanIndex++) {
         decodedCharacters.push(text[cleanIndex]);
         fromOffsets.push(cleanIndex);
         toOffsets.push(cleanIndex + 1);
+        if (counts) decodedCharacterCount++;
         escapeCounts.push(decodedCharacterCount);
       }
     }
 
     let rawOffset = 0;
     let decodedEscapeCount = 0;
+    let readTwice = false;
     for (const match of raw.matchAll(ESCAPE)) {
       asIs(rawOffset, match.index);
       rawOffset = match.index + match[0].length;
@@ -211,39 +264,49 @@
       }
       // Percent escapes, or UTF-8 bytes shown one by one as Windows-1252 letters, read as UTF-8 a character at a
       // time; bytes that don't make one stay as written.
-      const isPercentEscape = match[0][0] === "%";
-      const escapeWidth = isPercentEscape ? 3 : 1;
-      const bytes = [];
-      for (let matchOffset = 0; matchOffset < match[0].length; matchOffset += escapeWidth) {
-        const characterCode = match[0].charCodeAt(matchOffset);
-        if (isPercentEscape) bytes.push(parseInt(match[0].slice(matchOffset + 1, matchOffset + 3), 16));
-        else if (characterCode < 0x100) bytes.push(characterCode);
-        else bytes.push(0x80 + CP1252.indexOf(match[0][matchOffset]));
-      }
+      const { bytes, byteStarts, twice } = bytesOf(match[0], match.index, once);
       for (let byteOffset = 0; byteOffset < bytes.length;) {
-        const rawStart = match.index + byteOffset * escapeWidth;
+        const rawStart = byteStarts[byteOffset];
         const decodedCharacter = utf8At(bytes, byteOffset);
-        if (decodedCharacter === null) {
-          asIs(rawStart, rawStart + escapeWidth);
+        if (twice[byteOffset]) readTwice = true;
+        // Read once, the first "%25" is "%" and the rest stays as written.
+        if (once && twice[byteOffset]) {
+          const textStart = rawStart + ESCAPED_PERCENT_LENGTH;
+          keep("%", rawStart, textStart, true);
+          asIs(textStart, byteStarts[byteOffset + 1], true);
+          decodedEscapeCount++;
           byteOffset++;
           continue;
         }
-        keep(decodedCharacter.char, rawStart, rawStart + decodedCharacter.size * escapeWidth);
+        if (decodedCharacter === null) {
+          asIs(rawStart, byteStarts[byteOffset + 1]);
+          byteOffset++;
+          continue;
+        }
+        keep(decodedCharacter.char, rawStart, byteStarts[byteOffset + decodedCharacter.size]);
         decodedEscapeCount++;
         byteOffset += decodedCharacter.size;
       }
     }
     asIs(rawOffset, raw.length);
-    if (!decodedEscapeCount) return null;
-    return { text: decodedCharacters.join(""), from: fromOffsets, to: toOffsets, changed: escapeCounts };
+    // A byte escaped again that read as nothing still has its other reading.
+    if (!decodedEscapeCount && !readTwice) return null;
+    return {
+      text: decodedCharacters.join(""),
+      from: fromOffsets,
+      to: toOffsets,
+      changed: escapeCounts,
+      near: NEAR,
+      readTwice,
+    };
   }
 
   // Whether an escape was read into the view anywhere from `start - NEAR` to `end + NEAR`: a phrase farther from
-  // every one reads as it does in the text, where it was looked up already.
-  const NEAR = 4;
+  // every one reads as it does in the text, where it was looked up already. Read `once`, a phrase near a byte
+  // escaped again is looked up too, since that byte decides whether the phrase is a whole word.
   function changedNear(view, start, end) {
-    const nearStart = Math.max(0, start - NEAR);
-    const nearEnd = Math.min(view.text.length, end + NEAR);
+    const nearStart = Math.max(0, start - view.near);
+    const nearEnd = Math.min(view.text.length, end + view.near);
     return view.changed[nearEnd] !== view.changed[nearStart];
   }
 

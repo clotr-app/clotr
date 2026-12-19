@@ -66,6 +66,51 @@ const assert = require("node:assert/strict");
     }
   });
 
+  // A sign-in note can leave "Password:" bare and put its email setting on the next line. That
+  // setting is the email, so it's found as one and not as the password. A real password on the
+  // next line is still the password.
+  test("an email setting on the line under a bare password label is the email, not the password", () => {
+    const found = (text, id) =>
+      detect(text)
+        .filter((result) => result.id === id)
+        .flatMap((result) => result.matches);
+    for (const [label, setting, email] of [
+      ["Password:", "Email=sam@example.com", "sam@example.com"],
+      ["password:", "email=sam.lee@example.org", "sam.lee@example.org"],
+      ["Password", "EMAIL=jo@example.net", "jo@example.net"],
+      ["Password:", "login_email=sam@example.com", "sam@example.com"],
+      ["Password:\r", "Email=sam@example.com", "sam@example.com"],
+    ]) {
+      const text = `${label}\n${setting}`;
+      assert.deepEqual(passwords(text), [], text);
+      assert.deepEqual(found(text, "email"), [email], text);
+    }
+    assert.deepEqual(passwords("Password:\nHunter2!x9"), ["Hunter2!x9"]);
+    assert.deepEqual(passwords("Password:\nsam@example.com!9"), ["sam@example.com!9"]);
+  });
+
+  // Only a value the email rule takes whole is an email. A setting with an "@" that the email rule
+  // won't take, or takes only the tail of, is still the password, and Cover hides all of it.
+  test("a password-shaped setting with an @ under a bare password label is still the password", () => {
+    const cover = (text) => globalThis.Clotr.redact(text, detect(text));
+    for (const setting of [
+      "Wifi=Pa$$w0rd!@Home.Net",
+      "pass=hunter2!@x.io",
+      "key=Lucky7#@Ab.cd",
+      "Email=sam@exam!ple.com",
+      "x=Tr0ub4dor&3@x.io",
+      "pass=Zq9!x@Lp3.Vt",
+      'pass=a"b@c.io',
+      "pass=.a@c.io",
+    ]) {
+      for (const label of ["Password:", "Password"]) {
+        const text = `${label}\n${setting}`;
+        assert.ok(passwords(text).includes(setting), text);
+        assert.equal(cover(text), `${label}\n[REDACTED PASSWORD OR SECRET]`, text);
+      }
+    }
+  });
+
   test("a pointer or a named place under a password's ref name stays quiet", () => {
     for (const text of [
       "db_password_ref: arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/db-AbCdEf",
@@ -212,8 +257,17 @@ const assert = require("node:assert/strict");
   test("a real-looking password under a camelCase name is still found", () => {
     const found = passwordSet().filter((row) => flagged(Clotr, row));
     const names = [...new Set(found.map((row) => row.name))].sort();
-    assert.deepEqual(names, ["accessToken", "apiKey", "clientSecret", "dbPassword", "passwordRef"]);
-    assert.equal(found.length, 10);
+    assert.deepEqual(names, [
+      "accessToken",
+      "apiKey",
+      "authToken",
+      "clientSecret",
+      "dbPassword",
+      "passwordRef",
+      "refreshToken",
+      "secretKey",
+    ]);
+    assert.equal(found.length, 16);
   });
 
   // A setting named for where a secret is kept (a Ref, Key or SecretName setting) holds a name: a key inside a Secret,
@@ -294,14 +348,16 @@ const assert = require("node:assert/strict");
     );
   });
 
-  // Under a password setting only a digit with a password's mark, or a random key, is read. A word with a year, a
-  // passphrase and a password whose only mark is "@" stay quiet, as on 1.6.1. Built in parts.
+  // Under a password setting a word with a year stays quiet, as on 1.6.1, since it's often a resource's name. A
+  // passphrase and a password whose only mark is "@" read like a password, so they're found like their snake_case
+  // twin. Built in parts.
   const UNSHAPED = ["Raven" + "2023", "velvet-" + "canyon-" + "otter-" + "drum", "1qaz" + "@WSX" + "3edc"];
 
-  test("a word with a year, a passphrase or an @ as the only mark is quiet under a password setting", () => {
+  test("a word with a year is quiet under a password setting, and a passphrase or an @ as the only mark is found", () => {
     const rows = crossed(["dbPassword", "adminPassword"], UNSHAPED);
     assert.equal(rows.length, 24);
-    assert.deepEqual(loud(rows), []);
+    const found = rows.filter((row) => !row.values.includes(UNSHAPED[0])).map((row) => row.text);
+    assert.deepEqual(loud(rows), found);
   });
 
   // Names with a digit in them: a Secret's or a release's name with its version, a vault or Secrets Manager path, a
@@ -1742,9 +1798,13 @@ const assert = require("node:assert/strict");
     ...[TIER, ...NAMED.slice(1)].map((v) => ["secretKey", v]),
   ];
 
+  // A 40-character hex value is found on its own line, as under source_token. One level down it stays quiet.
+  const FOUND_ON_OWN_LINE = new Set(["SourceToken"]);
+
   for (const [name, value] of CAMEL_QUIET) {
     test(`a value under ${name} stays quiet as on its own line: ${value}`, () => {
-      assert.deepEqual(secretFindings(`${name}: ${value}\n`), [], "on its own line");
+      const ownLine = secretFindings(`${name}: ${value}\n`).length > 0;
+      assert.equal(ownLine, FOUND_ON_OWN_LINE.has(name), "on its own line");
       for (const [key, build] of Object.entries(under)) {
         assert.deepEqual(secretFindings(build(name, value)), [], key);
       }
@@ -3049,7 +3109,7 @@ const assert = require("node:assert/strict");
 
   test("a reset sentence still warns on a password or a login link next to it", () => {
     const told = "Reset your password. Your temporary password is Fluffy123!";
-    assert.deepEqual(passwords(told), ["Fluffy123"]);
+    assert.deepEqual(passwords(told), ["Fluffy123!"]);
     const login = "Reset your password https://sam:Fluffy123@portal.wibblecorp.io/reset";
     assert.ok(
       detect(login).some((result) => result.id === "connection_string"),
@@ -5384,6 +5444,66 @@ const assert = require("node:assert/strict");
       assert.deepEqual(detect(text), [], text);
     }
   });
+
+  // Two shapes 1.6.4 finds that the pointer and name checks had quieted: "secret:" and one capitalised word, and
+  // a licence serial whose groups are capitals then digits in different lengths. Values are made up and split so
+  // they don't read as keys here.
+  const SHORT_SECRET_NAMES = ["apiKey", "authToken", "secretKey", "accessToken", "api_key"];
+  const BOTH_WAYS = (name, value) => [`${name}: ${value}`, `{"${name}": "${value}"}`];
+
+  test("a short password after secret: under a key or token name is found", () => {
+    for (const name of SHORT_SECRET_NAMES) {
+      for (const value of ["secret:" + "Tiger", "secret:" + "Bomaru", "secret:" + "Lojiro"]) {
+        for (const text of BOTH_WAYS(name, value)) assert.ok(detect(text).length > 0, text);
+      }
+    }
+  });
+
+  // A file's name at a drive root is a pointer to the key, not the key, even when one of its words has three
+  // consonants in a row (scripts, nightly, postgres).
+  test("a file name at a drive root under a key or token name stays quiet", () => {
+    const fileNames = [
+      "settings.old.json",
+      "scripts.old.bak",
+      "first.run.log",
+      "nightly.build.log",
+      "postgres.data.old",
+    ];
+    for (const name of ["apiKey", "authToken", "secretKey"]) {
+      for (const fileName of fileNames) {
+        const text = `${name}: C:\\${fileName}`;
+        assert.deepEqual(detect(text), [], text);
+      }
+    }
+  });
+
+  test("a licence serial of capitals-then-digits groups in different lengths is found", () => {
+    for (const value of ["SYZ" + "0033-OX8-TNF23", "KK" + "579-L5-YBZ0827", "QRKW" + "91-DX9331-FPK5398"]) {
+      for (const name of ["licenseKey", "productKey", "secretKey"]) {
+        for (const text of BOTH_WAYS(name, value)) assert.ok(detect(text).length > 0, text);
+      }
+    }
+  });
+
+  test("names, file names and store references beside those shapes stay quiet", () => {
+    for (const text of [
+      "apiKey: secret:prod/db",
+      "apiKey: secrets:orders_db",
+      "apiKey: env:TOKEN",
+      "apiKey: ~/sunshine",
+      "apiKey: /river/rocket",
+      "apiKey: owner_id",
+      "apiKey: /run/secrets/db_password",
+      "apiKey: C:\\app.config.json",
+      "authToken: C:\\tools.backup.data",
+      "secretKey: C:\\dev.local.cfg",
+      "storageKey: PBKDF2-HMAC-SHA512",
+      "storageKey: SHA512-AES256-HS256",
+      "licenseKey: US-EAST-1",
+    ]) {
+      assert.deepEqual(detect(text), [], text);
+    }
+  });
 }
 
 // ---------- ?code= and ?ticket= on everyday links ----------
@@ -5431,5 +5551,34 @@ const assert = require("node:assert/strict");
     ]) {
       assert.ok(!Clotr.redact(text, detect(text)).includes(code), text);
     }
+  });
+}
+
+// ---------- Covered text checked again ----------
+// Text Clotr wrote as a cover (`[REDACTED …]`) is never a value. A check run again on covered text finds nothing new
+// in it, and an email setting under a bare password label is found as the email the first time.
+{
+  require("../load-engine.js")("rules", "detect");
+  const { detect, redact } = globalThis.Clotr;
+
+  test("covered email settings under a bare password label are quiet when checked again", () => {
+    const wrong = [];
+    for (const setting of ["Email", "Contact", "SMTP_FROM", "login_email"]) {
+      for (const label of ["Password:", "Password", "Login\nPassword:"]) {
+        const text = `${label}\n${setting}=sam@example.com`;
+        const covered = redact(text, detect(text));
+        if (detect(covered).length) wrong.push(`${JSON.stringify(text)} -> ${JSON.stringify(covered)}`);
+        if (!covered.includes(`${setting}=[REDACTED EMAIL ADDRESS]`)) wrong.push(`not covered: ${covered}`);
+      }
+    }
+    assert.deepEqual(wrong, []);
+  });
+
+  test("a covered setting under a bare password label hides the password after it", () => {
+    const text = "Password:\nEmail=[REDACTED EMAIL ADDRESS]\nPassword: Quartz8433!";
+    assert.deepEqual(
+      detect(text).flatMap((result) => result.matches),
+      ["Quartz8433!"],
+    );
   });
 }

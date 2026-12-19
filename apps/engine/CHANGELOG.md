@@ -1,5 +1,40 @@
 # Clotr engine
 
+## 1.6.6 (2026-12-19)
+
+Known issue: a very large config of camelCase settings, like 4,000 lines (120 KB) of `dbPassword` and `apiKey`
+lines, takes about 1.3 times as long as on 1.6.5, around 190 ms against 140 ms.
+
+Known issue: a password with spaces in it under a camelCase setting, like `dbPassword = "amber falcon river"`, isn't
+found. 1.6.5 misses it too.
+
+- PuTTY and SSH2 private keys are found and covered whole. So is a Stripe test secret key with no label around it,
+  like `sk_test_…`.
+- PagerDuty routing keys, Azure Search keys and Cosmos DB and Azure primary keys are found under their own names,
+  like `PAGERDUTY_ROUTING_KEY=`, `searchKey:` or `{"primaryKey": "…"}`. 1.6.5 missed most of them.
+- More passwords and keys under a camelCase or PascalCase setting are found, like `clientSecret: "qRmVxKsJpWfTnYh"`,
+  `dbPassword: velvet-canyon-otter-drum` or a short random value in quotes under `apiSecret`. In a Kubernetes Secret, 445 of 450 saved
+  base64 passwords of a word and a number are found, up from 312. A name, a reference, a version, a digest,
+  or a path there stays quiet, and so does a Java class name, where 1.6.5 flagged
+  `jwtSecret: "org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder"`.
+- A password told in a sentence that ends in `!`, like `my password is Summer2024!`, is covered with its `!`. A check
+  run again on the covered text no longer warns on the label Hide it put there.
+- A password told in a forgotten-password story is found when a time, a place or a person comes before "it was", like
+  `I forgot my password at work, it was orchid205`. A label for a thing there, like `Bed47` after "at the hospital",
+  stays quiet.
+- A key wrapped over two or three lines is joined and covered whole when the line above it ends in another key or an
+  ID.
+- Saved words glued straight onto each other are all found and covered, like a saved name right before a saved ID in
+  a link (`Zorblat%20QuenwickAB-1234`). So is a saved word in a link that was encoded twice, like
+  `Zorblat%2520Quenwick`.
+- An email setting on the line under a bare "Password:" label, like `Email=sam@example.com`, is found as an email
+  instead of the password. A setting there that only looks like an email, like `Wifi=Pa$$w0rd!@Home.Net`, is still
+  found as the password and hidden whole.
+- A short password after `secret:`, like `apiKey: secret:Tiger`, and a licence serial like
+  `licenseKey: SYZ0033-OX8-TNF23` are found again.
+
+Every change in detail is in `apps/engine/docs/1.6.6-details.md` in the repo.
+
 ## 1.6.5 (2026-12-05)
 
 Known issue: a link with `token=` in it, like a newsletter's unsubscribe link or a shop search with an empty

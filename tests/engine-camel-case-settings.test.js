@@ -174,7 +174,10 @@ const SECRET_CASES = [
 
 const BLOCKING = SECRET_CASES.slice(0, 18);
 const CAN_WAIT_FIXED = [SECRET_CASES[22], SECRET_CASES[24], SECRET_CASES[25], SECRET_CASES[26]];
-const CAN_WAIT_OPEN = [SECRET_CASES[18], SECRET_CASES[19], SECRET_CASES[20], SECRET_CASES[21], SECRET_CASES[23]];
+// A passphrase, a digit-free password and a password whose only mark is @ are found like their
+// snake_case twin (db_password: ...), by the step that reads a camelCase name as snake_case.
+const FOUND_LIKE_TWIN = [SECRET_CASES[18], SECRET_CASES[20], SECRET_CASES[21]];
+const CAN_WAIT_OPEN = [SECRET_CASES[19], SECRET_CASES[23]];
 
 test("the camelCase and PascalCase secrets that must be caught are found", () => {
   assert.deepEqual(missing(BLOCKING), []);
@@ -182,6 +185,10 @@ test("the camelCase and PascalCase secrets that must be caught are found", () =>
 
 test("the other supported camelCase examples are found", () => {
   assert.deepEqual(missing(CAN_WAIT_FIXED), []);
+});
+
+test("a password its snake_case twin finds is found under a camelCase name too", () => {
+  assert.deepEqual(missing(FOUND_LIKE_TWIN), []);
 });
 
 test("ambiguous camelCase values stay quiet", () => {

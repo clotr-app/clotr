@@ -3,8 +3,17 @@
 (() => {
   "use strict";
 
-  const { looksRandom, looksRandomHex, ruleTable, PASSPHRASE, realPassphrase, SECRET_PLACE_WORDS, secretValue } =
-    globalThis.ClotrInternal;
+  const {
+    looksRandom,
+    looksRandomHex,
+    entropy,
+    isPlaceholder,
+    ruleTable,
+    PASSPHRASE,
+    realPassphrase,
+    SECRET_PLACE_WORDS,
+    secretValue,
+  } = globalThis.ClotrInternal;
 
   // ---------- Reading a setting's name ----------
 
@@ -73,6 +82,56 @@
     return name.split(NAME_SPLIT).filter(Boolean).join("_");
   }
   const LOOKUP_KEY_NAME = new RegExp(String.raw`(?:^|[_.-])${LOOKUP_KEY_WORD}[_.-]key$`, "i");
+  // What a key looks like: long, with letters and digits, and spread out like a random one.
+  const keyLike = (value) =>
+    value.length >= 16 &&
+    /\d/.test(value) &&
+    /\p{L}/u.test(value) &&
+    !/^(?:eyJ|0x)/.test(value) &&
+    entropy(value) >= 3.5;
+  // A key in hex, like DeepSeek's "sk-" and 32 hex characters, has less spread than keyLike asks of a
+  // mixed-case key, so after a key's label it only has to look like random hex. Without a label, "sk-" and
+  // hex stays quiet.
+  const hexKey = (value) =>
+    /^(?:[a-z]{2,6}[-_])?[0-9a-f]{32,64}$/i.test(value) && looksRandomHex(value.replace(/^[a-z]{2,6}[-_]/i, ""));
+
+  // ── Lookup words that cloud keys use too ──
+  // A key named for what it looks up (a routing, search, primary or storage key) usually holds a name or a
+  // hash. A few cloud services use those words for their credentials, so the name and the value's shape are
+  // read together. PagerDuty's routing key is 32 small letters and digits. An Azure Search key is 52 letters
+  // and digits, or 32 capital hex in older services. An Azure primary or storage key is long base64.
+  const CLOUD_BASE64_KEY = /^[A-Za-z0-9+/]{40,88}={0,2}$/;
+  const ROUTING_KEY = /^[a-z0-9]{32}$/;
+  const SEARCH_KEY = /^(?:[A-Za-z0-9]{52}|[0-9A-F]{32})$/;
+  // Only hex digits, in either case: a hash (MD5, SHA-1, SHA-256), or an older 32-hex service key.
+  const ONLY_HEX = /^[0-9a-f]+$/i;
+  // The lookup word right before "key", after anything but a letter or digit. A camelCase name comes as its
+  // snake_case twin (azure_Search_Key).
+  const CLOUD_LOOKUP_WORD = /(?:^|[^A-Za-z0-9])(routing|search|primary|storage|s3)[ _.-]key\b/i;
+
+  function cloudBase64Key(value) {
+    return CLOUD_BASE64_KEY.test(value) && keyLike(value);
+  }
+
+  // A primary key's hex value is read only where live always read it, a snake_case name or a label on the
+  // same line. A camelCase name and a portal heading take the base64 key's shape alone, so a hash stays quiet.
+  function primaryKeyHolds(value, hexReadHere) {
+    if (ONLY_HEX.test(value) && !hexReadHere) return false;
+    return (hexKey(value) && !isPlaceholder(value)) || cloudBase64Key(value);
+  }
+
+  // Whether a lookup key's label holds a cloud credential anyway, judged by its word and the value's shape.
+  // hexPrimary says the caller reads a primary key's hex value too (see primaryKeyHolds).
+  function lookupKeyHoldsCredential(label, value, hexPrimary = false) {
+    const said = CLOUD_LOOKUP_WORD.exec(label);
+    if (!said) return false;
+    const word = said[1].toLowerCase();
+    if (word === "storage" || word === "s3") return cloudBase64Key(value);
+    if (word === "primary") return primaryKeyHolds(value, hexPrimary);
+    if (isPlaceholder(value)) return false;
+    const shape = word === "routing" ? ROUTING_KEY : SEARCH_KEY;
+    return shape.test(value) && (keyLike(value) || looksRandomHex(value));
+  }
 
   // ── What a setting's name says ──
   // What a setting's name says, read in one place. readName cuts the name into words and reads it against these tables.
@@ -219,6 +278,13 @@
       shape: new RegExp(`${spelled("password passwd passphrase pwd secret", "")}|(?:^|[_.-])pass(?:$|[_.-])`, "i"),
       role: PAIR,
       answer: "password",
+    },
+    // A routing, search, primary or storage key with a cloud key's shape is that key.
+    {
+      shape: LOOKUP_KEY_NAME,
+      role: [PAIR, CAMEL_PAIR],
+      valueMatches: (value, name) => lookupKeyHoldsCredential(name, value),
+      answer: "key",
     },
     { shape: LOOKUP_KEY_NAME, role: [PAIR, CAMEL_PAIR], answer: null },
     {
@@ -518,6 +584,10 @@
     CREDENTIAL_KEY_LABEL,
     namedValue,
     LOOKUP_KEY_LABEL,
+    keyLike,
+    hexKey,
+    cloudBase64Key,
+    lookupKeyHoldsCredential,
     typedPasswordLabel,
     twinName,
     PASSWORD_WORDS,
