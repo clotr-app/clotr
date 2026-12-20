@@ -14,7 +14,7 @@ jobs:
   publish:
     # npm signs provenance only on GitHub's own runners.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45 # npm test takes about 20 minutes; this leaves room as tests grow
     # Only someone with write access can start this, the first step stops it unless it was started on an engine-v
     # tag. npm takes the package through the trusted publisher on npmjs.com when one is set up for this workflow and
     # environment, and otherwise with the NPM_TOKEN secret. Nobody approves the run once it starts.

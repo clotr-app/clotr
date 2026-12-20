@@ -16,7 +16,7 @@ jobs:
   publish:
     # npm signs provenance only on GitHub's own runners.
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # npm test before the publish takes about 20 minutes with Guard's tests
+    timeout-minutes: 45 # npm test takes about 26 minutes; this leaves room as tests grow
     # What gates this run: only someone with write access can start it, the first step stops it unless it was started
     # on a guard-v tag, and npm takes the package only from this workflow in the npm environment, through the trusted
     # publisher set on npmjs.com. The environment has no required reviewer, so nobody approves the run once it starts.
