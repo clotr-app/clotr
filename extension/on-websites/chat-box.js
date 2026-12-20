@@ -346,14 +346,31 @@
       let found = false;
       for (const start of startsOf(text, match, whole)) {
         found = true;
-        const end = start + match.length;
-        if (!spans.some((span) => start < span.end && end > span.start)) {
-          spans.push({ start, end, replacement: String(replacement) });
-        }
+        spans.push({ start, end: start + match.length, replacement: String(replacement) });
       }
       if (!found) missing.push(match);
     }
-    return { spans, missing };
+    return { spans: mergedSpans(spans), missing };
+  }
+
+  // Overlapping spans become one over all of them, with the longest one's replacement, as redact() does.
+  // So a key inside a database link goes with the link, and the link's password with it.
+  function mergedSpans(spans) {
+    spans.sort((a, b) => a.start - b.start || b.end - a.end);
+    const merged = [];
+    for (const span of spans) {
+      const previous = merged[merged.length - 1];
+      if (!previous || span.start >= previous.end) {
+        merged.push({ ...span, longest: span.end - span.start });
+        continue;
+      }
+      if (span.end - span.start > previous.longest) {
+        previous.longest = span.end - span.start;
+        previous.replacement = span.replacement;
+      }
+      previous.end = Math.max(previous.end, span.end);
+    }
+    return merged.map(({ start, end, replacement }) => ({ start, end, replacement }));
   }
 
   // ---------- Editing the box ----------
