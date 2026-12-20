@@ -2,6 +2,23 @@
 
 What changed in each version of Clotr. How the version numbers work is in [VERSIONING.md](docs/project/VERSIONING.md).
 
+## 1.6.6 (2026-12-20)
+
+Known issues: Cover it can't hide a key over several lines in text under a plain "Forwarded message" line, and the warning says so. In forwarded text only passwords and keys are looked for, so a card code or a phone number there isn't. A password typed on the line under a quoted camelCase name, like `dbPassword:`, gets no warning, as in 1.6.5. A very large config of camelCase settings, like 4,000 lines (120 KB), takes about 1.3 times as long as on 1.6.5, and a password with spaces under a camelCase setting, like `dbPassword = "amber falcon river"`, isn't found, as in 1.6.5.
+
+- Cover it in an email or chat box now hides everything it says it hid. A PIN or card code typed under a quoted label like "Security code:" is found, a database link with both a password and a key in it is covered whole, and a key over several lines is covered even when Cover it is clicked right after typing it. When something can't be hidden, the warning says so.
+- PuTTY and SSH2 private keys are found and covered whole. So is a Stripe test secret key with no label around it, like `sk_test_…`.
+- PagerDuty routing keys, Azure Search keys and Cosmos DB and Azure primary keys are found under their own names, like `PAGERDUTY_ROUTING_KEY=`, `searchKey:` or `{"primaryKey": "…"}`. 1.6.5 missed most of them.
+- More passwords and keys under a camelCase or PascalCase setting are found, like `clientSecret: "qRmVxKsJpWfTnYh"`, `dbPassword: velvet-canyon-otter-drum` or a short random value in quotes under `apiSecret`. In a Kubernetes Secret, 445 of 450 saved base64 passwords of a word and a number are found, up from 312. A name, a reference, a version, a digest, or a path there stays quiet, and so does a Java class name, where 1.6.5 flagged `jwtSecret: "org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder"`.
+- A password told in a sentence that ends in `!`, like `my password is Summer2024!`, is covered with its `!`. A check run again on the covered text no longer warns on the label Hide it put there.
+- A password told in a forgotten-password story is found when a time, a place or a person comes before "it was", like `I forgot my password at work, it was orchid205`. A label for a thing there, like `Bed47` after "at the hospital", stays quiet.
+- A key wrapped over two or three lines is joined and covered whole when the line above it ends in another key or an ID.
+- Saved words glued straight onto each other are all found and covered, like a saved name right before a saved ID in a link (`Zorblat%20QuenwickAB-1234`). So is a saved word in a link that was encoded twice, like `Zorblat%2520Quenwick`.
+- An email setting on the line under a bare "Password:" label, like `Email=sam@example.com`, is found as an email instead of the password. A setting there that only looks like an email, like `Wifi=Pa$$w0rd!@Home.Net`, is still found as the password and hidden whole.
+- A short password after `secret:`, like `apiKey: secret:Tiger`, and a licence serial like `licenseKey: SYZ0033-OX8-TNF23` are found again.
+
+Every change in detail is in `docs/extension/1.6.6-details.md` in the repo.
+
 ## 1.6.5 (2026-12-06)
 
 Known issues: a few short values 1.6.4 warns on under a camelCase setting are quiet now, like `apiKey: ~/sunshine` or `licenseKey: SYZ0033-OX8-TNF23`, and an algorithm's or a product's name there can warn as a password, like `passwordEncoder: Argon2` or `authToken=SENTRY-Staging-Token`. A link with `token=` in it, like an unsubscribe link, warns as a password, as in 1.6.4. A password asked about with "to use" after the word, like `is Ember4410 a good password to use for work?`, isn't found yet. As in 1.6.4, a plain number right after a login code and "and" is hidden as a second code, and a phone number said with `nought` as its first or last zero gets no warning unless words like "call me on" come before it.

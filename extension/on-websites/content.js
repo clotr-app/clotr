@@ -1341,9 +1341,31 @@
       newEnd--;
     }
     if (start === newEnd) return null;
+    const editStart = start;
+    const labelStart = quoteLabelStart(now, start);
     while (start > 0 && !/[\s<>,'";!?]/.test(now[start - 1])) start--;
     while (newEnd < now.length && !/[\s<>,'";!?]/.test(now[newEnd])) newEnd++;
-    return { text: now.slice(start, newEnd), start, end: newEnd };
+    // The piece as typed is kept too, so a value found on its own isn't lost to the label. Right after a
+    // label it starts where the edit does, since "Reference:07700 900123" is one word.
+    const typedStart = labelStart < editStart ? editStart : start;
+    const typed = now.slice(typedStart, newEnd);
+    // The whole word around the edit, read the way it was before labels were.
+    const word = now.slice(start, newEnd);
+    start = Math.min(start, labelStart);
+    return { text: now.slice(start, newEnd), typed, word, start, end: newEnd };
+  }
+
+  // A quoted label just before an edit, like "CVV:" or "Security code: ", on its line or the line above.
+  // The edited piece starts at the label, so what's typed after it reads as what it is. A label is short
+  // and holds no long number, so none of the quote's own values come with it.
+  const QUOTE_LABEL = /[\n.;!?]([^\n.;!?]{1,40}:[^\S\n]*(?:\n[^\S\n]*){0,2})$/;
+
+  function quoteLabelStart(text, at) {
+    const from = Math.max(0, at - 60);
+    const head = (from === 0 ? "\n" : "") + text.slice(from, at);
+    const label = QUOTE_LABEL.exec(head);
+    if (!label || /\d{3}/.test(label[1])) return at;
+    return at - label[1].length;
   }
 
   // The parts of a reply box that hold the message being answered: the email app's own quote blocks, the
@@ -1422,7 +1444,16 @@
 
   function emailParts(editor, draft) {
     if (!everyday || !editor.isContentEditable) {
-      return { text: draft, main: draft, edits: [], forwarded: "", forwardedRoots: [], excluded: new Set() };
+      return {
+        text: draft,
+        main: draft,
+        edits: [],
+        typed: "",
+        words: "",
+        forwarded: "",
+        forwardedRoots: [],
+        excluded: new Set(),
+      };
     }
     const { excluded, roots } = quoteRoots(editor);
     // One walk per part, read twice below.
@@ -1446,11 +1477,22 @@
     const forwarded = FORWARD_WORDS.test(quoteText) || FORWARD_WORDS.test(draft);
     const main = plainText(editor, excluded);
     const editedText = edits.map((edit) => `${edit.text}\n`).join("");
+    // Each edit is scanned with its label, as its whole word and as typed (addEditFinds).
+    const words = edits
+      .filter((edit) => edit.word !== edit.text)
+      .map((edit) => edit.word)
+      .join("\n");
+    const typed = edits
+      .filter((edit) => edit.typed !== edit.text && edit.typed !== edit.word)
+      .map((edit) => edit.typed)
+      .join("\n");
     const text = [main, editedText].filter(Boolean).join("\n");
     return {
       text,
       main,
       edits,
+      typed,
+      words,
       forwarded: forwarded ? quoteText : "",
       forwardedRoots: forwarded ? quoteTexts.filter(({ text: quotePart }) => quotePart) : [],
       excluded,
@@ -1468,17 +1510,62 @@
     }
   }
 
-  function addForwardCredentials(results, text) {
+  // Adds what a scan of `text` finds to `results`, kind by kind, keeping only the values `wanted` takes.
+  function addFinds(results, text, wanted = () => true) {
     if (!text) return { results, truncated: false };
-    const forwardedFinds = detect(text);
-    for (const found of forwardedFinds) {
-      if (found.group !== "credentials") continue;
+    const moreFinds = detect(text);
+    for (const found of moreFinds) {
+      const values = found.matches.filter((value) => wanted(found, value));
+      if (values.length === 0) continue;
       const existing = results.find((result) => result.id === found.id);
       if (existing) {
-        appendNew(existing.matches, found.matches);
-      } else results.push(found);
+        appendNew(existing.matches, values);
+      } else results.push({ ...found, matches: values });
     }
-    return { results, truncated: Boolean(forwardedFinds.truncated) };
+    return { results, truncated: Boolean(moreFinds.truncated) };
+  }
+
+  function addForwardCredentials(results, text) {
+    return addFinds(results, text, (found) => found.group === "credentials");
+  }
+
+  // ---------- An edit read three ways ----------
+
+  // Drops `values` from every kind but `kind`, and any kind left with none. A kind the person's own
+  // reply gives a value stays: "my password is 555-555-0123" is a password, wherever else it's typed.
+  function dropFromOtherKinds(results, kind, values, replyKinds) {
+    for (const result of results) {
+      if (result.id === kind) continue;
+      const ownKind = replyKinds.get(result.id);
+      result.matches = result.matches.filter((value) => !values.includes(value) || Boolean(ownKind?.has(value)));
+    }
+    for (let index = results.length - 1; index >= 0; index--) {
+      if (results[index].matches.length === 0) results.splice(index, 1);
+    }
+  }
+
+  // The values each kind finds in the person's own reply, kind by kind. The reply is scanned only when an
+  // edit's value is in it, which it almost never is.
+  function kindsInReply(main, wordFinds) {
+    const replyKinds = new Map();
+    const inReply = wordFinds.some((found) => found.matches.some((value) => main.includes(value)));
+    if (!inReply) return replyKinds;
+    for (const found of detect(main)) replyKinds.set(found.id, new Set(found.matches));
+    return replyKinds;
+  }
+
+  // `results` holds the scan with each edit's label. One value keeps one kind, or the warning lists it twice
+  // and Cover it logs it twice: "Account: 07700 900123" reads as an account, the number alone as a phone.
+  // The kind the whole word gives wins, as before labels were read. The piece as typed then adds only
+  // values nothing found, like a phone glued to "Reference:".
+  function addEditFinds(results, parts) {
+    const wordFinds = parts.words ? detect(parts.words) : [];
+    const replyKinds = kindsInReply(parts.main, wordFinds);
+    for (const found of wordFinds) dropFromOtherKinds(results, found.id, found.matches, replyKinds);
+    addFinds(results, parts.words);
+    const foundValues = new Set(results.flatMap((result) => result.matches));
+    const typed = addFinds(results, parts.typed, (_found, value) => !foundValues.has(value));
+    return { results, truncated: Boolean(wordFinds.truncated || typed.truncated) };
   }
 
   // ---------- Editor helpers (on-websites/chat-box.js) ----------
@@ -1528,8 +1615,7 @@
 
     for (const result of results) {
       for (const match of result.matches) {
-        const one = { ...result, matches: [match] };
-        const replacement = general ? generalize(match, [one], navigator.language) : redact(match, [one]);
+        const replacement = coverReplacement(result, match, results, general);
         if (appears(parts.main, match)) {
           scopeFor("main", editor, parts.excluded, undefined, undefined, match, replacement);
         }
@@ -1549,6 +1635,13 @@
     }
     scopes.sort((a, b) => Number(a.kind === "forwarded") - Number(b.kind === "forwarded"));
     return { scopes, targets };
+  }
+
+  // What Cover it writes in place of one value. Hidden with every other find, so a value inside a cleaned link
+  // is hidden in it too.
+  function coverReplacement(result, match, results, general) {
+    if (!general) return redact(match, results);
+    return generalize(match, [{ ...result, matches: [match] }], navigator.language);
   }
 
   function coverOutcome(results, plan, parts, rule) {
@@ -1593,15 +1686,24 @@
     const found = unscanned ? withNewFinds(shown, parts) : shown;
     const rule = wordRule(found, text);
     const { appears } = rule;
-    const results = unscanned ? filterMatches(found, (_result, match) => appears(text, match)) : shown;
+    // The scanned text, not innerText: innerText puts a blank line between <p> lines, so a key over several
+    // lines isn't in it as found.
+    const inBox = (match) => appears(parts.text, match) || appears(parts.forwarded, match) || appears(text, match);
+    const results = unscanned ? filterMatches(found, (_result, match) => inBox(match)) : shown;
     const next = general ? generalize(text, results, navigator.language) : redact(text, results);
     const inPlace = editor?.isContentEditable && everyday ? parts : null;
     const plan = inPlace ? coverPlan(results, inPlace, general, editor, rule) : null;
     if (editor) await setText(editor, next, plan ? plan.scopes : null);
     const afterText = editor ? getText(editor) : "";
     if (plan) {
-      const outcome = coverOutcome(results, plan, emailParts(editor, afterText), rule);
-      settleCover(editor, outcome.covered, outcome.uncovered, unscanned);
+      const afterParts = emailParts(editor, afterText);
+      const outcome = coverOutcome(results, plan, afterParts, rule);
+      const before = `${parts.text}\n${parts.forwarded}`;
+      const after = `${afterParts.text}\n${afterParts.forwarded}`;
+      const checked = goneFromBox(outcome, before, after, (result, match) =>
+        coverReplacement(result, match, results, general),
+      );
+      settleCover(editor, checked.covered, checked.uncovered, unscanned);
       return;
     }
     // A saved word left inside a longer word ("Ann" in "Annabelle") was never one to cover, so it isn't left
@@ -1617,7 +1719,53 @@
       results,
       (_result, value) => originalValues.has(value) && remainingValues.has(value),
     );
-    settleCover(editor, covered, uncovered, unscanned);
+    const checked = goneFromBox({ covered, uncovered }, text, afterText, (result, match) =>
+      coverReplacement(result, match, results, general),
+    );
+    settleCover(editor, checked.covered, checked.uncovered, unscanned);
+  }
+
+  // ---------- Whether a covered value is gone ----------
+
+  // A value counts as covered only once nothing of it is left in the box: not the value, and not a long
+  // piece of it with letters and digits, like a link's password or one line of a key.
+  const VALUE_PIECE_BREAKS = /[\s:/@?&=#,;"'()[\]{}<>]+/;
+
+  function secretPieces(value) {
+    const pieces = value.split(VALUE_PIECE_BREAKS);
+    return pieces.filter((piece) => piece.length >= 10 && /\d/.test(piece) && /\p{L}/u.test(piece));
+  }
+
+  function copiesOf(text, piece) {
+    let copies = 0;
+    for (let at = text.indexOf(piece); at >= 0; at = text.indexOf(piece, at + piece.length)) copies++;
+    return copies;
+  }
+
+  // Whether a piece of `value` is still where `before` had it, now that the box reads `after`. A piece the
+  // box also holds outside the value doesn't count against it, nor one its replacement keeps, like a cleaned
+  // link's path.
+  function pieceLeft(value, replacement, before, after) {
+    const copies = copiesOf(before, value);
+    if (!copies) return false;
+    for (const piece of secretPieces(value)) {
+      const goes = copiesOf(value, piece) - copiesOf(replacement, piece);
+      if (goes <= 0) continue;
+      const gone = copiesOf(before, piece) - copiesOf(after, piece);
+      if (gone < copies * goes) return true;
+    }
+    return false;
+  }
+
+  // Moves a value with a piece still in the box from covered to uncovered, so the log never calls it covered.
+  function goneFromBox(outcome, before, after, replacementOf) {
+    const left = (result, match) => pieceLeft(match, replacementOf(result, match), before, after);
+    const stillThere = filterMatches(outcome.covered, left);
+    if (!stillThere.length) return outcome;
+    return {
+      covered: filterMatches(outcome.covered, (result, match) => !left(result, match)),
+      uncovered: outcome.uncovered.concat(stillThere),
+    };
   }
 
   // Records what was covered and says plainly when something wasn't.
@@ -1638,6 +1786,7 @@
   // Bandage.
   function withNewFinds(results, parts) {
     const raw = detect(parts.text);
+    addEditFinds(raw, parts);
     addForwardCredentials(raw, parts.forwarded);
     function stillOpen(result, match) {
       return (
@@ -2115,8 +2264,9 @@
     // Read off detect()'s own return value: splitOwnIds and everything after it build new arrays that don't
     // carry this along.
     const raw = cachedRaw || detect(currentScanText);
+    const edited = cachedRaw ? { truncated: false } : addEditFinds(raw, parts);
     const forwarded = addForwardCredentials(raw, parts.forwarded);
-    const truncated = Boolean(raw.truncated || forwarded.truncated);
+    const truncated = Boolean(raw.truncated || edited.truncated || forwarded.truncated);
     const all = scanFinds(editor, raw);
     countSilenced(all);
     const willCover = startBandage(editor, draft, all);
