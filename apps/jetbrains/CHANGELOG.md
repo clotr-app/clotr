@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.5 (2026-12-21)
+
+- Typing stays responsive while Clotr checks an open file.
+- A file that only mentions a service-account key keeps its other findings.
+- Engine 1.6.6 finds PuTTY and SSH2 private keys and covers them whole, and a Stripe test secret key with nothing
+  around it, like `sk_test_…`.
+- PagerDuty routing keys, Azure Search keys and Cosmos DB and Azure primary keys are found under their own names,
+  like `PAGERDUTY_ROUTING_KEY=`, `searchKey:` or `{"primaryKey": "…"}`.
+- More passwords and keys under a camelCase setting are found, like `clientSecret: "qRmVxKsJpWfTnYh"` or
+  `dbPassword: velvet-canyon-otter-drum`. A name, a reference, a version or a path there stays quiet, and so does a
+  Java class name, where 0.1.4 warned on `jwtSecret: "org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder"`.
+- A password told in a sentence that ends in `!`, like `my password is Summer2024!`, is covered with its `!`. A check
+  run again on the covered text no longer warns on the label Hide it put there.
+- A password told in a forgotten-password story is found when a time, a place or a person comes before "it was", like
+  `I forgot my password at work, it was orchid205`.
+- A key wrapped over two or three lines is covered whole when the line above it ends in another key or an ID.
+- An email setting on the line under a bare "Password:" label, like `Email=sam@example.com`, is read as an email
+  and no longer warns as the password.
+- A short password after `secret:`, like `apiKey: secret:Tiger`, and a licence serial like
+  `licenseKey: SYZ0033-OX8-TNF23` are found again.
+
+Known issues: a password with spaces in it under a camelCase setting, like `dbPassword = "amber falcon river"`, isn't
+found, as in 0.1.4. A file with many camelCase settings takes up to about 2 times as long to check as it did on 0.1.4.
+
 ## 0.1.4 (2026-12-10)
 
 - Engine 1.6.5 finds a password named in a plain sentence, like `Is Harbor159 a good password for my bank?` or "I
