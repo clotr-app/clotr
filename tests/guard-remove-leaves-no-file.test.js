@@ -1,7 +1,6 @@
 "use strict";
-// A settings file that setup made, because the tool had none, stays on remove with Guard's entries taken out,
-// as 0.1.4 does: `{}`, or Cursor's `{"version": 1}`. Remove never deletes a settings file. Cline's hooks are
-// Guard's own scripts, so they go. Made-up homes only.
+// A settings file that setup made, because the tool had none, goes away again on remove. Before this, remove
+// left a file holding only `{}`, or Cursor's `{"version": 1}`, that the person never made. Made-up homes only.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -11,15 +10,7 @@ const path = require("node:path");
 const { updateSettings } = require("../apps/guard/lib/setup/assistant-settings.js");
 const { toolSettingsPath } = require("../apps/guard/lib/setup/assistant-settings-paths.js");
 
-// What a remove leaves in a home that had no settings file before setup.
-const LEFT_AFTER_REMOVE = {
-  claude: { ".claude/settings.json": "{}\n" },
-  cursor: { ".cursor/hooks.json": '{\n  "version": 1\n}\n' },
-  gemini: { ".gemini/settings.json": "{}\n" },
-  codex: { ".codex/hooks.json": "{}\n" },
-  windsurf: { ".codeium/windsurf/hooks.json": "{}\n" },
-  cline: {},
-};
+const HOOK_TOOLS = ["claude", "cursor", "gemini", "codex", "windsurf", "cline"];
 
 // ---------- Helpers ----------
 
@@ -46,31 +37,26 @@ function withHome(run) {
   }
 }
 
-// Paths in the form filesUnder gives them on this system.
-function onThisSystem(files) {
-  return Object.fromEntries(Object.entries(files).map(([name, text]) => [path.join(...name.split("/")), text]));
-}
+// ---------- No file, setup, remove, no file ----------
 
-// ---------- No file, setup, remove, Guard's entries gone ----------
-
-for (const [tool, left] of Object.entries(LEFT_AFTER_REMOVE)) {
-  test(`${tool}: setup then remove on a home with no settings file keeps the file without Guard`, () => {
+for (const tool of HOOK_TOOLS) {
+  test(`${tool}: setup then remove on a home with no settings file leaves no file`, () => {
     withHome((home) => {
       const setup = updateSettings(tool, { home, platform: "linux" });
       assert.equal(setup.changed, true);
       assert.notDeepEqual(filesUnder(home), {});
       const removed = updateSettings(tool, { home, platform: "linux", remove: true });
       assert.equal(removed.changed, true);
-      assert.deepEqual(filesUnder(home), onThisSystem(left));
+      assert.deepEqual(filesUnder(home), {});
     });
   });
 }
 
-test("windsurf for JetBrains: setup then remove keeps the file without Guard", () => {
+test("windsurf for JetBrains: setup then remove leaves no file", () => {
   withHome((home) => {
     updateSettings("windsurf", { home, windsurfJetBrains: true });
     updateSettings("windsurf", { home, windsurfJetBrains: true, remove: true });
-    assert.deepEqual(filesUnder(home), onThisSystem({ ".codeium/hooks.json": "{}\n" }));
+    assert.deepEqual(filesUnder(home), {});
   });
 });
 
@@ -119,16 +105,7 @@ test("a dry run of remove keeps the file setup made", () => {
   });
 });
 
-// Windsurf's project hooks live in .devin.
-const PROJECT_LEFT_AFTER_REMOVE = {
-  ".claude/settings.json": "{}\n",
-  ".codex/hooks.json": "{}\n",
-  ".cursor/hooks.json": '{\n  "version": 1\n}\n',
-  ".devin/hooks.json": "{}\n",
-  ".gemini/settings.json": "{}\n",
-};
-
-test("project files setup made stay on remove too, without Guard", () => {
+test("project files setup made go away on remove too", () => {
   withHome((root) => {
     const home = path.join(root, "home");
     const cwd = path.join(root, "project");
@@ -137,7 +114,7 @@ test("project files setup made stay on remove too, without Guard", () => {
     for (const tool of ["claude", "cursor", "gemini", "codex", "windsurf"]) {
       updateSettings(tool, { home, cwd, project: true, env: {} });
       updateSettings(tool, { home, cwd, project: true, env: {}, remove: true });
+      assert.deepEqual(filesUnder(cwd), {}, tool);
     }
-    assert.deepEqual(filesUnder(cwd), onThisSystem(PROJECT_LEFT_AFTER_REMOVE));
   });
 });

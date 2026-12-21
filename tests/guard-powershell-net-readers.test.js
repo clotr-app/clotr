@@ -60,6 +60,31 @@ function assertEach(commands, cwd, action) {
   }
 }
 
+test("PowerShell keeps backslashes in working folder paths, including paths saved in variables", (t) => {
+  const cwd = project(t);
+  assertEach(
+    ["gc $PWD\\.env", 'Get-Content "$PWD\\.env"', '$f = "$PWD\\.env"; gc ($f)', 'gc "$PWD\\node_modules\\.env"'],
+    cwd,
+    "block",
+  );
+  if (process.platform !== "win32") {
+    fs.symlinkSync(".env", path.join(cwd, "next.txt"));
+    assertEach(["gc $PWD\\next.txt"], cwd, "block");
+  }
+  assertEach(
+    [
+      "gc $PWD\\notes.txt",
+      '$f = "$PWD\\node_modules\\x"; gc ($f)',
+      'Get-Content "$pwd\\reports\\today.txt"',
+      "gc $PWD\\tests\\results.txt",
+      '$f="$PWD\\notes.txt"; Get-Content $f',
+    ],
+    cwd,
+    "allow",
+  );
+  assertEach(['gc "$PWD\\notes.txt"; Write-Output "password=otes.txt"'], cwd, "block");
+});
+
 // ---------- .NET's file reads ----------
 
 test("a secret file read through .NET's File calls is stopped", (t) => {

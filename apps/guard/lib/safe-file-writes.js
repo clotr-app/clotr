@@ -15,18 +15,64 @@ function removeFile(file, force = false) {
   }
 }
 
-function atomicWriteFile(file, contents, options = {}) {
+// The temp file is closed before rename. On Windows an open file can't be replaced, so a tool
+// saving its own settings right after Guard's rename would get EPERM.
+function atomicWriteFile(file, contents, { mode, backdateSeconds = 0 } = {}) {
   const temporary = path.join(
     path.dirname(file),
     `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(8).toString("hex")}.tmp`,
   );
+  const stamped = writeTemporary(temporary, contents, mode, backdateSeconds);
   try {
-    fs.writeFileSync(temporary, contents, { ...options, flag: "wx" });
-    if (options.mode !== undefined) fs.chmodSync(temporary, options.mode & 0o777);
     fs.renameSync(temporary, file);
+    return statStampedWrite(file, stamped);
   } catch (error) {
     removeFile(temporary, true);
     throw error;
+  }
+}
+
+// Writes and stamps through the descriptor, then closes it.
+// Returns the stamped file's stats, or null when nothing was stamped.
+function writeTemporary(temporary, contents, mode, backdateSeconds) {
+  const descriptor = fs.openSync(temporary, "wx", mode);
+  try {
+    try {
+      fs.writeFileSync(descriptor, contents);
+      if (mode !== undefined) fs.fchmodSync(descriptor, mode & 0o777);
+      if (!backdateSeconds) return null;
+      return stampWrite(descriptor, backdateSeconds);
+    } finally {
+      fs.closeSync(descriptor);
+    }
+  } catch (error) {
+    removeFile(temporary, true);
+    throw error;
+  }
+}
+
+function stampWrite(descriptor, seconds) {
+  try {
+    const written = fs.fstatSync(descriptor);
+    const stamp = Math.floor(written.mtimeMs / 1000) - seconds;
+    fs.futimesSync(descriptor, written.atime, stamp);
+    return fs.fstatSync(descriptor, { bigint: true });
+  } catch {
+    return null;
+  }
+}
+
+// Rename can change ctime, so read the file again by path after rename.
+// It's Guard's write only if it is still the same file, size and time.
+function statStampedWrite(file, stamped) {
+  if (stamped === null) return null;
+  try {
+    const current = fs.lstatSync(file, { bigint: true });
+    if (current.dev !== stamped.dev || current.ino !== stamped.ino) return null;
+    if (current.size !== stamped.size || current.mtimeNs !== stamped.mtimeNs) return null;
+    return current;
+  } catch {
+    return null;
   }
 }
 

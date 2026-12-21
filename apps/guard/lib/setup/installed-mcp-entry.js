@@ -6,7 +6,8 @@ const path = require("path");
 const { GUARD_ROOT, MAX_SETTINGS_BYTES } = require("../limits-and-messages.js");
 const { readConfigFile, assertNoSymlinkComponents } = require("../safe-file-writes.js");
 const { userHome } = require("./assistant-settings-paths.js");
-const { mcpSettingsPath } = require("./mcp-settings-paths.js");
+const { mcpSettingsPath, keepsNoCopy } = require("./mcp-settings-paths.js");
+const { readSettingsFile } = require("./settings-file-reader.js");
 
 // ---------- The entry Guard writes ----------
 
@@ -103,9 +104,7 @@ function hasPersonsCodexEntry(text) {
 
 // ---------- Reading the entry ----------
 
-function readJsonEntry(content) {
-  const settings = JSON.parse(content);
-  if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error("invalid-settings");
+function readJsonEntry(settings) {
   const servers = settings.mcpServers;
   if (servers === undefined) return null;
   if (!servers || typeof servers !== "object" || Array.isArray(servers)) throw new Error("settings-mcp-shape");
@@ -127,10 +126,18 @@ function installedMcpEntry(tool, { home = userHome(), windsurfJetBrains = false,
   let entry;
   try {
     assertNoSymlinkComponents(home, file);
-    const maxBytes = tool === "claude" ? CLAUDE_JSON_MAX_BYTES : MAX_SETTINGS_BYTES;
-    const { content } = readConfigFile(file, maxBytes);
-    found.fileExists = true;
-    entry = tool === "codex" ? readCodexEntry(content) : readJsonEntry(content);
+    const noCopy = keepsNoCopy(tool);
+    const maxBytes = noCopy ? CLAUDE_JSON_MAX_BYTES : MAX_SETTINGS_BYTES;
+    if (tool === "codex") {
+      found.fileExists = true;
+      entry = readCodexEntry(readConfigFile(file, maxBytes).content);
+    } else {
+      // The same read setup and remove make, so a file reads the same way in all three.
+      const read = readSettingsFile(file, maxBytes, { keepsNoCopy: noCopy });
+      if (read.originalContent === null) return found;
+      found.fileExists = true;
+      entry = readJsonEntry(read.settings);
+    }
   } catch (error) {
     if (error.code === "ENOENT") return found;
     found.fileExists = fs.existsSync(file);
@@ -160,6 +167,7 @@ function describeEntry(entry, guardRoot) {
 
 // A short name for why a settings file couldn't be read, for status and the editors.
 function readErrorCode(error) {
+  if (error.code === "settings-empty") return "settings-empty";
   if (error instanceof SyntaxError) return "settings-not-json";
   if (error.message === "settings-symbolic-link") return "settings-symbolic-link";
   if (error.message === "unsafe-settings-file") return "settings-unsafe-file";

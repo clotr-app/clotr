@@ -3,6 +3,18 @@
 What changed in each version of Clotr MCP. It ships inside Clotr Guard's npm package, so each version names the Guard
 release that carries it.
 
+## 0.1.6 (2026-12-21)
+
+Comes with Clotr Guard 0.1.6, which carries engine 1.6.6.
+
+Known issue: engine 1.6.6 warns on a setting like `dbPassword: *defaults`, where the value is a name with a star in
+front. 1.6.5 is quiet there, though it warns on `db_password: *defaults`. A password with spaces in it under a camelCase
+setting, like `dbPassword = "amber falcon river"`, isn't found, and 1.6.5 misses it too.
+
+- `clotr-guard setup antigravity --mcp` adds Guard's hooks to Antigravity as well as the server.
+- `check_text` and `clean_text` find what engine 1.6.6 finds, like PuTTY and SSH2 private keys and more passwords
+  under camelCase settings.
+
 ## 0.1.5 (2026-12-10)
 
 Comes with Clotr Guard 0.1.5, which carries engine 1.6.5.

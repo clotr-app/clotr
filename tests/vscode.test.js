@@ -2204,6 +2204,9 @@ test("Guard command offers every supported tool and Git, then previews and appli
         expectedTools.push("cline");
         expectedLabels.push("Cline");
       }
+      // Guard lists Antigravity now, and this picker has no label for it yet, so it shows Guard's tool name.
+      expectedTools.push("antigravity");
+      expectedLabels.push("antigravity");
       assert.deepEqual(
         items.filter((item) => item.tool !== "git").map((item) => item.tool),
         expectedTools,

@@ -3,6 +3,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { spawnSync } = require("child_process");
 const { HOOK_TIMEOUT_SECONDS, GUARD_SCRIPT } = require("../limits-and-messages.js");
 const { pathInside } = require("../safe-file-writes.js");
 const { isPackageBinFolder } = require("../git-repository.js");
@@ -109,6 +110,7 @@ function hookCommand(tool, mode = "prompt", minimum = "medium", includePersonalD
   const args = [cli, ...hookArgs(tool, mode, minimum, { includePersonalDetails, unattended: options.unattended })];
   const powershellCommand = `& ${[node, ...args].map(powershellQuote).join(" ")}`;
   if (tool === "claude") return claudeHook(node, args, platform, mode, options);
+  if (tool === "antigravity") return antigravityHook([node, ...args], platform, options);
   const posixCommand = platform === "win32" ? [node, ...args].map(shellQuote).join(" ") : ownHookLine([node, ...args]);
   if (tool === "cursor") return { command: platform === "win32" ? powershellCommand : posixCommand };
   if (tool === "gemini") {
@@ -173,6 +175,77 @@ function windowsClaudeHook(node, args, env) {
   }
   const command = windowsShell(env);
   return { type: "command", command, args: [...WINDOWS_CLEAR, ...words], timeout: HOOK_TIMEOUT_SECONDS };
+}
+
+// ---------- Antigravity's own hook ----------
+
+// Antigravity runs a hook's command through sh on macOS and Linux, where it gets Cursor's and Gemini CLI's line, and
+// through cmd.exe on Windows, where it gets this one. How Antigravity hands cmd.exe the line isn't known: if it
+// wraps it in quotes and writes each quote inside as \", as Go programs do, a quoted path reaches cmd.exe as
+// \"C:\...\node.exe\", which isn't a command, and the hook exits 1, which Antigravity takes as allow. So the line
+// has no quote mark at all, and runs the same whichever way Antigravity passes it. Spaces and the other marks
+// cmd.exe reads as its own (see windowsLineWord) are kept out of its paths with the 8.3 short names.
+// `set NODE_OPTIONS=&` clears a Node preload that could print before Guard's answer, as Claude Code's does.
+const ANTIGRAVITY_WINDOWS_START = "set NODE_OPTIONS=& ";
+// A mark cmd.exe reads as its own in a line with no quotes, which a short name can't help: none of these goes in.
+const CMD_OWN_MARKS = /["%^&|<>!\r\n]/;
+// A word whose path needs its folders' short names: a space, or a mark that separates cmd.exe's arguments.
+const NEEDS_SHORT_NAME = /[ (),;=]/;
+// What a short name must be free of for cmd.exe to read the word as one.
+const STILL_SPLIT = /[ ,;=]/;
+
+// The 8.3 short name of an existing folder, or null where the drive keeps none. cmd.exe's own `for` gives it, so
+// it's the name any other program gets.
+// The names found, so a setup that writes two hooks asks cmd.exe once for each folder.
+const SHORT_NAMES = new Map();
+
+function windowsShortName(folder, env = process.env) {
+  if (SHORT_NAMES.has(folder)) return SHORT_NAMES.get(folder);
+  const run = spawnSync(windowsShell(env), ["/d", "/c", `for %I in ("${folder}") do @echo %~sI`], {
+    windowsVerbatimArguments: true,
+    windowsHide: true,
+    timeout: 2000,
+    encoding: "utf8",
+  });
+  const short = run.status === 0 ? String(run.stdout).split(/\r?\n/)[0].trim() : "";
+  if (short) SHORT_NAMES.set(folder, short);
+  return short || null;
+}
+
+function antigravityPathError(word, reason) {
+  const error = new Error("antigravity-windows-path");
+  error.code = "antigravity-windows-path";
+  error.path = word;
+  error.reason = reason;
+  return error;
+}
+
+// One word of the line. A path with a space or another of cmd.exe's separators gets the short name of its folders
+// up to the last of them, and keeps the rest as written, so the script's `node_modules\clotr-guard\bin` still shows.
+function windowsLineWord(word, shortName) {
+  if (CMD_OWN_MARKS.test(word)) throw antigravityPathError(word, "mark");
+  if (!NEEDS_SHORT_NAME.test(word)) return word;
+  const parts = word.split("\\");
+  // The last folder that needs one, found without findLastIndex, which VS Code's older Node doesn't have.
+  let last = parts.length - 1;
+  while (last > 0 && !NEEDS_SHORT_NAME.test(parts[last])) last -= 1;
+  const short = shortName(parts.slice(0, last + 1).join("\\"));
+  const line = short ? [short, ...parts.slice(last + 1)].join("\\") : word;
+  if (CMD_OWN_MARKS.test(line) || STILL_SPLIT.test(line)) throw antigravityPathError(word, "space");
+  return line;
+}
+
+// Antigravity's hook line on Windows for these words (node, Guard's script and the options), or an error with code
+// antigravity-windows-path when one can't be written with no quote. Only the first two are paths.
+function antigravityWindowsLine(words, shortName = windowsShortName) {
+  const noShortName = () => null;
+  const line = words.map((word, index) => windowsLineWord(word, index < 2 ? shortName : noShortName));
+  return `${ANTIGRAVITY_WINDOWS_START}${line.join(" ")}`;
+}
+
+function antigravityHook(words, platform, options) {
+  const command = platform === "win32" ? antigravityWindowsLine(words, options.shortName) : ownHookLine(words);
+  return { type: "command", command, timeout: HOOK_TIMEOUT_SECONDS };
 }
 
 // ---------- Claude Code's own hook on a Mac or Linux PC ----------
@@ -475,6 +548,10 @@ module.exports = {
   OWN_HOOK_SCRIPT,
   OWN_HOOK_END,
   WINDOWS_CLEAR,
+  ANTIGRAVITY_WINDOWS_START,
+  CMD_OWN_MARKS,
+  windowsShortName,
+  antigravityWindowsLine,
   managedHook,
   isNpxCachePath,
 };

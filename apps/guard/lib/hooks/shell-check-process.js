@@ -13,6 +13,7 @@ const { clotrIgnoreFor, gitWasLate } = require("../git-repository.js");
 const { withGitLateNote, hookInputFailureOutput, validHookEvent } = require("./hook-output.js");
 const { parseInput } = require("../commands/piped-input.js");
 const { ownTreeOptions, endProcessTree } = require("../process-tree.js");
+const { shellEventOf } = require("./antigravity-event.js");
 
 // ---------- The shell hook's process ----------
 
@@ -149,11 +150,11 @@ function shellCheckReplyOf(child) {
   });
 }
 
-// The folder a hook's event says it runs in.
+// The folder a hook's event says it runs in. Cursor lists its workspaces as `workspaceRoots`, Antigravity as
+// `workspacePaths`.
 function hookCwdOf(event, cwd) {
-  const workspaceRoot = Array.isArray(event?.workspaceRoots)
-    ? event.workspaceRoots.find((root) => typeof root === "string")
-    : undefined;
+  const workspaces = [event?.workspaceRoots, event?.workspacePaths].filter(Array.isArray).flat();
+  const workspaceRoot = workspaces.find((root) => typeof root === "string");
   if (event?.cwd) return event.cwd;
   if (event?.tool_input?.cwd) return event.tool_input.cwd;
   return workspaceRoot || cwd;
@@ -206,9 +207,19 @@ async function shellHookOutput(tool, outputFor, { startedAt, cwd, minimum, inclu
     } catch (error) {
       return hookInputFailureOutput(tool, "shell", { tooLarge: error?.message === "stdin-too-large" });
     }
-    if (!validHookEvent("shell", tool, event)) return hookInputFailureOutput(tool, "shell");
-    const options = { startedAt, cwd: hookCwdOf(event, cwd), minimum, includePersonalDetails };
-    const reply = await checker.result({ tool, eventText, options });
+    // Antigravity runs a command in the person's own terminal, whose shell Guard can't know, as Cursor does, so
+    // it's read every way Cursor's is (Bash, PowerShell, and cmd when it has cmd's escape). Its command is
+    // checked as Cursor's; the answer is still Antigravity's.
+    const antigravity = tool === "antigravity";
+    const adapted = antigravity ? shellEventOf(event) : event;
+    const checkTool = antigravity ? "cursor" : tool;
+    if (!validHookEvent("shell", checkTool, adapted)) return hookInputFailureOutput(tool, "shell");
+    const options = { startedAt, cwd: hookCwdOf(adapted, cwd), minimum, includePersonalDetails };
+    const reply = await checker.result({
+      tool: checkTool,
+      eventText: antigravity ? JSON.stringify(adapted) : eventText,
+      options,
+    });
     const outcome = reply?.outcome;
     if (!outcome || typeof outcome !== "object" || (outcome.action !== "allow" && outcome.action !== "block")) {
       return outputFor(SHELL_FAILED_OUTCOME);

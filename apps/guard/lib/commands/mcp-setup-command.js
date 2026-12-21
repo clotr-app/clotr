@@ -2,7 +2,13 @@
 /* global require, module, console */
 
 const path = require("path");
-const { IMPLEMENTED_TOOL_NAMES, CHOOSE_TOOL } = require("../limits-and-messages.js");
+const {
+  IMPLEMENTED_TOOL_NAMES,
+  CHOOSE_TOOL,
+  ANTIGRAVITY_USER_ONLY,
+  hasMcpServer,
+  NO_MCP_MESSAGE,
+} = require("../limits-and-messages.js");
 const { updateSettings } = require("../setup/assistant-settings.js");
 const { previewManagedHooks } = require("../setup/installed-hooks.js");
 const { MCP_TOOL_NAMES } = require("../setup/mcp-settings-paths.js");
@@ -15,16 +21,16 @@ const { mcpOnly, updateMcpSettings, updateGeminiWithMcp } = require("../setup/mc
 const CHOOSE_MCP_TOOL = `Choose ${MCP_TOOL_NAMES.slice(0, -1).join(", ")} or ${MCP_TOOL_NAMES[MCP_TOOL_NAMES.length - 1]}.`;
 
 // The line and exit code for a command these options can't run, or null.
-function refusal(tool, rest, withMcp) {
+function refusal(action, tool, rest, withMcp) {
+  const needsServer = withMcp && action === "setup";
+  if (needsServer && !hasMcpServer()) return { message: NO_MCP_MESSAGE, code: 2 };
   if (tool === "git") return { message: "--mcp and --json are for an assistant's settings, not Git.", code: 2 };
   if (tool === undefined) return { message: withMcp ? CHOOSE_MCP_TOOL : CHOOSE_TOOL, code: 2 };
-  if (tool === "antigravity" && !withMcp) {
-    return { message: "Guard has no hooks for Antigravity. Add --mcp to add the Clotr MCP server.", code: 2 };
-  }
   const mcpOrHookTools = withMcp ? MCP_TOOL_NAMES : IMPLEMENTED_TOOL_NAMES;
   if (!mcpOrHookTools.includes(tool)) {
     return { message: `Unknown tool '${printable(tool)}'. ${withMcp ? CHOOSE_MCP_TOOL : CHOOSE_TOOL}`, code: 2 };
   }
+  if (tool === "antigravity" && rest.includes("--project")) return { message: ANTIGRAVITY_USER_ONLY, code: 2 };
   if (withMcp && rest.includes("--project")) {
     return { message: "--mcp is for your own settings only, so leave out --project.", code: 2 };
   }
@@ -106,7 +112,7 @@ function printMcpLines(tool, action, mcp, platform) {
 function runMcpSetup(action, tool, rest, { cwd, home, platform, minimum, scriptPath, helpers }) {
   const json = rest.includes("--json");
   const withMcp = rest.includes("--mcp");
-  const refused = refusal(tool, rest, withMcp);
+  const refused = refusal(action, tool, rest, withMcp);
   if (refused) return answerError({ ...refused, error: "refused" }, json);
   let parts;
   try {

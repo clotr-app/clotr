@@ -3,21 +3,34 @@
 
 // ---------- The package ----------
 
+const fs = require("fs");
+const path = require("path");
+
 // The package's own version: a packed copy has nothing outside its folder, so the extension's manifest is out of
 // reach there, and a test keeps the two in step.
-const VERSION = require("../package.json").version;
+const guardPackage = require("../package.json");
+const VERSION = guardPackage.version;
 // The folder Guard is installed in and its command, worked out here once so setup names the same file wherever the
 // code that writes a hook sits.
-const GUARD_ROOT = require("path").resolve(__dirname, "..");
-const GUARD_SCRIPT = require("path").join(GUARD_ROOT, "bin", "clotr-guard.js");
+const GUARD_ROOT = path.resolve(__dirname, "..");
+const GUARD_SCRIPT = path.join(GUARD_ROOT, "bin", "clotr-guard.js");
+
+// An editor can bundle Guard's package.json without the server files it lists.
+function hasMcpServer() {
+  const script = guardPackage.bin && guardPackage.bin["clotr-mcp"];
+  if (!script || !Array.isArray(guardPackage.files) || !fs.existsSync(path.join(GUARD_ROOT, script))) return false;
+  const files = guardPackage.files.filter((file) => file.startsWith("lib/mcp-server/"));
+  return files.length > 0 && files.every((file) => fs.existsSync(path.join(GUARD_ROOT, file)));
+}
 
 // ---------- Tools and severities ----------
 
-// The editor plugins use TOOL_NAMES for their setup picker. The CLI also supports Cline's extensionless hooks.
+// The editor plugins use TOOL_NAMES for their setup picker. The CLI also supports Cline's extensionless hooks and
+// Antigravity's user-level hooks.json.
 const TOOL_NAMES = ["claude", "cursor", "gemini", "codex", "windsurf"];
-const IMPLEMENTED_TOOL_NAMES = [...TOOL_NAMES, "cline"];
+const IMPLEMENTED_TOOL_NAMES = [...TOOL_NAMES, "cline", "antigravity"];
 const SEVERITIES = ["low", "medium", "high"];
-const READ_TOOLS = new Set(["claude", "cursor", "gemini", "codex", "windsurf", "cline"]);
+const READ_TOOLS = new Set(["claude", "cursor", "gemini", "codex", "windsurf", "cline", "antigravity"]);
 
 // ---------- Size limits ----------
 
@@ -136,6 +149,8 @@ const ENVIRONMENT_LOCATIONS = { all: "the environment", secret: SHELL_SECRET_VAR
 // ---------- Messages ----------
 
 const NPX_SETUP_MESSAGE = "Install Clotr Guard with npm install -g clotr-guard before setting up hooks.";
+const ANTIGRAVITY_USER_ONLY = "Guard sets up Antigravity's hooks in your own settings only, so leave out --project.";
+const NO_MCP_MESSAGE = "This copy of Guard doesn't include the MCP server. Run npm install -g clotr-guard.";
 const CHOOSE_TOOL = `Choose ${IMPLEMENTED_TOOL_NAMES.slice(0, -1).join(", ")} or ${IMPLEMENTED_TOOL_NAMES[IMPLEMENTED_TOOL_NAMES.length - 1]}.`;
 const PARTIAL_READ_MESSAGE = "Clotr checked the first 256 KiB; the rest of the file wasn't checked.";
 
@@ -153,6 +168,7 @@ module.exports = {
   VERSION,
   GUARD_ROOT,
   GUARD_SCRIPT,
+  hasMcpServer,
   TOOL_NAMES,
   IMPLEMENTED_TOOL_NAMES,
   SEVERITIES,
@@ -201,6 +217,8 @@ module.exports = {
   COMMIT_FILE_WORKER_MIN_CHARS,
   SEARCH_WALK_LIMIT_NOTE,
   NPX_SETUP_MESSAGE,
+  ANTIGRAVITY_USER_ONLY,
+  NO_MCP_MESSAGE,
   CHOOSE_TOOL,
   hasOwn,
   cloneJson,

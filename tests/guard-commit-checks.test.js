@@ -10,6 +10,16 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync, spawnSync } = require("node:child_process");
 
+// Guard loads the engine from its own bundle, which npm's prepack builds; build it here when it's missing.
+const GUARD_DIR = path.join(__dirname, "..", "apps", "guard");
+if (!fs.existsSync(path.join(GUARD_DIR, "dist", "clotr-engine.js"))) {
+  const built = spawnSync(process.execPath, ["../../tools/engine-bundle.js", "--out", "dist/clotr-engine.js"], {
+    cwd: GUARD_DIR,
+    encoding: "utf8",
+  });
+  assert.equal(built.status, 0, built.stderr);
+}
+
 const CLI = path.join(__dirname, "../apps/guard/bin/clotr-guard.js");
 const { setupGit, gitHookBody } = require("../apps/guard/lib/setup/git-hook-setup.js");
 const { checkStaged } = require("../apps/guard/lib/commands/commit-check.js");

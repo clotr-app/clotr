@@ -124,7 +124,7 @@ function simplifyGlobTokens(tokens) {
 
 // One glob, braces already expanded, as tokens: a folded letter, a class, or a wildcard number. With `classes`, a glob
 // holding `[` is tried both ways, as a class and as the bracket itself, so either reading of it is matched.
-function compileGlobLeaf(leaf, classes = false) {
+function compileGlobLeaf(leaf, classes = false, caseSensitive = false) {
   const marked = leaf.replace(/\*\*\//g, "\u0000").replace(/\*\*/g, "\u0001");
   const build = (withClasses) => {
     const tokens = [];
@@ -144,7 +144,7 @@ function compileGlobLeaf(leaf, classes = false) {
           index = parsed.end;
         } else {
           if (ch === "[") open = false;
-          tokens.push(foldGlobChar(ch));
+          tokens.push(caseSensitive ? ch : foldGlobChar(ch));
         }
       }
     }

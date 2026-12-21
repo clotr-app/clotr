@@ -27,6 +27,7 @@ const {
 const { cmdReadsDifferently } = require("./opened-file-check.js");
 const { secretInParsedShell, secretInShellReads, SOLE_JOIN_READER_CALL } = require("./command-line-readings.js");
 const { dumpsEnvironment, claudeDialect } = require("./environment-dumps.js");
+const { secretInUnverifiedCommits } = require("./unverified-commits.js");
 const { secretInVariablePaths } = require("./variable-path-reads.js");
 
 // ---------- The shell check's entry ----------
@@ -105,9 +106,11 @@ function inspectShell(tool, event, options = {}) {
       ? shellReadingsOutcome(readingsOf(kept, freshContext(command)), deadline)
       : readOutcome;
   if (keptOutcome) return keptOutcome;
+  const commit =
+    options.shellReading === "first" ? null : secretInUnverifiedCommits(command, cwd, shellGlobs, dialects);
+  if (commit) return { action: "block", secretFile: true, boundary: "shell", location: commit };
   const textOptions = { ...options, cwd, key: "tool", repeat: false, deadline, repositoryIgnoreFile };
-  // Only Claude's Bash tool: Cursor's command may run in PowerShell, which reads these words another way.
-  if (bash) textOptions.isOrdinary = ordinaryInCommand(command);
+  textOptions.isOrdinary = ordinaryInCommand(command, shellGlobs.kind);
   const outcome = contentOutcome(tool, command, textOptions);
   // A drive wildcard whose files Guard couldn't list in time runs, as an unchecked read on another computer
   // does, with the "couldn't check" note, unless the content check stops or asks.

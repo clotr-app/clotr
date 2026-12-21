@@ -25,6 +25,8 @@ const {
   OWN_HOOK_SCRIPT,
   OWN_HOOK_END,
   WINDOWS_CLEAR,
+  ANTIGRAVITY_WINDOWS_START,
+  antigravityWindowsLine,
   STOP_DRAIN,
   OLDER_STOP_DRAINS,
 } = require("./hook-command-writer.js");
@@ -160,6 +162,34 @@ function ownHookWords(source) {
     index += 1;
   }
   return ownHookLine(words) === source ? words : null;
+}
+
+// The words of Antigravity's hook on Windows (node, Guard's script, then the options), when the source is exactly
+// what antigravityWindowsLine writes for them. The paths come back in their long form, since the line names
+// 8.3 short names where a folder has a space, and status compares them with this Node and Guard's.
+function antigravityWindowsWords(source) {
+  if (typeof source !== "string" || source.length > 16 * 1024 || !source.startsWith(ANTIGRAVITY_WINDOWS_START)) {
+    return null;
+  }
+  const words = source.slice(ANTIGRAVITY_WINDOWS_START.length).split(" ");
+  if (words.length < 6 || words.some((word) => word === "")) return null;
+  // The words go back through the writer with no short names to look up: a word it would have changed or
+  // refused isn't one it wrote.
+  try {
+    if (antigravityWindowsLine(words, (prefix) => prefix) !== source) return null;
+  } catch {
+    return null;
+  }
+  return words.map((word, index) => (index < 2 ? longPathOf(word) : word));
+}
+
+// A path in its long form, or as written for one that isn't there.
+function longPathOf(word) {
+  try {
+    return fs.realpathSync.native(word);
+  } catch {
+    return word;
+  }
 }
 
 // Whether `source` is a project line as setup writes it now, or with one of the older stops. Setup
@@ -350,6 +380,7 @@ function hookCommandWords(entry, cwd, tool, project = false) {
           ["command", "show_output"],
           ["command", "powershell", "show_output"],
         ],
+        antigravity: [["command", "timeout", "type"]],
         codex: [
           ["command", "timeout", "type"],
           ["command", "commandWindows", "timeout", "type"],
@@ -358,7 +389,7 @@ function hookCommandWords(entry, cwd, tool, project = false) {
     if (!shapes.some((shape) => keys.join(",") === [...shape].sort().join(","))) return null;
     if (tool === "gemini" && (entry.type !== "command" || entry.timeout !== HOOK_TIMEOUT_SECONDS * 1000)) return null;
     if (
-      (tool === "codex" || tool === "claude") &&
+      (tool === "codex" || tool === "claude" || tool === "antigravity") &&
       (entry.type !== "command" || entry.timeout !== HOOK_TIMEOUT_SECONDS)
     ) {
       return null;
@@ -374,6 +405,7 @@ function hookCommandWords(entry, cwd, tool, project = false) {
       words =
         bareProjectWords(source) ||
         ownHookWords(source) ||
+        antigravityWindowsWords(source) ||
         parseHookCommand(source) ||
         fallbackWords(source) ||
         windowsProjectWords(source);

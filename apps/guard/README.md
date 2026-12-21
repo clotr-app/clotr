@@ -6,7 +6,10 @@ prompt passes. Medium and high findings pause that prompt and show their kind. L
 the assistant's window. The default lets email addresses, license plates, gamer tags and share links through. Send the
 same prompt again in the same session within two minutes to send it anyway. A hook event with no session id counts in any session of that assistant. A new finding pauses it again.
 
+Guard is a seatbelt, not a vault. It stops the accidental reads of your secrets that happen in normal work. Reads crafted to dodge it are tracked as hardening.
+
 Clotr Guard supports Claude Code, Cursor, Gemini CLI, Codex CLI, Windsurf Cascade and Cline hooks on macOS and Linux.
+In Antigravity it checks file reads, an MCP server's file reads and terminal commands.
 Its checks run on your computer. Clotr Guard makes no network calls or sends text to a Clotr server. A prompt that the
 assistant is allowed to send still goes to that assistant's AI service as usual. Guard needs Node.js 20 or newer.
 
@@ -30,6 +33,7 @@ are tested as well, but they may still change, and the reasons are under the tab
 | Secret files turned away by each file-read check | Stable | [guard.test.js][guard-tests] |
 | MCP tool-call check in Claude Code and Cursor | Stable | [guard.test.js][guard-tests] |
 | Shell command check in Claude Code and Cursor | Preview | [guard.test.js][guard-tests] |
+| File-read and terminal command check in Antigravity | Preview | [guard-antigravity-hooks.test.js][antigravity-tests] |
 | `setup` and `remove`, with `--project` and `--dry-run` | Stable | [guard.test.js][guard-tests] |
 | Cline hooks on macOS and Linux | Stable | [guard.test.js][guard-tests] |
 | `check`, `commit-check` and the Git pre-commit hook | Stable | [guard.test.js][guard-tests] |
@@ -39,10 +43,12 @@ are tested as well, but they may still change, and the reasons are under the tab
 
 The shell check is a preview because it knows the usual ways to print a file or the environment, and a command it
 doesn't know can still print one. `clotr-mcp` runs only when the assistant decides to call it, and its tools may change as assistants use them. The
-skill is new, and each assistant looks for skills in its own folder.
+skill is new, and each assistant looks for skills in its own folder. Antigravity's hooks are a preview because Clotr hasn't
+confirmed them in Antigravity itself yet.
 
 [guard-tests]: https://github.com/clotr-app/clotr/blob/main/tests/guard.test.js
 [mcp-tests]: https://github.com/clotr-app/clotr/blob/main/tests/mcp.test.js
+[antigravity-tests]: https://github.com/clotr-app/clotr/blob/main/tests/guard-antigravity-hooks.test.js
 [rules-tests]: https://github.com/clotr-app/clotr/blob/main/tests/rules.test.js
 
 ## Install
@@ -94,8 +100,8 @@ object works too.
 
 Or let Guard add it for you. `clotr-guard setup <tool> --mcp` sets up the hooks and adds the `clotr` server to that
 tool's own MCP settings, and `clotr-guard remove <tool> --mcp` takes both out again. It works for claude, cursor,
-gemini, codex, windsurf, cline and antigravity. Antigravity, and Cline on Windows, get the server only, since Guard has
-no hooks for them there. Codex gets the same block `--print-config codex` prints, added at the end of
+gemini, codex, windsurf, cline and antigravity. Cline on Windows gets the server only, since its hooks don't run
+there. Antigravity gets its hooks and the server. Codex gets the same block `--print-config codex` prints, added at the end of
 `~/.codex/config.toml`. Claude Code's server goes in `~/.claude.json`, which gets no backup copy because it holds your
 account details, so Guard changes the `clotr` key and nothing else. A `clotr` server you wrote yourself, like the npx
 one below, stays as it is. Add `--json` to setup or remove to get the answer as JSON.
@@ -137,10 +143,12 @@ clotr-guard setup gemini
 clotr-guard setup codex
 clotr-guard setup windsurf
 clotr-guard setup cline
+clotr-guard setup antigravity
 clotr-guard setup git
 ```
 
-These commands add the prompt hook and, where supported, the file-read hook to your user settings. Run the command
+These commands add the prompt hook and, where supported, the file-read hook to your user settings. Antigravity has no
+prompt hook, so it gets the file-read and terminal command hooks only. Run the command
 inside a project with `--project` to add them to that project's settings instead. A project's hooks run
 `clotr-guard` by name and hold no path from your PC, so you can commit them, and they work for each teammate who has
 Clotr Guard installed. On Windows they call `clotr-guard.cmd`, which PowerShell runs under its default settings. Cursor
@@ -160,8 +168,12 @@ preview the change. Run `clotr-guard remove <tool>` to remove Clotr's hooks, or 
 Run `clotr-guard status` to see what's set up in each tool, or `clotr-guard status --json` for the same as JSON. It
 reads the settings files and changes nothing.
 Before a change is written, Clotr saves a copy of an existing settings file beside it with `.clotr-guard.bak` on the
-end, and a `.bak` of your own is left alone. Remove takes Clotr's entries out and leaves the settings file, even
-one setup made for a tool that had none, which is then left with no Guard entries (`{}` for most tools).
+end, and a `.bak` of your own is left alone. When setup makes a new settings file, it leaves a `.clotr-guard.made`
+note beside it. Remove deletes both once all of Clotr's entries come out and the file still matches the note.
+Remove may save settings beside the original as `<name>.clotr-guard.kept-<hex>`. This applies to `settings.json`,
+`hooks.json`, `mcp.json`, `mcp_config.json`, `.claude.json` and Codex's `config.toml`. If the original file is missing,
+rename its kept file back to `<name>`.
+Your existing settings files and files your tool has saved since setup stay, with Clotr's entries taken out.
 `setup git` installs a local pre-commit hook in the current repository; `remove git` removes it or restores the
 hook that was there before.
 
@@ -190,7 +202,11 @@ and `pre_read_code`; project setup uses `.devin/hooks.json`, or the existing `.w
 active legacy file. Cline uses extensionless executable hooks in `~/Documents/Cline/Hooks/` and its `UserPromptSubmit`
 and `PreToolUse` events; project setup uses `.clinerules/hooks/`. In Cline, turn on **Enable Hooks** in Feature
 Settings. [Cline's hook guide](https://github.com/cline/cline/blob/main/.clinerules/hooks/README.md) lists its supported
-events and platforms. Cline hooks are supported on macOS and Linux only. Other project settings files are `.claude/settings.json`,
+events and platforms. Cline hooks are supported on macOS and Linux only. Antigravity uses `~/.gemini/config/hooks.json`, where Guard keeps
+its hooks under the name `clotr-guard` on `PreToolUse`, and your own hooks in that file stay as they are. Setup for
+it is for your own settings only, so it refuses `--project`, and Antigravity has to be restarted to load the hook. On
+Windows its hook line has no quote marks, and a folder with a space in its path is named by its short (8.3) name; if
+there's none, setup stops and says so. Other project settings files are `.claude/settings.json`,
 `.cursor/hooks.json`, `.gemini/settings.json` and `.codex/hooks.json` in the current directory.
 
 Prompt, file-read, shell, MCP tool and commit checks leave personal details out by default while credentials stay
@@ -202,18 +218,22 @@ address or host name
 counts as a personal detail here. With the option on, Guard names it in a short line but lets the prompt, read or
 commit through, since telling an assistant about your own server is ordinary work.
 
-The prompt hook checks the prompt each tool sends it. Claude Code also checks `mcp__` tool arguments, and Cursor checks
-MCP arguments and shell commands. Credentials and medium or high findings are stopped, or put to you where the tool can
-ask.
+The prompt hook checks what you type and the messages Claude Code sends when a job finishes. If Claude Code marks
+a message with `source: "system"` or leaves out the source, a test title like `ok 1 - API key: detects bare credentials`
+can go through. Guard still stops a key in the same report. A system message never counts as a resend, and a
+warning on one won't let your next prompt through.
 
-Claude Code's `Bash` and `PowerShell` hooks and Cursor's shell hook look for credentials in commands, environment dumps
+Claude Code also checks `mcp__` tool arguments, and Cursor checks MCP arguments and shell commands. Credentials and
+medium or high findings are stopped, or put to you where the tool can ask.
+
+Claude Code's `Bash` and `PowerShell` hooks, Cursor's shell hook and Antigravity's `run_command` hook look for credentials in commands, environment dumps
 and readers that would print a secret file, with the same secret-file rules as reads and commits. They read a command
 the way common shells write it, so an unusual one can still get past them. Past their listing and lookup limits they
 judge paths by name alone. A folder that a reader such as `grep -r` reads in full is walked up to 131,072 entries, and
 one too big or slow for that stops the command, as does a check that runs past 10 seconds.
 
 File-read hooks check Claude Code's `Read`, Cursor's Agent file reads, Gemini CLI's `read_file`, Windsurf Cascade's
-`pre_read_code` and Cline's `PreToolUse`. A secret file is denied in every tool, with a reason for the assistant. In
+`pre_read_code`, Antigravity's `read_file` and its MCP servers' file reads, and Cline's `PreToolUse`. A secret file is denied in every tool, with a reason for the assistant. In
 Claude Code an ordinary file with credentials asks you first by default. With `setup claude --unattended`, it stops
 the read with a reason Claude can report. The other tools stop it, and reading it again won't get it through. Binary
 files and folders pass. Text in UTF-16 or an older code page is checked like any other, and so is a
@@ -302,7 +322,8 @@ a shape of its own stops the commit there: a service's key or token, a private k
 link, a password or token right after its setting name (`aws_secret_access_key=...`), a card number, and an SSN when
 you check personal details. A file like that over 16 MiB has only its first 16 MiB checked, with a line saying so. If Git can't hand over a staged file,
 the commit stops. Personal details do not stop a commit unless you add `--personal-details`. The
-working copy is not scanned. `git commit --no-verify` skips Git hooks, as Git allows.
+working copy is not scanned. In Claude Code and Cursor, Guard's shell hook stops a `--no-verify` commit that would
+add a secret file.
 
 Guard reads each staged diff separately. If one is larger than 16 MiB, it checks the first 256 KiB of added text,
 names the file, says the rest wasn't checked and stops the commit. Split the change or keep large generated files out

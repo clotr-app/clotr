@@ -167,7 +167,7 @@ function inspectText(
   } = {},
 ) {
   const file = path.join(dataDir, `${key}-repeat.json`);
-  const entries = loadRepeat(file);
+  const entries = repeat ? loadRepeat(file) : [];
   const state = findRepeat(entries, tool, session);
   if (typeof text !== "string") return { action: "allow", internalError: true };
   let result;
@@ -318,7 +318,7 @@ function hookDeadline(options) {
 }
 
 function inspectPrompt(tool, prompt, options = {}) {
-  const isOrdinary = typeof prompt === "string" ? ordinaryInNotes(prompt) : null;
+  const isOrdinary = typeof prompt === "string" ? ordinaryInNotes(prompt, options) : null;
   return inspectText(tool, prompt, { ...options, key: "prompt", deadline: hookDeadline(options), isOrdinary });
 }
 

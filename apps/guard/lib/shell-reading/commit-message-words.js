@@ -35,6 +35,74 @@ const COMMIT_SHORT_VALUE = /[mCcFtSu]/;
 // The short options among them whose value may be the next word; `-S` and `-u` take one only glued on.
 const COMMIT_SHORT_NEXT_VALUE = "mCcFt";
 
+const COMMIT_FLAGS = new Set([
+  "allow-empty",
+  "allow-empty-message",
+  "amend",
+  "edit",
+  "gpg-sign",
+  "no-edit",
+  "no-gpg-sign",
+  "no-post-rewrite",
+  "no-signoff",
+  "no-status",
+  "no-verbose",
+  "quiet",
+  "reset-author",
+  "signoff",
+  "status",
+  "untracked-files",
+  "verbose",
+]);
+
+// Whether the hook runs, and which paths Git takes from the working tree.
+function commitSelection(args) {
+  let skips = false;
+  let dryRun = false;
+  let report = false;
+  const paths = [];
+  const modes = new Set();
+  for (let at = 0; at < args.length; at += 1) {
+    const value = args[at];
+    if (value === "--") {
+      paths.push(...args.slice(at + 1));
+      break;
+    }
+    if (value.startsWith("--")) {
+      const [option, glued] = value.split(/=(.*)/s);
+      const flag = option.slice(2);
+      if (option === "--pathspec-from-file" || option === "--pathspec-file-nul") return null;
+      if (option === "--message" || COMMIT_VALUE_OPTION.test(option)) {
+        if (glued === undefined && ++at >= args.length) return null;
+      } else if (glued !== undefined && flag !== "gpg-sign" && flag !== "untracked-files") return null;
+      else if (flag === "no-verify" || flag === "verify") skips = flag === "no-verify";
+      else if (flag === "dry-run" || flag === "no-dry-run") dryRun = flag === "dry-run";
+      else if (["short", "long", "porcelain", "null"].includes(flag)) report = true;
+      else if (["all", "include", "only"].includes(flag)) modes.add(flag);
+      else if (/^no-(?:all|include|only)$/.test(flag)) modes.delete(flag.slice(3));
+      else if (!COMMIT_FLAGS.has(flag)) return null;
+    } else if (/^-./.test(value)) {
+      for (let i = 1; i < value.length; i += 1) {
+        const flag = value[i];
+        if (COMMIT_SHORT_VALUE.test(flag)) {
+          if (i === value.length - 1 && COMMIT_SHORT_NEXT_VALUE.includes(flag) && ++at >= args.length) return null;
+          break;
+        }
+        if (flag === "n") skips = true;
+        else if (flag === "a") modes.add("all");
+        else if (flag === "i") modes.add("include");
+        else if (flag === "o") modes.add("only");
+        else if (flag === "z") report = true;
+        else if (!"eqsv".includes(flag)) return null;
+      }
+    } else paths.push(value);
+  }
+  if (modes.size > 1) return null;
+  const mode = [...modes][0] ?? (paths.length ? "only" : "index");
+  if ((mode === "all" && paths.length) || (/^(?:only|include)$/.test(mode) && !paths.length)) return null;
+  return { skips: skips && !dryRun && !report, mode, paths };
+}
+
 // The words of a `git commit` that hold its message: the word after `-m`, `--message` or a cluster ending in
 // m (`-am`), and one with the message glued on (`-m"…"`, `--message=…`, `-amtext`). Null when the command
 // isn't one.
@@ -297,5 +365,6 @@ function firstLineEnd(text, at, end) {
 
 module.exports = {
   markQuotedText,
+  commitSelection,
   withoutCommitMessages,
 };

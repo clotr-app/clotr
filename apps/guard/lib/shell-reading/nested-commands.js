@@ -3,6 +3,7 @@
 
 const path = require("path");
 const { languageParts } = require("./run-places.js");
+const { hasOwn } = require("../limits-and-messages.js");
 
 // ---------- Command names and words ----------
 
@@ -29,7 +30,7 @@ function commandStart(words, dialect, from = 0) {
   while (index < words.length) {
     const { value, quoted } = words[index];
     const hasNext = index + 1 < words.length;
-    if (SHELL_WRAPPER_WORD.test(value)) index += 1;
+    if (SHELL_WRAPPER_WORD.test(value)) index += words[index + 1]?.value === "--" ? 2 : 1;
     else if (!quoted && SHELL_REDIRECTION_WORD.test(value) && hasNext) index += 2;
     else if (!quoted && SHELL_REDIRECTION_AT.test(value)) index += 1;
     else if (quoted && !/^cmd$/i.test(commandName(value))) break;
@@ -175,9 +176,9 @@ function takesValue(value, { short = "", long = [], all = false }) {
 }
 
 // The index of the first word past a lead-in's options, from `at`. A `--` ends them.
-function pastOptions(words, from, options) {
+function pastOptions(words, from, options, quoted = false) {
   let at = from;
-  while (at < words.length && !words[at].quoted && /^-./.test(words[at].value)) {
+  while (at < words.length && (quoted || !words[at].quoted) && /^-./.test(words[at].value)) {
     if (words[at].value === "--") return at + 1;
     at += takesValue(words[at].value, options) ? 2 : 1;
   }
@@ -241,17 +242,41 @@ function leadInRuns(words, nameAt, name, dialect) {
     const dashes = words.findIndex((word, at) => at > nameAt && !word.quoted && word.value === "--");
     return dashes > 0 ? from(dashes + 1) : null;
   }
-  const container = name === "docker" || name === "podman" || name === "docker-compose";
-  if (container) return containerRuns(words, nameAt, name);
-  return null;
+  const container = containerCommand(words, nameAt, name);
+  return container && container.runs;
 }
 
 // ---------- Wrappers that run the command after them ----------
 
+const PACKAGE_OPTIONS = {
+  short: "pC",
+  long: ["--package", "--dir", "--cwd", "--prefix", "--filter", "--workspace", "--userconfig", "--registry"],
+};
+const NPM_OPTIONS = { ...PACKAGE_OPTIONS, short: "pCw" };
+
 // Each wrapper's options that take the next word as their value, and how many words it takes after them
-// before the command: `chrt -i 0 cat`, `taskset -c 0 cat`, `flock /tmp/l cat`. These are the common Linux
-// wrappers that run a program as given. A wrapper missing here is read by its own name, as before.
+// before the command: `chrt -i 0 cat`, `gosu node cat`. Some only run a command after a subcommand.
 const WRAPPERS = {
+  tini: { options: { short: "pe" }, skip: 0 },
+  "dumb-init": { options: { long: ["--rewrite"] }, skip: 0 },
+  gosu: { options: {}, skip: 1 },
+  "su-exec": { options: {}, skip: 1 },
+  chpst: { options: { short: "uUbe/nlLmdopfcrta" }, skip: 0 },
+  setuidgid: { options: {}, skip: 1 },
+  "s6-setuidgid": { options: {}, skip: 1 },
+  setpriv: {
+    options: { long: ["--reuid", "--regid", "--ruid", "--euid", "--rgid", "--egid", "--groups", "--bounding-set"] },
+    skip: 0,
+  },
+  envdir: { options: {}, skip: 1 },
+  "s6-envdir": { options: {}, skip: 1 },
+  npx: { options: NPM_OPTIONS, skip: 0 },
+  pnpx: { options: PACKAGE_OPTIONS, skip: 0 },
+  bunx: { options: PACKAGE_OPTIONS, skip: 0 },
+  npm: { options: NPM_OPTIONS, subcommand: /^(?:exec|x)$/, skip: 0 },
+  pnpm: { options: PACKAGE_OPTIONS, subcommand: /^(?:exec|dlx)$/, skip: 0 },
+  yarn: { options: PACKAGE_OPTIONS, subcommand: /^(?:exec|dlx)$/, skip: 0 },
+  bun: { options: PACKAGE_OPTIONS, subcommand: /^x$/, skip: 0 },
   stdbuf: { options: { short: "ioe", long: ["--input", "--output", "--error"] }, skip: 0 },
   ionice: { options: { short: "cnpPuWt", long: ["--class", "--classdata", "--pid", "--pgid", "--uid"] }, skip: 0 },
   chrt: { options: { short: "TPD", long: ["--sched-runtime", "--sched-period", "--sched-deadline"] }, skip: 1 },
@@ -276,10 +301,23 @@ const TIME_OPTIONS = { short: "of", long: ["--output", "--format"] };
 // that isn't a wrapper. `taskset -p` and `chrt -p` act on a running process, and `flock` with `-c` runs a
 // line, which is read as a shell's.
 function wrapperRuns(words, nameAt, name) {
+  if (!hasOwn(WRAPPERS, name)) return null;
   const wrapper = WRAPPERS[name];
-  if (!wrapper) return null;
-  const at = pastOptions(words, nameAt + 1, wrapper.options);
+  // A quoted option reaches the wrapper just as a bare one does, including `"--"`.
+  let at = pastOptions(words, nameAt + 1, wrapper.options, true);
+  if (wrapper.subcommand) {
+    if (!wrapper.subcommand.test(words[at]?.value)) return null;
+    at = pastOptions(words, at + 1, wrapper.options, true);
+  }
   const optionWords = words.slice(nameAt + 1, at).map((word) => word.value);
+  if (wrapper.options === NPM_OPTIONS) {
+    const call = optionWords.find((value) => /^(?:-c|--call)(?:=|$)/.test(value));
+    if (call) {
+      const given = call.indexOf("=");
+      return given < 0 ? lineOf(words.slice(at)) : lineOf([{ value: call.slice(given + 1) }]);
+    }
+  }
+  if (name === "yarn" && at + 1 === words.length && /\s/.test(words[at].value)) return lineOf(words.slice(at));
   if (/^(?:taskset|chrt)$/.test(name) && optionWords.some((value) => /^-[a-z]*p|^--pid$/.test(value))) return null;
   const runAt = at + wrapper.skip;
   const runsLine = /^(?:-c|--command)$/.test(words[runAt]?.value ?? "");
@@ -315,16 +353,57 @@ function lineOf(words) {
   return line.trim() && !line.includes("\n") ? { text: line, dialect: "bash" } : null;
 }
 
-// The words `docker exec`, `docker run`, `docker compose exec` or `run` start in the container, past the
-// container, image or service name.
-function containerRuns(words, nameAt, name) {
+// Local files a container command takes, and the command it runs past the image or service name.
+// A volume takes the host path before the colon. The rest names a place inside the container.
+function containerCommand(words, nameAt, name) {
+  if (!/^(?:docker|podman|docker-compose)$/.test(name)) return null;
   let at = name === "docker-compose" ? nameAt + 1 : pastOptions(words, nameAt + 1, DOCKER_GLOBAL);
   if (name !== "docker-compose" && words[at]?.value === "compose") at = pastOptions(words, at + 1, COMPOSE_GLOBAL);
   else if (name === "docker-compose") at = pastOptions(words, at, COMPOSE_GLOBAL);
+  else if (words[at] && words[at].value === "container") at += 1;
   const sub = words[at]?.value;
+  if (sub === "cp") {
+    const first = words[pastOptions(words, at + 1, {})];
+    const source = first && first.value;
+    // A source like app:/file is inside the container. A drive letter can start a local path.
+    const remote = /^[^/\\:]+:/.test(source) && !/^[a-z]:[/\\]/i.test(source);
+    return { sources: source && !remote ? [source] : [], volumes: [], runs: null };
+  }
   if (sub !== "exec" && sub !== "run") return null;
-  const target = pastOptions(words, at + 1, sub === "exec" ? DOCKER_EXEC : DOCKER_RUN);
-  return target + 1 < words.length ? { from: target + 1, to: words.length } : null;
+  const volumes = [];
+  const sources = [];
+  let target = at + 1;
+  while (target < words.length && !words[target].quoted && /^-./.test(words[target].value)) {
+    const option = words[target++];
+    if (option.value === "--") break;
+    const volume = sub === "run" && /^(?:--(volume|mount)(?:=|$)|-v=?)/.exec(option.value);
+    if (!volume) {
+      if (takesValue(option.value, sub === "exec" ? DOCKER_EXEC : DOCKER_RUN)) target += 1;
+      continue;
+    }
+    const attached = option.value.slice(volume[0].length);
+    const word = attached ? option : words[target++];
+    if (!word) break;
+    const value = attached || word.value;
+    const source = volume[1] === "mount" ? bindSource(value) : volumeSource(value);
+    if (source) {
+      volumes.push(word);
+      sources.push(source);
+    }
+  }
+  const runs = target + 1 < words.length ? { from: target + 1, to: words.length } : null;
+  return { sources, volumes, runs };
+}
+
+function volumeSource(value) {
+  const colon = value.indexOf(":", /^[a-z]:[/\\]/i.test(value) ? 2 : 0);
+  return colon > 0 ? value.slice(0, colon) : null;
+}
+
+function bindSource(value) {
+  if (!/(?:^|,)type=bind(?:,|$)/.test(value)) return null;
+  const source = /(?:^|,)(?:source|src)=([^,]+)/.exec(value);
+  return source && source[1];
 }
 
 // ---------- Start-Process ----------
@@ -959,6 +1038,7 @@ module.exports = {
   takesValue,
   pastOptions,
   leadInRuns,
+  containerCommand,
   startedProcess,
   START_PROCESS,
   embeddedReaders,

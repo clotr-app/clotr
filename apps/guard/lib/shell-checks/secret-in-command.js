@@ -6,8 +6,13 @@ const path = require("path");
 const { ShellCheckTooLong } = require("../check-budget.js");
 const { isSecretFile } = require("../secret-files.js");
 const { SHELL_INVOKERS, SHELL_NEST_MAX } = require("../shell-reading/nested-commands.js");
-const { SHELL_READER_NAME, CMD_GLUED_READER } = require("../shell-reading/file-reading-commands.js");
+const {
+  FILE_OPERAND_READERS,
+  SHELL_READER_NAME,
+  CMD_GLUED_READER,
+} = require("../shell-reading/file-reading-commands.js");
 const { parseShellCommands } = require("../shell-reading/command-line-parser.js");
+const { secretInComposeWrite } = require("../shell-reading/written-text.js");
 const { dotNetReadPaths } = require("../shell-reading/dotnet-file-reads.js");
 const { spelledOutCommand } = require("../shell-reading/brace-and-folder-spellings.js");
 const {
@@ -33,6 +38,7 @@ const {
   shellRedirection,
   withGroupValues,
   leadInRuns,
+  containerCommand,
   startedProcess,
   START_PROCESS,
   scriptReadOperands,
@@ -91,6 +97,11 @@ function secretInReaderWords(
   const args = words.map((word) => word.value);
   const plainWords = wordsWithoutRedirections(words);
   const plain = plainWords.map((word) => word.value);
+  const readFiles = FILE_OPERAND_READERS.get(reader.toLowerCase());
+  if (readFiles) {
+    const files = readFiles(plain).filter((file) => file && file !== "-");
+    return secretOperandAmong(shellGlobs.followFile ? files.map(shellGlobs.followFile) : files, cwd, shellGlobs);
+  }
   // In PowerShell, cp and copy are Copy-Item, whose parameters are PowerShell's (see copyItemArgs).
   const powershellCopy = command && command.dialect === "powershell" && /^(?:cp|copy)$/i.test(reader);
   const copyItem = powershellCopy ? copyItemArgs(plainWords) : null;
@@ -118,7 +129,7 @@ function secretInReaderWords(
   else if (asCopyItem) operands = asCopyItem.sources;
   else if (/^(?:cp|copy)$/i.test(reader) && !renamed) operands = copyOperands(reader, plain, cwd, shellGlobs);
   else operands = readerOperands(words, searched, /^findstr$/i.test(reader) ? null : command?.dialect, unread);
-  const named = secretOperandAmong(operands, cwd, shellGlobs);
+  const named = secretOperandAmong(operands, cwd, shellGlobs, command && command.dialect === "powershell");
   if (named) return named;
   if (work && words.some((word) => word.deep)) work.deep = true;
   if (!recursive) return null;
@@ -180,9 +191,14 @@ function searchedWord(reader, words, plainWords, { command, cwd, shellGlobs }) {
 
 // The first operand that opens a secret file, as written or with an empty command substitution taken out
 // (`.e$()nv`); undefined for none.
-function secretOperandAmong(operands, cwd, shellGlobs) {
+function secretOperandAmong(operands, cwd, shellGlobs, fromFolder = false) {
   for (const operand of operands) {
     if (operand && secretOperandOpened(operand, cwd, shellGlobs)) return operand;
+    // A file under the working folder can be a link. Bash already expands its unquoted paths separately.
+    if (fromFolder && operand.startsWith("$")) {
+      const local = operand.replace(/^\$(?:PWD|\{PWD\})(?=[/\\])/i, ".");
+      if (local !== operand && secretOperandOpened(local, cwd, shellGlobs)) return operand;
+    }
     // A command substitution that prints nothing, as in `.e$()nv`, leaves the rest of the name as it is.
     const bare = operand.includes("…") ? operand.replace(/[$@]?…/g, "") : "";
     if (bare && secretOperandOpened(bare, cwd, shellGlobs)) return bare;
@@ -359,7 +375,7 @@ function secretInCommand(command, dialect, cwd, shellGlobs, work, depth, top) {
   for (const input of command.inputs) {
     if (input && secretOperandOpened(input, cwd, shellGlobs)) return input;
   }
-  const inHereText = secretInHereTexts(command, dialect, cwd, shellGlobs, work, depth);
+  const inHereText = secretInComposeWrite(command) || secretInHereTexts(command, dialect, cwd, shellGlobs, work, depth);
   if (inHereText) return inHereText;
   const { words } = command;
   const dotNetRead = dialect === "powershell" ? secretInDotNetReads(words, cwd, shellGlobs) : null;
@@ -427,7 +443,7 @@ function secretInCommand(command, dialect, cwd, shellGlobs, work, depth, top) {
 
 // PowerShell reads a file through .NET too, anywhere in a command: `$t = [IO.File]::ReadAllText('.env')`.
 function secretInDotNetReads(words, cwd, shellGlobs) {
-  return dotNetReadPaths(words).find((word) => secretOperandOpened(word, cwd, shellGlobs)) || null;
+  return secretOperandAmong(dotNetReadPaths(words), cwd, shellGlobs, true) || null;
 }
 
 // A Perl or Ruby one-liner that reads the files it's given (see scriptReadOperands): `perl -ne print .env`.
@@ -678,9 +694,11 @@ function secretInHereTexts(command, dialect, cwd, shellGlobs, work, depth) {
   return null;
 }
 
-// The reader a word names, past cmd's `@`, or in PowerShell one a group gives: `& ('cat') .env`.
+// The reader a word names, past the Windows terminal's `@` prefix. PowerShell can also give the name
+// through a group: `& ('cat') .env`.
 function readerNamed(word, dialect) {
-  const runs = commandName(dialect === "cmd" ? word.value.replace(/^@+/, "") : word.value);
+  const allowsPrefix = dialect === "cmd" || (dialect === "powershell" && !word.partQuoted);
+  const runs = commandName(allowsPrefix ? word.value.replace(/^@+/, "") : word.value);
   if (SHELL_READER_NAME.test(runs)) return runs;
   if (dialect !== "powershell" || !word.values) return null;
   const given = word.values.find((value) => SHELL_READER_NAME.test(commandName(value.value)));
@@ -741,16 +759,29 @@ function secretInFollowed(command, dialect, follow, cwd, shellGlobs, work, depth
   const changed = words !== command.words || inputs.some((input, at) => input !== command.inputs[at]);
   const step = changed ? { ...command, words, inputs } : command;
   const moved = follow.cwd !== cwd;
-  // `git grep` runs Git in a folder, so where a command line changes folder it's judged only here, where the
-  // folder is followed (see secretInGitOrGh).
+  // Git checks that query a repository use the followed folder.
   const gitAfterMove = !shellGlobs.staysInFolder && step.words.some((word) => word.value === "git");
-  const followedGlobs = gitAfterMove ? { ...shellGlobs, followed: true } : shellGlobs;
+  // A rename also changes the file part of an argument such as `if=notes.txt`.
+  const hasFileOperands =
+    follow.names.size > 0 && step.words.some((word) => FILE_OPERAND_READERS.has(commandName(word.value).toLowerCase()));
+  let followedGlobs = gitAfterMove ? { ...shellGlobs, followed: true } : shellGlobs;
+  if (hasFileOperands) {
+    followedGlobs = { ...followedGlobs, followFile: (file) => followedValue(file, dialect, follow) };
+  }
   function check() {
-    const rerun = changed || moved || gitAfterMove;
+    const rerun = changed || moved || gitAfterMove || hasFileOperands;
     const found = rerun ? secretInCommand(step, dialect, follow.cwd, followedGlobs, work, depth, null) : null;
     return (
       found ||
-      secretPassedOn(step, dialect, follow.cwd, shellGlobs, work, depth, follow.prev) ||
+      secretPassedOn(
+        step,
+        dialect,
+        follow.cwd,
+        hasFileOperands ? followedGlobs : shellGlobs,
+        work,
+        depth,
+        follow.prev,
+      ) ||
       secretInListing(step, dialect, follow, shellGlobs, work, depth)
     );
   }
@@ -770,9 +801,15 @@ function secretPassedOn(command, dialect, cwd, shellGlobs, work, depth, prev) {
     const location = secretInPipedCopy(words.slice(nameAt + 1), prev, cwd, shellGlobs);
     if (location) return location;
   }
-  if (SHELL_READER_NAME.test(name) || REMOTE_LEAD_INS.test(name)) return null;
+  if (SHELL_READER_NAME.test(name)) return null;
+  // A container can read a local file through a copy or mount. With a mount, check the command it runs too.
+  const container = containerCommand(words, nameAt, name);
+  if (container) {
+    const file = secretOperandAmong(container.sources, cwd, shellGlobs, true);
+    if (file || !container.volumes.length) return file;
+  } else if (REMOTE_LEAD_INS.test(name)) return null;
   if (RECURSIVE_COPIES.test(name)) return secretInCopiedFolders(name, words.slice(nameAt + 1), cwd, shellGlobs);
-  const runs = leadInRuns(words, nameAt, name, dialect);
+  const runs = container ? container.runs : leadInRuns(words, nameAt, name, dialect);
   if (!runs) return null;
   if (depth >= SHELL_NEST_MAX) throw new ShellCheckTooLong();
   if (runs.text) return secretInShellText(runs.text, [runs.dialect], cwd, shellGlobs, work, depth + 1);
@@ -787,6 +824,10 @@ function secretPassedOn(command, dialect, cwd, shellGlobs, work, depth, prev) {
   const reader = inner.words.length ? commandName(inner.words[0].value) : "";
   if (name === "find") {
     if (!SHELL_READER_NAME.test(reader) && !shellLineReads(inner.words)) return null;
+    // Not the names find hands it, but a file the command's own words name is still read (`-exec tar -cO .env \;`).
+    if (!readsHandedNames(inner.words, (file) => file.includes("{}"))) {
+      return secretInCommand(inner, dialect, cwd, shellGlobs, work, depth + 1, null);
+    }
     return secretInFindTargets(findReads(words, nameAt, runs.from - 1), cwd, shellGlobs);
   }
   if (name === "xargs") {
@@ -805,7 +846,10 @@ function secretPassedOn(command, dialect, cwd, shellGlobs, work, depth, prev) {
     let fed = piped ? namesFed(prev, dialect, cwd, shellGlobs) : null;
     if (listed.length) fed = { names: listed.flatMap((list) => listFileNames(list, cwd)) };
     if (!fed) return null;
-    if (fed.targets) return secretInFindTargets(fed.targets, cwd, shellGlobs);
+    if (fed.targets) {
+      if (!xargsReadsNames(inner.words, xargsOptions(words, nameAt))) return null;
+      return secretInFindTargets(fed.targets, cwd, shellGlobs);
+    }
     const given = { ...inner, words: inner.words.concat(fed.names.map(plainWord)) };
     // Names read from a list file, Git, fd or a script are judged the way xargs' own command is (see
     // secretInXargsCommand): its patterns aren't files, and an empty list adds nothing to it.
@@ -818,6 +862,29 @@ function secretPassedOn(command, dialect, cwd, shellGlobs, work, depth, prev) {
     secretInCommand(inner, dialect, cwd, shellGlobs, work, depth + 1, null) ||
     secretPassedOn(inner, dialect, cwd, shellGlobs, work, depth + 1, null)
   );
+}
+
+// ---------- Names handed to tar, curl, dd and jq ----------
+
+// Whether the command find or xargs runs opens the names it's handed, for tar, curl and jq (see
+// FILE_OPERAND_READERS), whose own operand reader knows `tar -rf changed.tar` only writes a file. `handed` tells
+// which of the files that reader names stand for the handed names. Any other command, or one with a name that
+// can't be read, counts as reading them. dd isn't asked: it opens only what `if=` names, so a bare name handed
+// to it is no file it reads, but the command isn't one anyone runs on a listing, so it stays stopped.
+function readsHandedNames(commandWords, handed) {
+  if (!commandWords.length) return true;
+  const reader = commandName(commandWords[0].value).toLowerCase();
+  const readFiles = FILE_OPERAND_READERS.get(reader);
+  if (!readFiles || reader === "dd") return true;
+  const args = wordsWithoutRedirections(commandWords.slice(1)).map((word) => word.value);
+  return readFiles(args).some((file) => file && file !== "-" && handed(file));
+}
+
+// The same for xargs, which puts each name in place of its replace string (`-I {}`) or adds it to the end.
+function xargsReadsNames(commandWords, options) {
+  if (!options) return true;
+  if (options.replaces) return readsHandedNames(commandWords, () => true);
+  return readsHandedNames(commandWords.concat(XARGS_NAME), (file) => file === XARGS_NAME.value);
 }
 
 // A name xargs adds to its command's words. Any name does: it stands for what xargs reads, so a reader that

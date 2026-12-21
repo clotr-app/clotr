@@ -34,24 +34,27 @@ function lastPart(name) {
   return name.split("__").pop();
 }
 
+// Gemini CLI and Antigravity name an add-on server's tool `mcp_<server>_<tool>`, or Gemini `<server>__<tool>`. Their
+// own bare `read_file` and `read_many_files` keep their own checks.
+function mcpUnderscoreRead(name) {
+  if (name.includes("__")) return lastPart(name);
+  if (!name.startsWith("mcp_")) return null;
+  for (const read of ADDON_FILE_READS.keys()) {
+    if (name.endsWith(`_${read}`) && name.length > `mcp__${read}`.length) return read;
+  }
+  return null;
+}
+
 // For each assistant whose hooks see add-on server tools, the read name in what the hook sends, or null.
-// Claude's and Cursor's tool hooks and Gemini CLI's read hook use it; the reads are ADDON_FILE_READS for all
-// three.
+// Claude's and Cursor's tool hooks, and Gemini CLI's and Antigravity's read hooks, use it; the reads are
+// ADDON_FILE_READS for all of them.
 const FILE_READ_TABLE = {
   // Claude Code names an add-on tool `mcp__<server>__<tool>`; its own tools have names of their own.
   claude: (name) => (name.startsWith("mcp__") ? lastPart(name) : null),
   // Cursor's tool hook sees only add-on tools, by the tool's own name or as `mcp__<server>__<tool>`.
   cursor: (name) => lastPart(name),
-  // Gemini CLI names one `mcp_<server>_<tool>` or `<server>__<tool>`. Its own bare `read_file` and
-  // `read_many_files` keep their own checks.
-  gemini: (name) => {
-    if (name.includes("__")) return lastPart(name);
-    if (!name.startsWith("mcp_")) return null;
-    for (const read of ADDON_FILE_READS.keys()) {
-      if (name.endsWith(`_${read}`) && name.length > `mcp__${read}`.length) return read;
-    }
-    return null;
-  },
+  gemini: mcpUnderscoreRead,
+  antigravity: mcpUnderscoreRead,
 };
 
 // The add-on read a tool call makes for this assistant, from FILE_READ_TABLE, or null.
