@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const vscode = require("vscode");
-const { EXTENSION_FOLDER } = require("../bundled-guard.js");
+const { EXTENSION_FOLDER, BUNDLED_VERSION } = require("../bundled-guard.js");
 const { isWithinFolder } = require("../path-within-folder.js");
 const { runGuardCommand } = require("./run-guard-command.js");
 
@@ -107,9 +107,35 @@ function fileOutsideWorkspace(candidate, excludedWorkspace) {
   }
 }
 
+// A plain major.minor.patch as three numbers, or null for anything else, such as a prerelease tag.
+function releaseNumbers(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(typeof version === "string" ? version : "");
+  return match ? match.slice(1).map(Number) : null;
+}
+
+// Whether a version is the same as or newer than the one it's held to. Either one that isn't a plain
+// major.minor.patch counts as no, so a version this can't read is treated as older.
+function atLeast(version, minimum) {
+  const have = releaseNumbers(version);
+  const need = releaseNumbers(minimum);
+  if (!have || !need) return false;
+  const differing = have.findIndex((part, index) => part !== need[index]);
+  return differing < 0 || have[differing] > need[differing];
+}
+
+// The version a package.json names, or null when the file is missing or isn't readable JSON.
+function packageVersion(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")).version;
+  } catch (_error) {
+    return null;
+  }
+}
+
 // Guard installed with npm install -g, found through npm root -g the way the JetBrains plugin finds it.
 // Hooks that name a global Guard keep working when an update replaces this extension's folder,
-// so the copy inside it is only the fallback.
+// so the copy inside it is only the fallback. It's the fallback for an older global Guard too, because the
+// picker lists the tools of the Guard this extension carries and hooks should run its checks, not an older set.
 async function globalGuardCli(node, excludedWorkspace = null) {
   const npm = executable("npm", process.env, process.platform, excludedWorkspace);
   if (!npm || !node) return null;
@@ -126,8 +152,10 @@ async function globalGuardCli(node, excludedWorkspace = null) {
   if (result.status !== 0) return null;
   const root = lastLine(result.stdout || "");
   if (!root || !path.isAbsolute(root)) return null;
-  const cli = path.join(root, "clotr-guard", "bin", "clotr-guard.js");
-  return isFile(cli) ? cli : null;
+  const folder = path.join(root, "clotr-guard");
+  const cli = path.join(folder, "bin", "clotr-guard.js");
+  if (!isFile(cli)) return null;
+  return atLeast(packageVersion(path.join(folder, "package.json")), BUNDLED_VERSION) ? cli : null;
 }
 
 // The command and arguments for npm root -g, or null when npm's own script isn't there.

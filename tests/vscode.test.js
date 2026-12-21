@@ -29,6 +29,12 @@ const ROOT = path.join(__dirname, "..");
 const APP = path.join(ROOT, "apps", "vscode");
 const BUNDLE = path.join(APP, "guard", "dist", "clotr-engine.js");
 const VSIX = path.join(APP, `clotr-${require("../apps/vscode/package.json").version}.vsix`);
+// Published engine files a .vsix may carry instead of this source's own bundle. 0.3.4 is built from the public tree,
+// so it carries clotr-guard 0.1.6's copy. It's the same file as clotr-engine 1.6.6's dist, so one hash covers both. The
+// answers check below still compares every fixture against this source.
+const PUBLISHED_ENGINE_SHA256 = new Set([
+  "fffe86d5f5c71bce2fa12abec6825bf68545bcd96bd5c223160a4dcd49432ed1", // clotr-guard 0.1.6 and clotr-engine 1.6.6 dist/clotr-engine.js
+]);
 const KEY = ["AKIA", "4HPQ7XZ2", "R6TWLJ3N"].join("");
 const currentBundle = build().text;
 buildVscode();
@@ -69,6 +75,8 @@ const NPM_PREFIX = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-npm-"));
 const GLOBAL_MODULES =
   process.platform === "win32" ? path.join(NPM_PREFIX, "node_modules") : path.join(NPM_PREFIX, "lib", "node_modules");
 process.env.npm_config_prefix = NPM_PREFIX;
+// The Guard this extension carries. A global Guard is used only when it's at least this version.
+const BUNDLED_GUARD_VERSION = require("../apps/guard/package.json").version;
 test.after(() => {
   fs.rmSync(path.join(APP, "guard"), { recursive: true, force: true });
   fs.rmSync(path.join(APP, "LICENSE"), { force: true });
@@ -191,7 +199,7 @@ test(
   { skip: !fs.existsSync(VSIX) },
   () => {
     const manifest = JSON.parse(readZipEntry(VSIX, "extension/package.json"));
-    assert.equal(manifest.version, "0.3.3");
+    assert.equal(manifest.version, "0.3.4");
     assert.equal(manifest.engines.vscode, "^1.57.0");
     assert.deepEqual(manifest.extensionKind, ["workspace"]);
     assert.equal(manifest.icon, "icon.png");
@@ -200,7 +208,11 @@ test(
     const packageContext = vm.createContext({});
     vm.runInContext(currentBundle, sourceContext, { filename: "source-engine.js" });
     const packagedEngine = readZipEntry(VSIX, "extension/guard/dist/clotr-engine.js");
-    assert.equal(packagedEngine, currentBundle, "the VSIX carries the exact engine bundle built from this source");
+    const packagedHash = require("node:crypto").createHash("sha256").update(packagedEngine).digest("hex");
+    assert.ok(
+      packagedEngine === currentBundle || PUBLISHED_ENGINE_SHA256.has(packagedHash),
+      `the VSIX carries this source's engine bundle or a published one (sha256 ${packagedHash})`,
+    );
     vm.runInContext(packagedEngine, packageContext, { filename: "vsix-engine.js" });
     const normalize = (context, text) =>
       JSON.parse(
@@ -227,10 +239,10 @@ test(
 
 // Open VSX shows the version beside the README, and the engine build changes often, so neither number is
 // typed into the README, where it would go stale.
-test("VS Code is 0.3.3 and its README leaves version numbers to the extension listing", () => {
+test("VS Code is 0.3.4 and its README leaves version numbers to the extension listing", () => {
   const editor = JSON.parse(fs.readFileSync(path.join(APP, "package.json"), "utf8"));
   const readme = fs.readFileSync(path.join(APP, "README.md"), "utf8");
-  assert.equal(editor.version, "0.3.3");
+  assert.equal(editor.version, "0.3.4");
   assert.doesNotMatch(readme, /^Version \d/m);
   assert.doesNotMatch(readme, /engine \d+\.\d+\.\d+/i);
 });
@@ -2204,9 +2216,9 @@ test("Guard command offers every supported tool and Git, then previews and appli
         expectedTools.push("cline");
         expectedLabels.push("Cline");
       }
-      // Guard lists Antigravity now, and this picker has no label for it yet, so it shows Guard's tool name.
+      // Guard's own list of tools it sets up also holds Antigravity, last, with a name of its own.
       expectedTools.push("antigravity");
-      expectedLabels.push("antigravity");
+      expectedLabels.push("Antigravity");
       assert.deepEqual(
         items.filter((item) => item.tool !== "git").map((item) => item.tool),
         expectedTools,
@@ -2616,6 +2628,18 @@ test("Guard setup uses a global Guard first and the copy inside the extension on
   }
 });
 
+// Removes a fixture's scratch folder. A file Windows still holds open (often a virus scan) can block the delete
+// past the retries; then the folder stays for run-tests to remove with the run's own TEMP, as run-tests does for its
+// own folder, rather than turning a passing test red.
+function removeScratch(folder) {
+  try {
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (err) {
+    if (err.code !== "EPERM" && err.code !== "EBUSY") throw err;
+    console.warn(`couldn't remove ${folder}: ${err.code}`);
+  }
+}
+
 // Two versions of the extension side by side, and Guard set up from the older one's copy in a scratch home.
 function guardUpdateFixture(prefix) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -2625,10 +2649,24 @@ function guardUpdateFixture(prefix) {
   const home = path.join(scratch, "home");
   const oldScript = path.join(before, "guard", "bin", "clotr-guard.js");
   const newScript = path.join(after, "guard", "bin", "clotr-guard.js");
+  // Setting up the old copy is where these tests start, not what they check. On Windows a Git step in a new folder
+  // can be held up for a moment (a virus scan of the fresh .git files, or a busy release run), and the old Guard
+  // then prints only its general Git hook line. So that one failure gets up to three tries, and every try's words
+  // are kept for the assertion.
   function setUpOld(args, cwd = scratch) {
     const env = { ...process.env, HOME: home, USERPROFILE: home };
-    const result = spawnSync(process.execPath, [oldScript, ...args], { cwd, env, encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
+    const tries = [];
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const result = spawnSync(process.execPath, [oldScript, ...args], { cwd, env, encoding: "utf8" });
+      if (result.status === 0) {
+        if (tries.length) console.warn(`setUpOld retried: ${args.join(" ")} passed on try ${attempt}`);
+        return;
+      }
+      tries.push(`try ${attempt}, status ${result.status}: ${result.stderr.trim()}`);
+      if (!result.stderr.includes("Clotr couldn't update this repository's Git hook.")) break;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500 * attempt);
+    }
+    assert.fail(`setup ${args.join(" ")} failed:\n${tries.join("\n")}`);
   }
   function repo(name) {
     const folder = path.join(scratch, name);
@@ -2725,7 +2763,7 @@ test("after an update Clotr points its own hooks at the new Guard without asking
       expected,
     );
   } finally {
-    fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeScratch(fixture.scratch);
   }
 });
 
@@ -2757,7 +2795,7 @@ test("hooks rewritten after an update keep their own options, not the settings o
       assert.deepEqual(guard.managedHooks("cline", { home }), [{ ...clineBefore[0], script: newScript }]);
     }
   } finally {
-    fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeScratch(fixture.scratch);
   }
 });
 
@@ -2798,7 +2836,7 @@ test("each workspace's Git hook is rewritten in every window, and never in an un
       assert.deepEqual(window.vscode.window.messages, []);
     }
   } finally {
-    fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeScratch(fixture.scratch);
   }
 });
 
@@ -2855,7 +2893,7 @@ test("a Guard run the system refuses once is tried again, so the update still fi
       [newScript],
     );
   } finally {
-    fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeScratch(fixture.scratch);
   }
 });
 
@@ -2875,7 +2913,7 @@ test("a question while an update test waits ends the wait at once with its words
     );
     assert.equal(globalValues.extensionVersion, "0.0.1");
   } finally {
-    fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeScratch(fixture.scratch);
   }
 });
 
@@ -2901,6 +2939,11 @@ test("when Node.js is missing or Guard fails, the question shows and comes back 
 
     fs.mkdirSync(path.dirname(failingGuard), { recursive: true });
     fs.writeFileSync(failingGuard, "process.exit(3);\n");
+    // Its version is the bundled Guard's, so it counts as one setup may use.
+    fs.writeFileSync(
+      path.join(path.dirname(failingGuard), "..", "package.json"),
+      JSON.stringify({ name: "clotr-guard", version: BUNDLED_GUARD_VERSION }),
+    );
     const failing = await fixture.start(workspace, globalValues, (window) => {
       window.setInformationChoice("Set it up again");
       window.setPicks([
@@ -2918,7 +2961,269 @@ test("when Node.js is missing or Guard fails, the question shows and comes back 
     );
   } finally {
     fs.rmSync(path.join(GLOBAL_MODULES, "clotr-guard"), { recursive: true, force: true });
-    fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeScratch(fixture.scratch);
+  }
+});
+
+// ---------- An npm Guard older than the one the extension carries ----------
+
+// Where a made-up older global Guard writes a line for each run, so a test can tell whether it was ever started.
+const GLOBAL_GUARD_LOG = path.join(NPM_PREFIX, "older-global-guard-runs.log");
+const BUNDLED_SCRIPT = path.join(APP, "guard", "bin", "clotr-guard.js");
+
+function removeGlobalGuard() {
+  fs.rmSync(path.join(GLOBAL_MODULES, "clotr-guard"), { recursive: true, force: true });
+  fs.rmSync(GLOBAL_GUARD_LOG, { force: true });
+}
+
+// A made-up global Guard that acts like clotr-guard 0.1.5: `setup antigravity` fails with exit 2 and its words, and
+// every other run is the bundled Guard's. `packageJson` is the text of its package.json, or null for none.
+function installStubGlobalGuard(packageJson) {
+  removeGlobalGuard();
+  const folder = path.join(GLOBAL_MODULES, "clotr-guard");
+  fs.mkdirSync(path.join(folder, "bin"), { recursive: true });
+  if (packageJson !== null) fs.writeFileSync(path.join(folder, "package.json"), packageJson);
+  fs.writeFileSync(
+    path.join(folder, "bin", "clotr-guard.js"),
+    [
+      'const fs = require("fs");',
+      "const args = process.argv.slice(2);",
+      `fs.appendFileSync(${JSON.stringify(GLOBAL_GUARD_LOG)}, args.join(" ") + "\\n");`,
+      'if (args[0] === "setup" && args[1] === "antigravity") {',
+      '  console.error("Guard has no hooks for Antigravity");',
+      "  process.exit(2);",
+      "}",
+      `const run = require("child_process").spawnSync(process.execPath, [${JSON.stringify(BUNDLED_SCRIPT)}, ...args], { stdio: "inherit" });`,
+      "process.exit(run.status === null ? 1 : run.status);",
+      "",
+    ].join("\n"),
+  );
+  return path.join(folder, "bin", "clotr-guard.js");
+}
+
+// A made-up global Guard that is a whole copy of the bundled one, with its package.json saying `version`.
+function installCopiedGlobalGuard(version) {
+  removeGlobalGuard();
+  const folder = path.join(GLOBAL_MODULES, "clotr-guard");
+  for (const name of ["bin", "lib", "dist"]) {
+    fs.cpSync(path.join(APP, "guard", name), path.join(folder, name), { recursive: true });
+  }
+  const bundled = JSON.parse(fs.readFileSync(path.join(APP, "guard", "package.json"), "utf8"));
+  fs.writeFileSync(path.join(folder, "package.json"), JSON.stringify({ ...bundled, version }));
+  return path.join(folder, "bin", "clotr-guard.js");
+}
+
+function packageJsonFor(version) {
+  return JSON.stringify({ name: "clotr-guard", version });
+}
+
+const NEWER_GUARD_VERSION = BUNDLED_GUARD_VERSION.replace(/\d+$/, (patch) => Number(patch) + 1);
+
+// "Set up Clotr Guard" in a made-up home that holds Antigravity's folder, ~/.gemini/config, and pressing Enter on the
+// list of assistants, so what starts ticked is what gets set up.
+async function setUpWithAntigravityFolder() {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-antigravity-"));
+  const home = path.join(scratch, "home");
+  const workspace = path.join(scratch, "workspace");
+  fs.mkdirSync(path.join(home, ".gemini", "config"), { recursive: true });
+  fs.mkdirSync(workspace);
+  const fake = fakeVscode([], {}, {}, workspace);
+  fake.context.clotrGuardHome = home;
+  // No assistant's command is found on PATH, so Antigravity's folder and its neighbours are what's ticked.
+  fake.context.clotrEnv = { ...process.env, PATH: "" };
+  fake.context.clotrNodeCommand = process.execPath;
+  let ticked = [];
+  fake.setPicks([
+    (items) => items.find((item) => item.remove === false),
+    (items) => {
+      ticked = items.filter((item) => item.picked).map((item) => item.tool);
+      return items.filter((item) => item.picked);
+    },
+  ]);
+  await activateExtension(fake);
+  await fake.commands.get("clotr.setupGuard")();
+  return { scratch, home, fake, ticked };
+}
+
+const PREVIEW_FAILED = "Clotr couldn't preview that change.";
+
+test("an older global Guard is passed over for the bundled one, so Antigravity's folder doesn't stop setup", async () => {
+  installStubGlobalGuard(packageJsonFor("0.1.5"));
+  const { scratch, home, fake, ticked } = await setUpWithAntigravityFolder();
+  try {
+    assert.ok(ticked.includes("antigravity"), "Antigravity starts ticked when ~/.gemini/config is there");
+    const messages = fake.vscode.window.messages;
+    assert.ok(!messages.includes(PREVIEW_FAILED), messages.join(" | "));
+    assert.equal(messages.length, 2, messages.join(" | "));
+    assert.match(messages[0], /Review what Clotr will add/);
+    assert.match(messages[0], /Antigravity:\n/);
+    assert.equal(messages[1], "Clotr Guard is set up.");
+    // The hooks run the Guard the extension carries, for Antigravity and for each assistant ticked beside it.
+    for (const tool of ticked) {
+      const scripts = guard.managedHooks(tool, { home }).map((entry) => entry.script);
+      assert.deepEqual(scripts, [BUNDLED_SCRIPT], tool);
+    }
+    assert.equal(fs.existsSync(GLOBAL_GUARD_LOG), false, "the older global Guard was started");
+  } finally {
+    removeGlobalGuard();
+    removeScratch(scratch);
+  }
+});
+
+test("without Antigravity's folder an older global Guard is still passed over for the bundled one", async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-older-global-"));
+  const fake = fakeVscode([], {}, {}, workspace);
+  fake.context.clotrNodeCommand = process.execPath;
+  fake.setPicks([
+    (items) => items.find((item) => item.remove === false),
+    (items) => items.filter((item) => item.tool === "codex"),
+  ]);
+  try {
+    installStubGlobalGuard(packageJsonFor("0.1.5"));
+    await activateExtension(fake);
+    await fake.commands.get("clotr.setupGuard")();
+    assert.deepEqual(
+      guard.managedHooks("codex", { home: fake.context.clotrGuardHome }).map((entry) => entry.script),
+      [BUNDLED_SCRIPT],
+    );
+    assert.equal(fs.existsSync(GLOBAL_GUARD_LOG), false, "the older global Guard was started");
+  } finally {
+    removeGlobalGuard();
+    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(fake.context.clotrGuardHome, { recursive: true, force: true });
+  }
+});
+
+for (const [what, packageJson] of [
+  ["no package.json", null],
+  ["a package.json that isn't JSON", "{ not json"],
+  ["a package.json with no version", JSON.stringify({ name: "clotr-guard" })],
+]) {
+  test(`a global Guard with ${what} counts as older, so setup runs the bundled one`, async () => {
+    installStubGlobalGuard(packageJson);
+    const { scratch, home, fake, ticked } = await setUpWithAntigravityFolder();
+    try {
+      assert.ok(ticked.includes("antigravity"));
+      const messages = fake.vscode.window.messages;
+      assert.ok(!messages.includes(PREVIEW_FAILED), messages.join(" | "));
+      assert.equal(messages.at(-1), "Clotr Guard is set up.");
+      assert.deepEqual(
+        guard.managedHooks("antigravity", { home }).map((entry) => entry.script),
+        [BUNDLED_SCRIPT],
+      );
+      assert.equal(fs.existsSync(GLOBAL_GUARD_LOG), false, "the global Guard was started");
+    } finally {
+      removeGlobalGuard();
+      removeScratch(scratch);
+    }
+  });
+}
+
+test("a global Guard at the bundled version or newer is used, Antigravity included", async () => {
+  const globalScript = installCopiedGlobalGuard(NEWER_GUARD_VERSION);
+  const { scratch, home, fake, ticked } = await setUpWithAntigravityFolder();
+  try {
+    assert.ok(ticked.includes("antigravity"));
+    const messages = fake.vscode.window.messages;
+    assert.ok(!messages.includes(PREVIEW_FAILED), messages.join(" | "));
+    assert.equal(messages.at(-1), "Clotr Guard is set up.");
+    for (const tool of ticked) {
+      const scripts = guard.managedHooks(tool, { home }).map((entry) => entry.script);
+      assert.deepEqual(scripts, [globalScript], tool);
+    }
+  } finally {
+    removeGlobalGuard();
+    removeScratch(scratch);
+  }
+});
+
+test("a global Guard is used only when its version is the same as or newer than the bundled one", async () => {
+  const [major, minor, patch] = BUNDLED_GUARD_VERSION.split(".").map(Number);
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-global-version-"));
+  const fake = fakeVscode([], {}, {}, workspace);
+  const globalScript = path.join(GLOBAL_MODULES, "clotr-guard", "bin", "clotr-guard.js");
+  const cases = [
+    ["the same version", packageJsonFor(BUNDLED_GUARD_VERSION), true],
+    ["the next patch", packageJsonFor(`${major}.${minor}.${patch + 1}`), true],
+    [
+      "a patch with more digits, which a text compare would put first",
+      packageJsonFor(`${major}.${minor}.${patch + 10}`),
+      true,
+    ],
+    ["the next minor", packageJsonFor(`${major}.${minor + 1}.0`), true],
+    ["the next major", packageJsonFor(`${major + 1}.0.0`), true],
+    ["0.1.5", packageJsonFor("0.1.5"), false],
+    ["0.0.1", packageJsonFor("0.0.1"), false],
+    ["a prerelease of the same version", packageJsonFor(`${BUNDLED_GUARD_VERSION}-beta.1`), false],
+    ["a prerelease of a newer version", packageJsonFor(`${major}.${minor}.${patch + 1}-rc.1`), false],
+    ["a version with two numbers", packageJsonFor(`${major}.${minor}`), false],
+    ["a version with a v in front", packageJsonFor(`v${BUNDLED_GUARD_VERSION}`), false],
+    ["a version that isn't text", JSON.stringify({ name: "clotr-guard", version: major + 1 }), false],
+    ["a package.json with no version", JSON.stringify({ name: "clotr-guard" }), false],
+    ["a package.json that isn't JSON", "{ not json", false],
+    ["no package.json", null, false],
+  ];
+  try {
+    await activateExtension(fake);
+    for (const [what, packageJson, used] of cases) {
+      installStubGlobalGuard(packageJson);
+      const cli = await fake.extensionApi.globalGuardCli(process.execPath, workspace);
+      if (used) assert.equal(cli && fs.realpathSync(cli), fs.realpathSync(globalScript), what);
+      else assert.equal(cli, null, what);
+    }
+    removeGlobalGuard();
+    assert.equal(await fake.extensionApi.globalGuardCli(process.execPath, workspace), null, "no global Guard at all");
+  } finally {
+    removeGlobalGuard();
+    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(fake.context.clotrGuardHome, { recursive: true, force: true });
+  }
+});
+
+test("after an update an older global Guard is passed over and the hooks point at the new extension folder", async () => {
+  const fixture = guardUpdateFixture("clotr-vscode-update-older-global-");
+  const { home, newScript } = fixture;
+  try {
+    const workspace = fixture.repo("repo");
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    fixture.setUpOld(["setup", "claude"]);
+    installStubGlobalGuard(packageJsonFor("0.1.5"));
+    const globalValues = { welcomeShown: true, extensionVersion: "0.0.1" };
+    const window = await fixture.start(workspace, globalValues);
+    await settled(window, globalValues);
+    assert.deepEqual(window.vscode.window.messages, []);
+    assert.equal(globalValues.extensionVersion, "0.0.2");
+    assert.deepEqual(
+      guard.managedHooks("claude", { home }).map((entry) => entry.script),
+      [newScript],
+    );
+    assert.equal(fs.existsSync(GLOBAL_GUARD_LOG), false, "the older global Guard was started");
+  } finally {
+    removeGlobalGuard();
+    removeScratch(fixture.scratch);
+  }
+});
+
+test("after an update a global Guard at the bundled version or newer is still the one the hooks name", async () => {
+  const fixture = guardUpdateFixture("clotr-vscode-update-newer-global-");
+  const { home } = fixture;
+  try {
+    const workspace = fixture.repo("repo");
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    fixture.setUpOld(["setup", "claude"]);
+    const globalScript = installCopiedGlobalGuard(NEWER_GUARD_VERSION);
+    const globalValues = { welcomeShown: true, extensionVersion: "0.0.1" };
+    const window = await fixture.start(workspace, globalValues);
+    await settled(window, globalValues);
+    assert.deepEqual(window.vscode.window.messages, []);
+    assert.equal(globalValues.extensionVersion, "0.0.2");
+    assert.deepEqual(
+      guard.managedHooks("claude", { home }).map((entry) => entry.script),
+      [globalScript],
+    );
+  } finally {
+    removeGlobalGuard();
+    removeScratch(fixture.scratch);
   }
 });
 
@@ -2981,7 +3286,7 @@ test("hooks with two sets of options are left for the question, and Escape anywh
       [newScript],
     );
   } finally {
-    fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeScratch(fixture.scratch);
   }
 });
 
@@ -3066,7 +3371,7 @@ test(
             [fixture.newScript],
           );
         } finally {
-          fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+          removeScratch(fixture.scratch);
         }
       });
     }
@@ -3097,7 +3402,7 @@ test("a Guard that won't start leaves the update open and asks", { skip: posixOn
       [oldScript],
     );
   } finally {
-    fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeScratch(fixture.scratch);
   }
 });
 
@@ -3147,7 +3452,7 @@ test(
       );
     } finally {
       process.env.PATH = originalPath;
-      fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      removeScratch(fixture.scratch);
     }
   },
 );
@@ -3187,7 +3492,7 @@ test(
         ],
       );
     } finally {
-      fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      removeScratch(fixture.scratch);
     }
   },
 );
@@ -3232,7 +3537,7 @@ test("an untrusted workspace that holds several folders, the extension or the ho
     }
   } finally {
     moveHome(originalHome);
-    fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeScratch(fixture.scratch);
   }
 });
 
@@ -3254,7 +3559,7 @@ test("Cline's hooks are left alone after an update on Windows, where they don't 
       [oldScript],
     );
   } finally {
-    fs.rmSync(fixture.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeScratch(fixture.scratch);
   }
 });
 
