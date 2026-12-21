@@ -65,6 +65,17 @@
     return clauses.length ? `${clauses.join(", ")}.` : "";
   }
 
+  function drawLead(view, status) {
+    const guardGone = status === "look" && view.guardGone === true;
+    const weekly = status === "look" && !guardGone && weeklyFindLead(view);
+    $("home-lead").hidden = guardGone;
+    $("home-lead").textContent = weekly || W.t(LEAD[status]);
+    $("home-guard-gone").hidden = !guardGone;
+    if (guardGone) $("home-guard-gone").textContent = W.t("ws.guardGone");
+    // The lead names the browser extension, so the way to get it sits right under it.
+    $("home-browser").hidden = guardGone || Boolean(weekly) || LEAD[status] !== "settings.lead";
+  }
+
   function draw(view, lang) {
     const status = STATES.includes(view.status) ? view.status : "quiet";
     $("home-shield").dataset.status = status;
@@ -75,10 +86,7 @@
     $("home-dot").className = `dot ${status === "quiet" && !apps.length ? "" : DOT[status]}`;
 
     $("title-home").textContent = W.t(TITLE[status]);
-    const weekly = status === "look" && weeklyFindLead(view);
-    $("home-lead").textContent = weekly || W.t(LEAD[status]);
-    // The lead names the browser extension, so the way to get it sits right under it.
-    $("home-browser").hidden = Boolean(weekly) || LEAD[status] !== "settings.lead";
+    drawLead(view, status);
 
     const firstRun = startLineView(view);
     $("home-start").hidden = !firstRun.shown;

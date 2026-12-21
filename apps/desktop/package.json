@@ -9,6 +9,8 @@
     "build:try": "node tools/run-tauri.js build --no-bundle -- --profile try",
     "test": "node tools/run-cargo.js test",
     "test:dk": "node tools/run-cargo.js dk",
+    "test:dk-editors": "node tools/run-cargo.js dk-editors",
+    "test:msix-editors": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/msix-editor-switch-check.ps1",
     "test:cpu": "node tools/run-cargo.js cpu",
     "prepare-ui": "node tools/prepare-ui.js",
     "notice": "node tools/notice.js",

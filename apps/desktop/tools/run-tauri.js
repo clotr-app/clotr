@@ -27,6 +27,7 @@ if (["dev", "build"].includes(process.argv[2])) {
       ...env(),
       CLOTR_ONE_CLOTR_ENABLED: String(features.has("one-clotr")),
       CLOTR_SCAN_TIMES_ENABLED: String(features.has("scan-times")),
+      CLOTR_CODING_EDITORS_ENABLED: String(features.has("coding-editors")),
     },
     stdio: "inherit",
   });

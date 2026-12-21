@@ -298,6 +298,7 @@ svg .dotted {
   line-height: 1.1;
 }
 .hero-lead {
+  display: block;
   max-width: 54ch;
   margin: var(--sp-3) 0 var(--sp-5);
   color: var(--ink-2);
@@ -813,6 +814,33 @@ svg .dotted {
 }
 .app-rows li.absent .app-name {
   color: var(--muted);
+}
+/* The Coding editors card: each editor's state sits under its name, and the last rows stay greyed while it asks. */
+.app-rows li.editor-row small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+.prot-editors[aria-busy="true"] .app-rows {
+  opacity: 0.6;
+}
+/* Under an editor's name: its links, what the last switch did, and the preview when it's open. */
+.editor-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+.app-rows li.editor-row small.editor-result {
+  color: var(--ink-2);
+}
+.editor-preview {
+  font-size: var(--t-xs);
+}
+.editor-preview pre {
+  max-height: 12em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .foot-note {
   color: var(--muted);

@@ -377,3 +377,27 @@ fn the_manifest_scan_itself_catches_a_planted_capability() {
     let planted_capture = r#"<rescap:Capability Name="graphicsCaptureProgrammatic" />"#;
     assert_eq!(manifest_hits(planted_capture).len(), 1);
 }
+
+#[cfg(feature = "coding-editors")]
+#[test]
+fn coding_editors_claude_config_dir_check_reads_presence_only() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("coding_editors")
+        .join("settings_elsewhere.rs");
+    let source = std::fs::read_to_string(path).expect("settings_elsewhere.rs reads");
+    assert!(source.contains("std::env::var_os(name).is_some()"));
+    assert!(
+        !source.contains("std::env::var("),
+        "the value of CLAUDE_CONFIG_DIR must not be read"
+    );
+    let call = source
+        .split("RegGetValueW(")
+        .nth(1)
+        .and_then(|rest| rest.split(");").next())
+        .expect("the presence-only registry query exists");
+    assert!(
+        call.contains("None,\n            None,\n            Some(&mut size)"),
+        "the registry query gets no data buffer"
+    );
+}

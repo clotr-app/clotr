@@ -52,7 +52,7 @@
 
   // What a read file gives a later copy of it: its own answer, or the shared CLEAN one when it had nothing.
   function shareableResult(file) {
-    const worthSharing = hasFinds(file) || file.reason || file.partial;
+    const worthSharing = hasFinds(file) || file.reason || file.partial || file.stuck;
     if (!worthSharing) return CLEAN;
     return {
       found: file.found,
@@ -71,7 +71,8 @@
     let workers = [];
     let cancelled = false;
     let salt = null;
-    const pending = new Map(); // worker -> askWorker's own settle, while a read it started is still in flight
+    const pending = new Map(); // worker -> settle, while a read it started is still in flight
+    const readTimers = new Map(); // worker -> the one deadline covering scan_next and its answer
     const idle = [];
     const waiting = []; // readAll's turn, while every worker is busy
     let stop;
@@ -111,17 +112,15 @@
     // couldn't be read ("locked", "scan" for a PDF with no text layer, or "damaged"), so a file Clotr never
     // opened doesn't pass as clean. `cancel()` can settle this same promise from outside. A terminated worker
     // sends no more messages, so otherwise a Stop mid-read would leave readAll waiting for good. A reader
-    // that throws, can't post its answer or runs past the limit settles it as stuck (TIMED_OUT or BROKE), so
+    // that throws, can't post its answer or runs past the deadline settles it as stuck (TIMED_OUT or BROKE), so
     // one file can't hold the scan up.
     function askWorker(worker, file, bytes) {
       return new Promise((resolve) => {
         function settle(answer) {
-          clearTimeout(timer);
           pending.delete(worker);
           worker.onmessage = worker.onerror = worker.onmessageerror = null;
           resolve(answer);
         }
-        const timer = setTimeout(() => settle(TIMED_OUT), readLimitMs);
         pending.set(worker, settle);
         worker.onmessage = (event) => settle(event.data);
         worker.onerror = (event) => {
@@ -146,22 +145,49 @@
     }
 
     async function readOne(file, worker) {
-      let bytes;
-      try {
-        bytes = await callBytes("scan_next", { index: file.index });
-      } catch {
-        file.reason = "locked"; // the walker found it, so this PC's own read failed: another program has it
+      let expired = false;
+      const elapsed = Number(file.readElapsedMs) || 0;
+      const limit = Number(file.readLimitMs) || readLimitMs;
+      const remaining = Math.max(0, Math.min(readLimitMs, limit) - elapsed);
+      let timer;
+      const deadline = new Promise((resolve) => {
+        timer = setTimeout(() => {
+          expired = true;
+          pending.get(worker)?.(TIMED_OUT);
+          resolve(TIMED_OUT);
+        }, remaining);
+        readTimers.set(worker, timer);
+      });
+      const reading = (async () => {
+        let bytes;
+        try {
+          bytes = await callBytes("scan_next", { index: file.index });
+        } catch (error) {
+          if (String(error) === "stuck") {
+            file.stuck = true;
+            file.partial = true;
+          } else {
+            file.reason = "locked"; // the walker found it, so this PC's own read failed: another program has it
+          }
+          return file;
+        }
+        // Stop or the deadline can land while these bytes are on their way. Do not start a late worker.
+        if (cancelled || expired) return file;
+        const result = await askWorker(worker, file, bytes);
+        if (result.stuck) file.stuck = true;
+        file.found = result.found;
+        file.reason = result.reason;
+        file.fps = result.fps || null;
+        if (result.partial) file.partial = true; // the engine ran out of time before the end of this file's text
         return file;
+      })();
+      const result = await Promise.race([reading, deadline, stopped.then(() => null)]);
+      clearTimeout(timer);
+      readTimers.delete(worker);
+      if (result === TIMED_OUT) {
+        file.stuck = true;
+        file.partial = true;
       }
-      // Stop landed while these bytes were on their way: the worker is already gone, so the file simply
-      // counts as not read and the loop ends on its next turn.
-      if (cancelled) return file;
-      const result = await askWorker(worker, file, bytes);
-      if (result.stuck) file.stuck = true;
-      file.found = result.found;
-      file.reason = result.reason;
-      file.fps = result.fps || null;
-      if (result.partial) file.partial = true; // the engine ran out of time before the end of this file's text
       return file;
     }
 
@@ -307,6 +333,8 @@
       stop();
       for (const settle of pending.values()) settle({ found: null, reason: null });
       pending.clear();
+      for (const timer of readTimers.values()) clearTimeout(timer);
+      readTimers.clear();
       for (const resolve of waiting.splice(0)) resolve(null);
       for (const worker of workers) worker.terminate();
       workers = [];

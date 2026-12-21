@@ -59,11 +59,11 @@ fn expire_pause(app: &AppHandle, clotr: &Clotr) {
 /// Home's status (home_status.rs), given whether Clotr is paused right now. The one place that turns the
 /// Clotr struct's bits (running, worth_a_look) and the store's paused flag into the word Home, the flyout and
 /// the tray agree on.
-fn current_status(clotr: &Clotr, paused: bool) -> home_status::Status {
+fn current_status(clotr: &Clotr, paused: bool, guard_gone: bool) -> home_status::Status {
     home_status::status(home_status::StatusInput {
         watching: clotr.running.load(Ordering::SeqCst),
         paused,
-        worth_a_look: clotr.worth_a_look.load(Ordering::SeqCst),
+        worth_a_look: clotr.worth_a_look.load(Ordering::SeqCst) || guard_gone,
     })
 }
 
@@ -138,6 +138,7 @@ pub(crate) fn settings_view(clotr: &Clotr) -> Value {
         })
         .collect();
     let paused = store.paused_all();
+    let guard_gone = cfg!(feature = "coding-editors") && store.coding_editors_guard_gone();
     let unmatched_maker = lock(&clotr.unmatched_maker)
         .as_ref()
         .map(|(file, maker)| json!({ "file": file, "maker": maker }));
@@ -149,7 +150,8 @@ pub(crate) fn settings_view(clotr: &Clotr) -> Value {
         "apps": apps,
         "locale": clotr.locale,
         "paused": paused,
-        "status": current_status(clotr, paused).as_str(),
+        "status": current_status(clotr, paused, guard_gone).as_str(),
+        "guardGone": guard_gone,
         "pausedUntil": *lock(&clotr.paused_until),
         "startupTaskState": start_with_windows::state().as_str(),
         "startLine": clotr.start_line,
@@ -177,13 +179,14 @@ pub(crate) async fn flyout_hello(window: WebviewWindow, clotr: State<'_, Arc<Clo
     expire_pause(window.app_handle(), &clotr);
     let store = lock(&clotr.store);
     let paused = store.paused_all();
+    let guard_gone = cfg!(feature = "coding-editors") && store.coding_editors_guard_gone();
     let covered = clotr.covered_apps(&store);
     let checked = covered.iter().filter(|app| !store.app_paused(&app.id)).count();
     let language = store.language();
     Ok(json!({
         "locale": tray_words::effective_locale(language.as_deref(), &clotr.locale),
         "look": store.settings().get("look").and_then(Value::as_str).unwrap_or("system"),
-        "status": current_status(&clotr, paused).as_str(),
+        "status": current_status(&clotr, paused, guard_gone).as_str(),
         "checked": checked,
         "covered": covered.len(),
         "paused": paused,

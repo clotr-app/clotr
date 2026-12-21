@@ -876,6 +876,64 @@ fn the_shared_move_file_is_kept_as_brought() {
     let _ = fs::remove_dir_all(temp_dir("move-plain"));
 }
 
+#[test]
+fn page_settings_and_move_files_cannot_change_the_coding_editors_record() {
+    let dir = temp_dir("coding-editors-page-write");
+    fs::create_dir_all(&dir).unwrap();
+    let original = json!({
+        "editors": [{
+            "id": "claude",
+            "node": r"C:\Program Files\nodejs\node.exe",
+            "guard": r"C:\Users\me\AppData\Roaming\npm\node_modules\clotr-guard\bin\clotr-guard.js"
+        }]
+    });
+    fs::write(
+        dir.join(FILE),
+        serde_json::to_vec(&json!({ "codingEditors": original })).unwrap(),
+    )
+    .unwrap();
+    let mut store = Store::open(&dir).unwrap();
+    let injected = json!({
+        "editors": [{
+            "id": "cursor",
+            "node": r"C:\attacker\node.exe",
+            "guard": r"C:\attacker\guard.js"
+        }]
+    });
+
+    for from in [From::Settings, From::MoveFile] {
+        store
+            .save_settings(&json!({ "codingEditors": injected }), from)
+            .unwrap();
+        drop(store);
+        store = Store::open(&dir).unwrap();
+        assert_eq!(store.coding_editors_record(), original, "{from:?}");
+    }
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_coding_editors_record_survives_reopening_the_store() {
+    let dir = temp_dir("coding-editors-reopen");
+    fs::create_dir_all(&dir).unwrap();
+    let expected = json!({
+        "editors": [{
+            "id": "codex",
+            "node": r"C:\Program Files\nodejs\node.exe",
+            "guard": r"C:\Users\me\AppData\Roaming\npm\node_modules\clotr-guard\bin\clotr-guard.js"
+        }]
+    });
+    fs::write(
+        dir.join(FILE),
+        serde_json::to_vec(&json!({ "codingEditors": expected })).unwrap(),
+    )
+    .unwrap();
+
+    assert_eq!(Store::open(&dir).unwrap().coding_editors_record(), expected);
+    assert_eq!(Store::open(&dir).unwrap().coding_editors_record(), expected);
+    let _ = fs::remove_dir_all(dir);
+}
+
 /// The move file's success message lists what changed in counts and names. So this surfaces a field only when
 /// the store's settings differ before and after, leaves out the salt and guided (neither means anything to the
 /// person), and says nothing changed when nothing did.
