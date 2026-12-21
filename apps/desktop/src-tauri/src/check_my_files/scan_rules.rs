@@ -226,6 +226,7 @@ pub(crate) const JPEG_HEAD: u64 = 256 * 1024;
 /// `folder` is the top place a person would look in. That's a known folder's key like "downloads", the first
 /// folder below the home folder like "AppData", a drive with its first folder like "D: › Games", or the chosen
 /// folder's own name. `place` is the folders between that and the file, shortened by `place_of`.
+#[derive(Clone)]
 pub struct Candidate {
     pub path: PathBuf,
     pub name: String,

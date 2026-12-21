@@ -5,8 +5,8 @@
 //! something, this scan catches the blocked name before a build reaches the kit.
 //!
 //! It scans every file whole, test fixtures included, rather than guessing where a `#[cfg(test)]` block starts
-//! or ends. The known, reviewed exceptions are test fixtures that shell out to `cmd /C mklink` to build a
-//! junction on disk. They're named below rather than skipped by pattern, since none of that test-only code
+//! or ends. The known, reviewed exceptions are test fixtures that shell out to `cmd /C mklink` or PowerShell's
+//! `New-Item -ItemType Junction` to build a junction on disk. They're named below rather than skipped by pattern, since none of that test-only code
 //! ships in the built app the kit certifies.
 
 use std::path::{Path, PathBuf};
@@ -17,7 +17,12 @@ const BLOCKED_EXECUTABLES: &[&str] =
 
 /// (file, target) pairs allowed to start a blocked name: each is test-only code that never ships, reviewed by
 /// hand rather than detected by pattern. Add to this list only for another test fixture, never for shipped code.
-const ALLOWED: &[(&str, &str)] = &[("scan_tests.rs", "cmd"), ("move_somewhere_private.rs", "cmd")];
+const ALLOWED: &[(&str, &str)] = &[
+    ("scan_tests.rs", "cmd"),
+    ("move_somewhere_private.rs", "cmd"),
+    ("find_node_junction_tests.rs", "powershell"),
+    ("find_node_junction_tests.rs", "cmd"),
+];
 
 /// `Command::new("...")`'s own literal argument, whatever quote style it used, so the scan doesn't need a full
 /// Rust parser to find what program a call would start.
@@ -134,6 +139,64 @@ fn the_scan_reads_files_inside_folders() {
     let hits = source_hits(&dir);
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(hits, vec!["check_my_files/sneaky.rs: Command::new(\"reg.exe\")".to_string()]);
+}
+
+// ---------- CreateProcessW ----------
+
+// `Command::new` names its program in the source. A `CreateProcessW` call gets its program at run time, so
+// the scan can't read a name there. Instead only the files below may call it, and each must refuse any
+// program but node.exe before the call.
+
+/// (file, the gate that must come before its `CreateProcessW(` call).
+const PROCESS_STARTERS: &[(&str, &str)] = &[("run_guard.rs", "if !is_node_program(child.node)")];
+
+/// Each file that calls `CreateProcessW(` and isn't on the list, or is on it without its gate first.
+fn create_process_hits(src_dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for path in rust_files_below(src_dir) {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let shown = path.strip_prefix(src_dir).unwrap().to_string_lossy().replace('\\', "/");
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let Some(call) = text.find("CreateProcessW(") else {
+            continue;
+        };
+        let gate = PROCESS_STARTERS.iter().find(|(file, _)| *file == name).map(|(_, gate)| *gate);
+        let gated = gate.and_then(|gate| text.find(gate)).is_some_and(|at| at < call);
+        if !gated {
+            out.push(format!("{shown}: CreateProcessW"));
+        }
+    }
+    out
+}
+
+#[test]
+fn only_the_node_runner_calls_create_process_and_only_after_its_node_check() {
+    let src_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let hits = create_process_hits(&src_dir);
+    assert!(
+        hits.is_empty(),
+        "a file starts a program with CreateProcessW outside the node-only runner: {}",
+        hits.join(", ")
+    );
+}
+
+#[test]
+fn the_create_process_scan_catches_an_unlisted_caller_and_a_missing_gate() {
+    let dir = std::env::temp_dir().join(format!("clotr-create-process-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("coding_editors")).unwrap();
+    std::fs::write(dir.join("sneaky.rs"), "fn f() { unsafe { CreateProcessW(app, line) }; }\n").unwrap();
+    // The listed file name, with its call before the gate: still caught.
+    std::fs::write(
+        dir.join("coding_editors").join("run_guard.rs"),
+        "fn run() { CreateProcessW(a); if !is_node_program(child.node) { return; } }\n",
+    )
+    .unwrap();
+    let hits = create_process_hits(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(hits.len(), 2, "{hits:?}");
+    assert!(hits.iter().any(|h| h.contains("sneaky.rs")));
+    assert!(hits.iter().any(|h| h.contains("coding_editors/run_guard.rs")));
 }
 
 #[test]

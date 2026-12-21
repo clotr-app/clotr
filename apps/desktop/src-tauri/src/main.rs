@@ -17,6 +17,8 @@ mod ai_apps;
 mod app_setup;
 mod app_state;
 mod check_my_files;
+#[cfg(feature = "coding-editors")]
+mod coding_editors;
 mod extension_check;
 #[allow(dead_code)]
 mod feature_gates;
@@ -42,6 +44,12 @@ use check_my_files::scan_commands::{
     scan_pick_folders, scan_start, scan_unexclude,
 };
 use check_my_files::weekly_check::{start_weekly_check, weekly_check_done, weekly_check_due};
+#[cfg(feature = "coding-editors")]
+use coding_editors::editor_commands::editors_status;
+#[cfg(feature = "coding-editors")]
+use coding_editors::editor_switch::{editors_preview, editors_set};
+#[cfg(feature = "coding-editors")]
+use coding_editors::plugin_links::editors_open_plugin;
 use extension_check::extension_check_commands::{ext_check, ext_reveal};
 use main_window::allowed_links::{lookback_dk_fixture, open_extension_page, open_lookback_link, open_report};
 #[cfg(feature = "dk-test-app")]
@@ -192,9 +200,23 @@ macro_rules! define_app_handler {
     };
 }
 
-#[cfg(feature = "one-clotr")]
+// Each optional feature adds its own commands, so each mix of the two gets its own line.
+#[cfg(all(feature = "one-clotr", feature = "coding-editors"))]
+app_commands!(
+    define_app_handler,
+    one_clotr_status,
+    one_clotr_consent,
+    one_clotr_disconnect,
+    editors_status,
+    editors_preview,
+    editors_set,
+    editors_open_plugin
+);
+#[cfg(all(feature = "one-clotr", not(feature = "coding-editors")))]
 app_commands!(define_app_handler, one_clotr_status, one_clotr_consent, one_clotr_disconnect);
-#[cfg(not(feature = "one-clotr"))]
+#[cfg(all(not(feature = "one-clotr"), feature = "coding-editors"))]
+app_commands!(define_app_handler, editors_status, editors_preview, editors_set, editors_open_plugin);
+#[cfg(all(not(feature = "one-clotr"), not(feature = "coding-editors")))]
 app_commands!(define_app_handler);
 
 // ---------- main() ----------
@@ -255,9 +277,19 @@ fn main() {
     let invoke_handler = app_invoke_handler();
     // One Clotr's grants come in only with its commands. capabilities/ is read by every build, and a grant
     // there for a command the build doesn't register stops Tauri's build step.
-    #[cfg(feature = "one-clotr")]
+    // The Coding editors card's grants follow the same rule.
+    #[cfg(all(feature = "one-clotr", feature = "coding-editors"))]
+    let context = tauri::generate_context!(
+        capabilities = [
+            "one-clotr-capabilities/one-clotr.json",
+            "coding-editors-capabilities/coding-editors.json"
+        ]
+    );
+    #[cfg(all(feature = "one-clotr", not(feature = "coding-editors")))]
     let context = tauri::generate_context!(capabilities = ["one-clotr-capabilities/one-clotr.json"]);
-    #[cfg(not(feature = "one-clotr"))]
+    #[cfg(all(not(feature = "one-clotr"), feature = "coding-editors"))]
+    let context = tauri::generate_context!(capabilities = ["coding-editors-capabilities/coding-editors.json"]);
+    #[cfg(all(not(feature = "one-clotr"), not(feature = "coding-editors")))]
     let context = tauri::generate_context!();
 
     // ---------- Run, until "Quit Clotr" ----------
@@ -416,6 +448,9 @@ fn open_for_tests(handle: &AppHandle, shared: &Arc<Clotr>) {
     if std::env::var_os("CLOTR_OPEN_FLYOUT").is_some() {
         open_flyout_for_test(handle);
     }
+    if let Some(ask) = std::env::var_os("CLOTR_OPEN_FLYOUT_ON") {
+        open_flyout_when_asked(handle, std::path::PathBuf::from(ask));
+    }
     if std::env::var_os("CLOTR_OPEN_FLYOUT_THEN_CLOSE").is_some() {
         open_flyout_then_close(handle, shared);
     }
@@ -460,6 +495,22 @@ fn open_flyout_for_test(handle: &AppHandle) {
         size: tauri::Size::Physical(tauri::PhysicalSize::new(16, 16)),
     };
     toggle_flyout(handle, rect);
+}
+
+/// For a check that quits from the flyout after reading the main window: the flyout opens the same way as
+/// CLOTR_OPEN_FLYOUT, but only once the file CLOTR_OPEN_FLYOUT_ON names appears. Opened at start, the flyout
+/// can lose the front to the main window's own late first activation, and it hides when it loses the front.
+#[cfg(feature = "dk-test-app")]
+fn open_flyout_when_asked(handle: &AppHandle, ask: std::path::PathBuf) {
+    let app = handle.clone();
+    std::thread::spawn(move || {
+        while !ask.is_file() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = std::fs::remove_file(&ask);
+        let opener = app.clone();
+        let _ = app.run_on_main_thread(move || open_flyout_for_test(&opener));
+    });
 }
 
 /// For the idle-processor check (tests/cpu.rs): builds the flyout invisible from the first frame (so there's
@@ -629,6 +680,17 @@ mod tests {
         };
         assert_eq!(registered_one_clotr, expected);
         assert!(app_registered_commands().contains(&"settings_hello"));
+        let registered_editors: Vec<_> = app_registered_commands()
+            .iter()
+            .copied()
+            .filter(|command| command.starts_with("editors_"))
+            .collect();
+        let expected: &[&str] = if cfg!(feature = "coding-editors") {
+            &["editors_status", "editors_preview", "editors_set", "editors_open_plugin"]
+        } else {
+            &[]
+        };
+        assert_eq!(registered_editors, expected);
     }
 
     #[test]
@@ -639,6 +701,8 @@ mod tests {
         .expect("Cargo feature record is valid JSON");
         assert_eq!(record["oneClotr"], cfg!(feature = "one-clotr"));
         assert_eq!(record["scanTimes"], cfg!(feature = "scan-times"));
+        assert_eq!(record["codingEditors"], cfg!(feature = "coding-editors"));
+        assert_eq!(record["dkTestApp"], cfg!(feature = "dk-test-app"));
     }
 
     #[test]

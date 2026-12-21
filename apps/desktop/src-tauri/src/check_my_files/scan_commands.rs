@@ -303,6 +303,7 @@ pub(crate) async fn scan_next(
     let run = lock(&clotr.scan).clone().ok_or_else(|| "not-allowed".to_string())?;
     match run.read(index) {
         Some(Ok(bytes)) => Ok(tauri::ipc::Response::new(bytes)),
+        Some(Err(error)) if error.to_string() == "stuck" => Err("stuck".to_string()),
         Some(Err(_)) => Err("locked".to_string()),
         None => Err("not-allowed".to_string()),
     }

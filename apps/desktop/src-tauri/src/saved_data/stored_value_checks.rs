@@ -563,6 +563,54 @@ pub fn clean_settings(raw: &Value, with_salt: bool) -> Map<String, Value> {
     out
 }
 
+pub fn clean_coding_editors_record(raw: Option<&Value>) -> Option<Value> {
+    let entries = raw?.get("editors")?.as_array()?;
+    let mut kept: Vec<Value> = Vec::new();
+    for entry in entries {
+        let (Some(id), Some(node), Some(guard)) = (
+            entry.get("id").and_then(Value::as_str),
+            entry.get("node").and_then(Value::as_str),
+            entry.get("guard").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        if !["claude", "cursor", "windsurf", "gemini", "codex", "cline", "antigravity"].contains(&id) {
+            continue;
+        }
+        if !fits_program_path(node) || !fits_program_path(guard) || kept.iter().any(|item| item["id"] == id) {
+            continue;
+        }
+        kept.push(json!({ "id": id, "node": node, "guard": guard }));
+        if kept.len() == 7 {
+            break;
+        }
+    }
+    Some(json!({ "editors": kept }))
+}
+
+fn fits_program_path(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 1024 && !value.contains('\0') && Path::new(value).is_absolute()
+}
+
+#[cfg(all(test, feature = "coding-editors"))]
+mod coding_editors_record_tests {
+    use super::*;
+
+    #[test]
+    fn the_remembered_record_keeps_only_editor_ids_and_program_paths() {
+        let raw = json!({"codingEditors":{"extra":"drop","editors":[
+            {"id":"claude","node":"C:\\Program Files\\nodejs\\node.exe","guard":"C:\\Users\\me\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js","extra":"drop"},
+            {"id":"unknown","node":"C:\\node.exe","guard":"C:\\guard.js"},
+            {"id":"codex","node":"relative.exe","guard":"C:\\guard.js"}
+        ]}});
+        let clean = clean_coding_editors_record(raw.get("codingEditors"));
+        assert_eq!(
+            clean,
+            Some(json!({"editors":[{"id":"claude","node":"C:\\Program Files\\nodejs\\node.exe","guard":"C:\\Users\\me\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js"}]}))
+        );
+    }
+}
+
 /// An object kept under `key`, with only the entries `allowed` passes, and at most 500 of them.
 fn keep_entries(
     raw: &Map<String, Value>,

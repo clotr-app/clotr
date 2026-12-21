@@ -145,6 +145,9 @@ fn keep_own_marks(raw: &Value, data: &mut Map<String, Value>) {
         let still_count = find.get("still").and_then(Value::as_u64).unwrap_or(0);
         data.insert("lastWeeklyFind".into(), json!({ "new": new_count, "still": still_count }));
     }
+    if let Some(record) = clean_coding_editors_record(raw.get("codingEditors")) {
+        data.insert("codingEditors".into(), record);
+    }
 }
 
 /// History, the scan rows, what's left out of scans and the "Was this right?" counts, each checked row by row.
@@ -241,6 +244,7 @@ impl Store {
     /// Everything but history, for the pages (the card needs the salt, the vault and the responses to check).
     pub fn settings(&self) -> Value {
         let mut out = self.data.clone();
+        out.remove("codingEditors");
         out.remove("events");
         out.remove("scans");
         // What's left out of scans holds full paths, so no page ever gets it. Settings reads
@@ -249,6 +253,41 @@ impl Store {
         // Its own call (`accuracy_answers`) carries this; Export and the Settings summary read from there.
         out.remove("accuracy");
         Value::Object(out)
+    }
+
+    pub fn coding_editors_record(&self) -> Value {
+        self.data.get("codingEditors").cloned().unwrap_or_else(|| json!({ "editors": [] }))
+    }
+
+    #[cfg(feature = "coding-editors")]
+    pub fn set_coding_editors_record(&mut self, raw: &Value) -> io::Result<()> {
+        let Some(record) = clean_coding_editors_record(Some(raw)) else {
+            return Ok(());
+        };
+        if record["editors"].as_array().is_some_and(Vec::is_empty) {
+            self.data.remove("codingEditors");
+        } else {
+            self.data.insert("codingEditors".into(), record);
+        }
+        self.write()
+    }
+
+    pub fn coding_editors_guard_gone(&self) -> bool {
+        self.coding_editors_record()["editors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|entry| {
+                let Some(node) = entry.get("node").and_then(Value::as_str) else {
+                    return false;
+                };
+                let Some(guard) = entry.get("guard").and_then(Value::as_str) else {
+                    return false;
+                };
+                let node_exists = Path::new(node).is_file();
+                let guard_exists = Path::new(guard).is_file();
+                !node_exists || !guard_exists
+            })
     }
 
     pub fn events(&self) -> Value {

@@ -1,0 +1,104 @@
+{
+  "about": "The coding editors Clotr for Windows lists on its Coding editors card. Clotr only checks whether these files and folders exist. It never opens one to read it. A sign's root is home (%USERPROFILE%), localAppData, appData, programFiles, or path, which looks for the file name in each absolute PATH folder. A sign with prefix true matches any folder whose name starts with the last part. A sign with ideVersion true matches any folder in it whose name ends in a version like 2026.2. 'checked' says what was seen on a real PC.",
+  "editors": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "guard": "hooks-and-mcp",
+      "installed": [
+        { "root": "path", "path": "claude.exe" },
+        { "root": "path", "path": "claude.cmd" },
+        { "root": "home", "path": ".local\\bin\\claude.exe" }
+      ],
+      "used": [{ "root": "home", "path": ".claude" }],
+      "checked": "7 Dec 2026: claude.cmd in %APPDATA%\\npm on PATH and %USERPROFILE%\\.claude seen. .local\\bin\\claude.exe not on this PC, kept for the native installer."
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "guard": "hooks-and-mcp",
+      "installed": [
+        { "root": "localAppData", "path": "Programs\\cursor\\Cursor.exe" },
+        { "root": "programFiles", "path": "cursor\\Cursor.exe" }
+      ],
+      "used": [{ "root": "home", "path": ".cursor" }],
+      "checked": "to confirm on a real PC: not installed on the 7 Dec PC, so none of these were seen"
+    },
+    {
+      "id": "windsurf",
+      "name": "Windsurf",
+      "guard": "hooks-and-mcp",
+      "installed": [
+        { "root": "localAppData", "path": "Programs\\Windsurf\\Windsurf.exe" },
+        { "root": "programFiles", "path": "Windsurf\\Windsurf.exe" }
+      ],
+      "used": [
+        { "root": "home", "path": ".codeium\\windsurf" },
+        { "root": "appData", "path": "devin\\mcp_config.json" }
+      ],
+      "checked": "to confirm on a real PC: not installed on the 7 Dec PC. Neither .codeium\\windsurf nor %APPDATA%\\devin exists there"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI",
+      "guard": "hooks-and-mcp",
+      "installed": [{ "root": "path", "path": "gemini.cmd" }],
+      "used": [{ "root": "home", "path": ".gemini\\settings.json" }],
+      "checked": "to confirm on a real PC: not installed on the 7 Dec PC, no gemini.cmd on PATH and no %USERPROFILE%\\.gemini"
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "guard": "hooks-and-mcp",
+      "installed": [
+        { "root": "path", "path": "codex.cmd" },
+        { "root": "path", "path": "codex.exe" }
+      ],
+      "used": [{ "root": "home", "path": ".codex" }],
+      "checked": "7 Dec 2026: codex.cmd in %APPDATA%\\npm on PATH and %USERPROFILE%\\.codex seen"
+    },
+    {
+      "id": "cline",
+      "name": "Cline",
+      "guard": "mcp-only",
+      "installed": [
+        { "root": "home", "path": ".vscode\\extensions\\saoudrizwan.claude-dev-", "prefix": true },
+        { "root": "path", "path": "cline.cmd" }
+      ],
+      "used": [{ "root": "home", "path": ".cline" }],
+      "checked": "7 Dec 2026: .vscode\\extensions\\saoudrizwan.claude-dev-4.1.28, cline.cmd in %APPDATA%\\npm and %USERPROFILE%\\.cline seen"
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "guard": "hooks-and-mcp",
+      "installed": [{ "root": "localAppData", "path": "Programs\\Antigravity\\Antigravity.exe" }],
+      "used": [
+        { "root": "home", "path": ".gemini\\config\\mcp_config.json" },
+        { "root": "home", "path": ".gemini\\antigravity" }
+      ],
+      "checked": "to confirm on a real PC: not installed on the 7 Dec PC. Guard writes .gemini\\config\\mcp_config.json, and older builds used .gemini\\antigravity. Guard also writes .gemini\\config\\hooks.json for its hooks, still to confirm on a real PC"
+    },
+    {
+      "id": "vscode",
+      "name": "VS Code",
+      "guard": "link",
+      "installed": [
+        { "root": "localAppData", "path": "Programs\\Microsoft VS Code\\Code.exe" },
+        { "root": "programFiles", "path": "Microsoft VS Code\\Code.exe" }
+      ],
+      "used": [],
+      "clotr": [{ "root": "home", "path": ".vscode\\extensions\\clotr-app.clotr-", "prefix": true }],
+      "checked": "7 Dec 2026: %LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe and .vscode\\extensions\\clotr-app.clotr-0.2.2 seen"
+    },
+    {
+      "id": "jetbrains",
+      "name": "JetBrains IDEs",
+      "guard": "link",
+      "installed": [{ "root": "appData", "path": "JetBrains", "ideVersion": true }],
+      "used": [],
+      "clotr": [],
+      "checked": "7 Dec 2026: %APPDATA%\\JetBrains\\PyCharm2026.1 and PyCharm2026.2 seen, beside folders that aren't IDEs (consentOptions, crl), so only a folder ending in a version counts. The plugin's folder isn't confirmed, so there's no installed tag"
+    }
+  ]
+}

@@ -1038,6 +1038,9 @@ fn drain(run: &ScanRun, keep_every: usize) -> (Vec<Shown>, Batch) {
             app_signin: file.app_signin,
             earlier: file.earlier,
             reads: file.reads,
+            read_elapsed_ms: file.read_elapsed_ms,
+            read_limit_ms: file.read_limit_ms,
+            stuck: file.stuck,
         }));
         if done {
             return (all, batch);
@@ -1668,6 +1671,91 @@ fn a_later_full_scan_rereads_an_unchanged_file_flagged_worth_a_look_but_not_a_pl
 }
 
 // ---------- Reading a batch ----------
+
+#[test]
+fn a_batch_read_that_never_returns_has_a_test_side_deadline() {
+    let dir = temp_dir("read-never-returns");
+    fs::write(dir.join("hang.txt"), "waiting").unwrap();
+    fs::write(dir.join("plain.txt"), "checked").unwrap();
+    let release = Arc::new(AtomicBool::new(false));
+    let reader_release = release.clone();
+    let run = Arc::new(ScanRun::start_with_reader(
+        Plan::chosen(vec![(dir.clone(), "chosen".into())], PlanCtx::default()),
+        2,
+        Duration::from_millis(50),
+        move |candidate, _| {
+            if candidate.name == "hang.txt" {
+                while !reader_release.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                return Err(std::io::Error::other("released test reader"));
+            }
+            // The plain file's bytes come from memory, so a busy disk can't make it miss the 50 ms limit.
+            Ok(b"checked".to_vec())
+        },
+    ));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let batch_run = run.clone();
+    let task = std::thread::spawn(move || {
+        let _ = tx.send(read_whole_run(&batch_run));
+    });
+    let result = rx.recv_timeout(Duration::from_millis(500));
+    release.store(true, Ordering::SeqCst);
+    task.join().unwrap();
+    let seen = result.expect("the scan should finish within the 50 ms read limit");
+    let by_name: HashMap<_, _> = seen.into_iter().collect();
+    assert_eq!(by_name["hang.txt"].as_ref().unwrap_err().to_string(), "stuck");
+    assert_eq!(by_name["plain.txt"].as_ref().unwrap(), b"checked");
+
+    let second_dir = temp_dir("read-after-hang");
+    fs::write(second_dir.join("second.txt"), "second scan").unwrap();
+    let second = ScanRun::start_with_reader(
+        Plan::chosen(vec![(second_dir.clone(), "chosen".into())], PlanCtx::default()),
+        1,
+        Duration::from_millis(50),
+        |_, _| Ok(b"second scan".to_vec()),
+    );
+    let second_seen = read_whole_run(&second);
+    assert_eq!(second_seen.len(), 1);
+    assert_eq!(second_seen[0].1.as_ref().unwrap(), b"second scan");
+}
+
+#[test]
+fn stopping_a_batch_does_not_wait_for_its_reader() {
+    let dir = temp_dir("stop-hung-read");
+    fs::write(dir.join("hang.txt"), "waiting").unwrap();
+    let started = Arc::new(AtomicBool::new(false));
+    let released = Arc::new(AtomicBool::new(false));
+    let reader_started = started.clone();
+    let reader_released = released.clone();
+    let run = Arc::new(ScanRun::start_with_reader(
+        Plan::chosen(vec![(dir.clone(), "chosen".into())], PlanCtx::default()),
+        1,
+        Duration::from_secs(60),
+        move |_, _| {
+            reader_started.store(true, Ordering::SeqCst);
+            while !reader_released.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(std::io::Error::other("released test reader"))
+        },
+    ));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let batch_run = run.clone();
+    let task = std::thread::spawn(move || {
+        let _ = tx.send(batch_run.batch(&[], &[], Duration::from_secs(5)));
+    });
+    let until = std::time::Instant::now() + Duration::from_secs(1);
+    while !started.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(started.load(Ordering::SeqCst), "the synthetic disk read started");
+    run.cancel();
+    let result = rx.recv_timeout(Duration::from_millis(200));
+    released.store(true, Ordering::SeqCst);
+    task.join().unwrap();
+    assert!(result.is_ok(), "Stop ended the scan before the read limit");
+}
 
 #[test]
 fn a_batch_read_several_at_once_hands_each_file_its_own_bytes_in_the_walks_order() {
