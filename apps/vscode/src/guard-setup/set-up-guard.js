@@ -19,6 +19,7 @@ const TOOL_LABELS = {
   codex: "Codex CLI",
   windsurf: "Windsurf",
   cline: "Cline",
+  antigravity: "Antigravity",
   git: "Git",
 };
 

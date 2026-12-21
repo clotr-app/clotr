@@ -2,6 +2,7 @@
 
 const path = require("path");
 const guard = require("../guard/bin/clotr-guard.js");
+const { version: BUNDLED_VERSION } = require("../guard/package.json");
 const { isSecretFile } = require("../guard/lib/secret-files.js");
 const {
   MAX_PATTERN_LENGTH,
@@ -29,4 +30,5 @@ module.exports = {
   valueFingerprint,
   EXTENSION_FOLDER,
   BUNDLED_CLI,
+  BUNDLED_VERSION,
 };

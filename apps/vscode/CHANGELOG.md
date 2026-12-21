@@ -2,6 +2,47 @@
 
 What changed in each version of Clotr for VS Code, Cursor, Windsurf and VSCodium.
 
+## 0.3.4 (2026-12-21)
+
+Known issue: in Claude Code, a background job's finish notice that quotes a test title after a key label, like
+"security-question answers are secrets", can still be stopped, and the session then waits for you to type. 0.3.2 and
+0.3.3 stop more of these notices.
+
+Known issue: the engine warns on a setting like `dbPassword: *defaults`, where the value is a name with a star in
+front. 0.3.3 is quiet there, though it warns on `db_password: *defaults`. A password with spaces in it under a
+camelCase setting, like `dbPassword = "amber falcon river"`, isn't found, and 0.3.3 misses it too. A very large file
+of camelCase settings, like 4,000 lines of `dbPassword` and `apiKey`, takes about 1.3 times as long to check as on
+0.3.3.
+
+Known issue: in Claude Code's PowerShell tool, a hidden listing filtered on the extension and piped to a reader, like
+`gci -Force | Where-Object { $_.Extension -eq '.md' } | gc`, is stopped when the folder holds a secret file, as in
+0.3.3.
+
+Known issue: a copy of `.env.example` in a command that also has `alias`, `function` or `hash` is still stopped, like
+`alias ll='ls -la'; cp .env.example .env`, as in 0.3.3.
+
+- The engine is 1.6.6, up from 1.6.5. Open files get a warning for PuTTY and SSH2 private keys, a Stripe test key with
+  nothing around it, and more passwords and keys under camelCase settings, like `clientSecret: "qRmVxKsJpWfTnYh"`.
+  A Java class name there, like `jwtSecret: "org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder"`, is
+  quiet now.
+- Open files also get a warning for PagerDuty routing keys, Azure Search keys and Cosmos DB keys under their own
+  names, and for a password in a forgotten-password story, like `I forgot my password at work, it was orchid205`.
+- Guard is now 0.1.6. More reads of `.env` are stopped, like `curl -F f=@.env`, `dd if=.env` and `jq -R . .env`, and so
+  is a commit with `--no-verify` that would add a secret file.
+- The Guard picker offers Antigravity now, and its hooks stop reads of `.env` and other secret files through
+  `read_file`, an MCP server's file read or a terminal command. Restart Antigravity after you set it up.
+- A `docker run` that mounts your folder with `-v "$PWD:/app"` runs without asking. Mounting or copying `.env` into a
+  container is stopped.
+- Ordinary test words in a background job's finish notice no longer stop it in Claude Code, so an unattended run isn't
+  left waiting.
+- The bundled Guard leaves `mcp` out of its help and tells you how to get the MCP server from npm if you try to run
+  it.
+- If the Guard you installed with npm is older than 0.1.6, setting up Guard and the repair after an update use the one
+  in this extension, so Antigravity and 0.1.6's new stops reach you. Hooks you set up before keep running the older
+  Guard until you run "Set up Clotr Guard" again.
+
+Every change in detail is in `apps/vscode/docs/0.3.4-details.md` in the repo.
+
 ## 0.3.3 (2026-12-11)
 
 - The engine is 1.6.5, up from 1.6.4. Open files get a warning for a password named in a sentence, like
