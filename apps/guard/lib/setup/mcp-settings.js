@@ -4,11 +4,13 @@
 const fs = require("fs");
 const path = require("path");
 const { GUARD_ROOT, cloneJson } = require("../limits-and-messages.js");
-const { readConfigFile, atomicWriteFile, assertNoSymlinkComponents } = require("../safe-file-writes.js");
+const { readConfigFile, assertNoSymlinkComponents } = require("../safe-file-writes.js");
 const { userHome } = require("./assistant-settings-paths.js");
-const { readSettingsFile, writeSettingsFile, updateSettings } = require("./assistant-settings.js");
+const { writeSettingsFile, updateSettings } = require("./assistant-settings.js");
+const { readSettingsFile } = require("./settings-file-reader.js");
 const { readConfigIfThere } = require("./git-hook-setup.js");
-const { mcpSettingsPath } = require("./mcp-settings-paths.js");
+const { mcpSettingsPath, keepsNoCopy } = require("./mcp-settings-paths.js");
+const { setupMade, removeSetupMade, writeSettingsWithNote } = require("./setup-made-file.js");
 const {
   CLAUDE_JSON_MAX_BYTES,
   ownMcpEntry,
@@ -20,9 +22,8 @@ const {
 
 // ---------- Which part a tool takes ----------
 
-// Guard has no hooks for Antigravity, or for Cline on Windows, so `--mcp` adds only the MCP server there.
+// Cline's hooks don't run on Windows, so there `--mcp` adds only the MCP server.
 function mcpOnly(tool, platform = process.platform) {
-  if (tool === "antigravity") return true;
   return tool === "cline" && platform === "win32";
 }
 
@@ -83,9 +84,9 @@ function assertRewritesExactly(read, file) {
 function updateJsonMcp(tool, { file, home, dryRun, remove, entry, guardRoot }) {
   const root = path.resolve(home);
   assertNoSymlinkComponents(root, file);
-  const keepsNoCopy = tool === "claude";
-  const read = readSettingsFile(file, keepsNoCopy ? CLAUDE_JSON_MAX_BYTES : undefined);
-  if (keepsNoCopy) assertRewritesExactly(read, file);
+  const noCopy = keepsNoCopy(tool);
+  const read = readSettingsFile(file, noCopy ? CLAUDE_JSON_MAX_BYTES : undefined, { keepsNoCopy: noCopy });
+  if (noCopy) assertRewritesExactly(read, file);
   const { settings } = read;
   let next;
   try {
@@ -95,7 +96,7 @@ function updateJsonMcp(tool, { file, home, dryRun, remove, entry, guardRoot }) {
     throw error;
   }
   const changed = JSON.stringify(settings) !== JSON.stringify(next);
-  const backup = keepsNoCopy ? null : `${file}.clotr-guard.bak`;
+  const backup = noCopy ? null : `${file}.clotr-guard.bak`;
   if (backup) assertNoSymlinkComponents(root, backup);
   const previousBackup = backup ? readConfigIfThere(backup) : null;
   const guardAlreadyPresent = isOwnEntry(settings.mcpServers?.clotr, guardRoot);
@@ -190,7 +191,8 @@ function updateCodexMcp({ file, home, dryRun, remove, entry, guardRoot }) {
   }
   const changed = content === null ? !remove && !result.personsEntry : result.next !== text;
   if (!dryRun && changed) {
-    writeCodexText({ file, root, text: result.next, mode, bom });
+    const hadOwnBlock = Boolean(ownCodexBlock(text, guardRoot));
+    writeCodexText({ file, root, text: result.next, mode, bom, remove, madeNow: content === null, hadOwnBlock });
   }
   const own = ownCodexBlock(result.next, guardRoot);
   const written = own ? findCodexBlock(result.next) : null;
@@ -204,11 +206,15 @@ function updateCodexMcp({ file, home, dryRun, remove, entry, guardRoot }) {
   };
 }
 
-// Remove leaves the file, even an empty one, as it leaves every settings file.
-function writeCodexText({ file, root, text, mode, bom }) {
+function writeCodexText({ file, root, text, mode, bom, remove, madeNow, hadOwnBlock }) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   assertNoSymlinkComponents(root, file);
-  atomicWriteFile(file, bom ? BYTE_ORDER_MARK + text : text, { mode });
+  const madeBySetup = hadOwnBlock && setupMade(file, root);
+  if (remove && text === "" && madeBySetup) {
+    removeSetupMade(file, root, madeBySetup);
+    return;
+  }
+  writeSettingsWithNote(file, root, bom ? BYTE_ORDER_MARK + text : text, mode, madeNow || madeBySetup);
 }
 
 // ---------- Setup and remove ----------

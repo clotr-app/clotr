@@ -4,18 +4,13 @@
 const fs = require("fs");
 const path = require("path");
 const { READ_TOOLS, GUARD_SCRIPT, hasOwn, cloneJson } = require("../limits-and-messages.js");
-const {
-  removeFile,
-  atomicWriteFile,
-  readConfigFile,
-  assertNoSymlinkComponents,
-  pathInside,
-} = require("../safe-file-writes.js");
+const { removeFile, atomicWriteFile, assertNoSymlinkComponents, pathInside } = require("../safe-file-writes.js");
 const { minSeverity } = require("../text-checks/check-text.js");
-const { userHome, toolSettingsPath } = require("./assistant-settings-paths.js");
+const { userHome, toolSettingsPath, hookEventsKey } = require("./assistant-settings-paths.js");
 const { managedHook, guardOnPath, nodeCommand } = require("./hook-command-writer.js");
 const { hasManagedHook } = require("./hook-command-reader.js");
 const { readConfigIfThere } = require("./git-hook-setup.js");
+const { isJsonc, parseSettings, readSettingsFile } = require("./settings-file-reader.js");
 const { updateClineHooks } = require("./cline-hooks.js");
 const {
   launcherPath,
@@ -25,6 +20,7 @@ const {
   removeWindowsLauncher,
 } = require("./guard-launcher.js");
 const { managedHooks } = require("./installed-hooks.js");
+const { setupMade, removeSetupMade, forgetSetupMade, writeSettingsWithNote } = require("./setup-made-file.js");
 const { ADDON_FILE_READS } = require("../hooks/file-read-tools.js");
 
 // ---------- Settings ----------
@@ -48,6 +44,7 @@ function hookEventOf(tool, mode) {
     gemini: "BeforeTool",
     codex: "PreToolUse",
     windsurf: "pre_read_code",
+    antigravity: "PreToolUse",
   }[tool];
 }
 
@@ -77,8 +74,17 @@ function geminiReadMatcher() {
   return `^(?:${GEMINI_OWN_READS.join("|")}|${addOnNames})$`;
 }
 
+// Antigravity names its file read `read_file`, an MCP server's tool `mcp_<server>_<tool>` (as Gemini CLI does) or sends
+// it by name through `call_mcp_tool`. Which MCP tools read a file is decided by the read hook, which lets the rest
+// through, so every `call_mcp_tool` reaches it. Its matcher is a Go regular expression, so it has no look-ahead.
+function antigravityReadMatcher() {
+  const addOnReads = [...ADDON_FILE_READS.keys()].map(anyCase).join("|");
+  return `^(?:read_file|call_mcp_tool|mcp_.+_(?:${addOnReads}))$`;
+}
+
 // The matcher a hook group of Clotr's gets, or undefined for none.
 function hookMatcher(tool, mode) {
+  if (tool === "antigravity") return mode === "shell" ? "^run_command$" : antigravityReadMatcher();
   if (mode === "shell") return "^(?:Bash|PowerShell)$";
   if (mode === "read") {
     return {
@@ -103,24 +109,27 @@ function mergeHookMode(
   bareLine = portable,
 ) {
   const out = cloneJson(settings);
-  out.hooks = out.hooks || {};
   const event = hookEventOf(tool, mode);
   if (!event) return out;
+  // The events' own object is taken only once the tool is known to have this event, so a file doesn't gain an
+  // empty one.
+  const key = hookEventsKey(tool);
+  out[key] = out[key] || {};
   if (tool === "cursor" || tool === "windsurf") {
-    const hooks = Array.isArray(out.hooks[event]) ? out.hooks[event] : [];
+    const hooks = Array.isArray(out[key][event]) ? out[key][event] : [];
     const kept = hooks.filter((hook) => !hasManagedHook(hook, tool, mode, cwd, portable));
     if (!remove) kept.push(managedHook(tool, mode, minimum, includePersonalDetails, false, bareLine));
-    if (kept.length) out.hooks[event] = kept;
-    else delete out.hooks[event];
+    if (kept.length) out[key][event] = kept;
+    else delete out[key][event];
   } else {
-    const groups = Array.isArray(out.hooks[event]) ? out.hooks[event] : [];
+    const groups = Array.isArray(out[key][event]) ? out[key][event] : [];
     const kept = groups.map((group) => {
       const handlers = Array.isArray(group.hooks)
         ? group.hooks.filter((hook) => !hasManagedHook(hook, tool, mode, cwd, portable))
         : [];
       return { ...group, hooks: handlers };
     });
-    if (!remove && (tool === "claude" || tool === "gemini" || tool === "codex" || tool === "windsurf")) {
+    if (!remove && GROUP_TOOLS.includes(tool)) {
       const matcher = hookMatcher(tool, mode);
       kept.push({
         ...(matcher ? { matcher } : {}),
@@ -128,12 +137,19 @@ function mergeHookMode(
       });
     }
     const nonempty = kept.filter((group) => group.hooks.length);
-    if (nonempty.length) out.hooks[event] = nonempty;
-    else delete out.hooks[event];
+    if (nonempty.length) out[key][event] = nonempty;
+    else delete out[key][event];
   }
-  if (!Object.keys(out.hooks).length) delete out.hooks;
+  // Antigravity's `enabled` sits beside the events: false is the person turning Guard's hook off, which running
+  // setup undoes. With nothing else left Guard's entry goes, and so does the `enabled` that was only its own.
+  if (tool === "antigravity" && !remove && out[key].enabled === false) delete out[key].enabled;
+  const left = Object.keys(out[key]).filter((name) => tool !== "antigravity" || name !== "enabled");
+  if (!left.length) delete out[key];
   return out;
 }
+
+// The tools whose hooks are `{ matcher, hooks: [...] }` groups that Guard adds.
+const GROUP_TOOLS = ["claude", "gemini", "codex", "windsurf", "antigravity"];
 
 function mergeHook(
   settings,
@@ -176,7 +192,7 @@ function mergeHook(
       bareLine,
     );
   }
-  if (tool === "claude") {
+  if (tool === "claude" || tool === "antigravity") {
     next = mergeHookMode(
       next,
       tool,
@@ -221,7 +237,11 @@ function mergeHook(
   return next;
 }
 
-function validateSettingsShape(settings, tool) {
+function validateSettingsShape(settings, tool, cwd = process.cwd()) {
+  if (tool === "antigravity") {
+    validateAntigravityShape(settings, cwd);
+    return;
+  }
   if (settings.hooks === undefined) return;
   if (!settings.hooks || typeof settings.hooks !== "object" || Array.isArray(settings.hooks)) {
     throw new Error("invalid-settings");
@@ -254,71 +274,22 @@ function isHookGroup(group) {
   return Boolean(group) && typeof group === "object" && !Array.isArray(group) && Array.isArray(group.hooks);
 }
 
-function isJsonc(raw) {
-  let plain = "";
-  let quoted = false;
-  let escaped = false;
-  for (let index = 0; index < raw.length; index++) {
-    const char = raw[index];
-    if (quoted) {
-      plain += char;
-      if (escaped) escaped = false;
-      else if (char === "\\") escaped = true;
-      else if (char === '"') quoted = false;
-      continue;
+// Guard's entry in Antigravity's hooks.json, `clotr-guard`, holds Guard's own handlers and `enabled` and nothing
+// else, since setup and remove rewrite it whole. Anything else there is the person's, so Guard doesn't touch it.
+// The person's own hook names elsewhere in the file aren't read.
+function validateAntigravityShape(settings, cwd) {
+  const entry = settings[hookEventsKey("antigravity")];
+  if (entry === undefined) return;
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("invalid-settings");
+  const ours = (hook) => ["read", "shell"].some((mode) => hasManagedHook(hook, "antigravity", mode, cwd));
+  for (const [name, value] of Object.entries(entry)) {
+    if (name === "enabled" && typeof value === "boolean") continue;
+    if (name !== "PreToolUse" || !Array.isArray(value)) throw new Error("invalid-settings");
+    for (const group of value) {
+      const plain = !Object.keys(group || {}).some((key) => key !== "matcher" && key !== "hooks");
+      if (!isHookGroup(group) || !plain || !group.hooks.every(ours)) throw new Error("invalid-settings");
     }
-    if (char === '"') {
-      quoted = true;
-      plain += char;
-    } else if (char === "/" && (raw[index + 1] === "/" || raw[index + 1] === "*")) {
-      const block = raw[index + 1] === "*";
-      index += 1;
-      while (
-        index + 1 < raw.length &&
-        (block ? !(raw[index] === "*" && raw[index + 1] === "/") : raw[index] !== "\n")
-      ) {
-        if (raw[index] === "\n" || raw[index] === "\r") plain += raw[index];
-        else plain += " ";
-        index += 1;
-      }
-      if (block && index + 1 < raw.length) index += 1;
-      else if (block) return false;
-      plain += " ";
-    } else plain += char;
   }
-
-  let withoutTrailingCommas = "";
-  quoted = false;
-  escaped = false;
-  for (let i = 0; i < plain.length; i++) {
-    const char = plain[i];
-    if (quoted) {
-      withoutTrailingCommas += char;
-      if (escaped) escaped = false;
-      else if (char === "\\") escaped = true;
-      else if (char === '"') quoted = false;
-    } else if (char === '"') {
-      quoted = true;
-      withoutTrailingCommas += char;
-    } else if (char === ",") {
-      let next = i + 1;
-      while (/\s/.test(plain[next] || "")) next += 1;
-      withoutTrailingCommas += plain[next] === "]" || plain[next] === "}" ? " " : char;
-    } else withoutTrailingCommas += char;
-  }
-  try {
-    JSON.parse(withoutTrailingCommas);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// The indent a settings file was written with: its own, none for one written on one line, else two spaces.
-function settingsIndent(raw) {
-  const indented = /^([ \t]+)"/m.exec(raw);
-  if (indented) return indented[1];
-  return raw.trim().length > 2 && !raw.trim().includes("\n") ? 0 : 2;
 }
 
 function updateSettings(
@@ -351,7 +322,7 @@ function updateSettings(
   const read = readSettingsFile(file);
   const { settings } = read;
   try {
-    validateSettingsShape(settings, tool);
+    validateSettingsShape(settings, tool, cwd || process.cwd());
   } catch (error) {
     error.code = "settings-hooks-shape";
     error.file = file;
@@ -382,7 +353,7 @@ function updateSettings(
   const withoutGuard = mcp ? withMcp(mcp, withoutHooks, true, file) : withoutHooks;
   // Empty hooks are the person's, so Guard counts as there only when taking it out changes more.
   const guardAlreadyPresent =
-    JSON.stringify(withoutEmptyHooks(withoutGuard)) !== JSON.stringify(withoutEmptyHooks(settings));
+    JSON.stringify(withoutEmptyHooks(withoutGuard, tool)) !== JSON.stringify(withoutEmptyHooks(settings, tool));
   // A remove on a changed file leaves the backup, so a later setup finds it with no Guard hooks in the file.
   // That backup can be the person's only copy of their original file, so setup keeps it as it is and makes no
   // new one.
@@ -504,42 +475,6 @@ function settingsResult(tool, { file, changed, next, dryRun, remove, keptBackup,
   };
 }
 
-// A settings file's settings, with the indentation, final newline, mode and text it came with; an empty
-// object for a file that isn't there. An empty file, one that isn't plain JSON, or one that isn't a JSON object
-// throws.
-function readSettingsFile(file, maxBytes = undefined) {
-  const read = { settings: {}, indent: 2, finalNewline: true, fileMode: 0o600, originalContent: null };
-  try {
-    const existingFile = readConfigFile(file, maxBytes);
-    read.originalContent = existingFile.content;
-    read.fileMode = existingFile.stat.mode & 0o777;
-    const raw = existingFile.content;
-    if (raw.trim() === "") {
-      const error = new Error("settings-empty");
-      error.code = "settings-empty";
-      error.file = file;
-      throw error;
-    }
-    try {
-      read.settings = JSON.parse(raw);
-    } catch (error) {
-      if (isJsonc(raw)) {
-        error.code = "settings-jsonc";
-        error.file = file;
-      }
-      throw error;
-    }
-    const { settings } = read;
-    if (!settings || Array.isArray(settings) || typeof settings !== "object") throw new Error("invalid-settings");
-    // The file keeps the indentation and final newline it came with, so removal leaves it as it was.
-    read.indent = settingsIndent(raw);
-    read.finalNewline = raw.endsWith("\n");
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-  return read;
-}
-
 // Writes the changed settings: the saved original back when a remove leaves just what it held, else the new
 // settings, with a backup of the original the first time Guard adds a hook.
 function writeSettingsFile({ tool, file, root, backup, next, read, remove, previousBackup, guardAlreadyPresent }) {
@@ -552,21 +487,34 @@ function writeSettingsFile({ tool, file, root, backup, next, read, remove, previ
   if (restoreOriginal) {
     atomicWriteFile(file, restoreOriginal.content, { mode: restoreOriginal.stat.mode & 0o777 });
     removeFile(backup, true);
+    forgetSetupMade(file, root);
+    return;
+  }
+  const madeBySetup = originalContent !== null && (guardAlreadyPresent || remove) && setupMade(file, root);
+  if (remove && onlySetupShell(tool, next) && madeBySetup) {
+    removeSetupMade(file, root, madeBySetup);
     return;
   }
   // Keep the first backup; create one only when Guard adds its first hook to this file.
   if (backup && !remove && originalContent !== null && !guardAlreadyPresent && !previousBackup) {
     atomicWriteFile(backup, originalContent, { mode: fileMode });
   }
-  atomicWriteFile(file, `${JSON.stringify(next, null, indent)}${finalNewline ? "\n" : ""}`, { mode: fileMode });
+  const contents = `${JSON.stringify(next, null, indent)}${finalNewline ? "\n" : ""}`;
+  writeSettingsWithNote(file, root, contents, fileMode, originalContent === null || madeBySetup);
+}
+
+// Cursor needs a version field even when setup is the only writer.
+function onlySetupShell(tool, settings) {
+  const keys = Object.keys(settings);
+  return keys.length === 0 || (tool === "cursor" && keys.length === 1 && settings.version === 1);
 }
 
 // The backup a remove can put back: when it holds what the file holds without Guard's hooks. Undefined for
 // none.
 function restorableBackup(tool, previousBackup, next) {
   try {
-    const originalSettings = withoutEmptyHooks(JSON.parse(previousBackup.content));
-    const restoredSettings = withoutEmptyHooks(cloneJson(next));
+    const originalSettings = withoutEmptyHooks(parseSettings(previousBackup.content), tool);
+    const restoredSettings = withoutEmptyHooks(cloneJson(next), tool);
     // Cursor requires a version field, so Guard adds version: 1 to a file that had none. Remove that field
     // with Guard's hooks when restoring the saved original, but keep a version the person already had.
     if (tool === "cursor" && originalSettings.version === undefined && restoredSettings.version === 1) {
@@ -589,14 +537,17 @@ function isEmptyObject(value) {
 }
 
 // The settings without hook events left empty, or a `hooks` left empty. Neither runs anything, and
-// taking Guard out leaves none, so a person's own empty hooks don't count as Guard.
-function withoutEmptyHooks(settings) {
-  const hooks = settings?.hooks;
+// taking Guard out leaves none, so a person's own empty hooks don't count as Guard. Antigravity's are
+// the events under Guard's own `clotr-guard`, which `enabled` alone doesn't keep.
+function withoutEmptyHooks(settings, tool) {
+  const key = hookEventsKey(tool);
+  const hooks = settings?.[key];
   if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) return settings;
   const kept = Object.entries(hooks).filter(([, list]) => !Array.isArray(list) || list.length > 0);
-  if (kept.length === Object.keys(hooks).length && kept.length > 0) return settings;
-  const next = { ...settings, hooks: Object.fromEntries(kept) };
-  if (kept.length === 0) delete next.hooks;
+  if (kept.length === Object.keys(hooks).length && kept.length > 0 && tool !== "antigravity") return settings;
+  const next = { ...settings, [key]: Object.fromEntries(kept) };
+  const only = tool === "antigravity" ? kept.filter(([name]) => name !== "enabled") : kept;
+  if (only.length === 0) delete next[key];
   return next;
 }
 

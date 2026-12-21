@@ -12,6 +12,9 @@ const {
   SHELL_UNFINISHED_OUTCOME,
   SHELL_FAILED_OUTCOME,
   NPX_SETUP_MESSAGE,
+  ANTIGRAVITY_USER_ONLY,
+  hasMcpServer,
+  NO_MCP_MESSAGE,
   CHOOSE_TOOL,
   ANSWER_MARK_ENV,
   ANSWER_MARK,
@@ -48,6 +51,7 @@ function onFirstUse(file, names) {
   return functions;
 }
 
+const { readEventOf } = onFirstUse("../lib/hooks/antigravity-event.js", ["readEventOf"]);
 const { decodeText } = onFirstUse("../lib/text-checks/text-decode.js", ["decodeText"]);
 const { parseShellCommands } = onFirstUse("../lib/shell-reading/command-line-parser.js", ["parseShellCommands"]);
 const { isSecretPath } = onFirstUse("../lib/secret-paths/secret-path-check.js", ["isSecretPath"]);
@@ -125,6 +129,10 @@ async function main(
   // `npx clotr-guard` runs the command named after the package, so MCP clients that start servers that way
   // reach the server through this subcommand. It's the same server as the clotr-mcp command.
   if (action === "mcp") {
+    if (!hasMcpServer()) {
+      console.error(NO_MCP_MESSAGE);
+      return 2;
+    }
     const mcp = require("./clotr-mcp.js");
     if (rest[0] === "--print-config") return mcp.printConfig(rest[1]);
     mcp.serve();
@@ -260,6 +268,12 @@ async function runHookCommand(action, rest, { cwd, minimum, startedAt, lastResor
     }
     return answer(hookInputFailureOutput(tool, action, { tooLarge: error?.message === "stdin-too-large" }));
   }
+  // Antigravity's read event is turned into the shape the read check reads. A call that isn't a file read (an MCP
+  // server's other tool, sent through call_mcp_tool) isn't judged, so it goes through.
+  if (tool === "antigravity" && action === "read" && event && typeof event === "object" && !Array.isArray(event)) {
+    event = readEventOf(event);
+    if (event === null) return answer({ stdout: "{}", code: 0 });
+  }
   if (!validHookEvent(action, tool, event)) return answer(hookInputFailureOutput(tool, action));
   return answerCheckedHook(action, tool, event, { outputFor, answer }, { rest, cwd, minimum, startedAt });
 }
@@ -302,8 +316,19 @@ function answerCheckedHook(action, tool, event, { outputFor, answer }, { rest, c
     if (action === "read") outcome = inspectRead(tool, event, checkOptions);
     else if (action === "tool") outcome = inspectTool(tool, event, checkOptions);
     else {
-      const promptOptions = { ...checkOptions, session: promptSession(tool, event) };
+      // A system notice can quote a secret. Check it without counting it as a resend.
+      const claudePrompt = tool === "claude" && event.hook_event_name === "UserPromptSubmit";
+      const systemNotice =
+        claudePrompt && (event.source === "system" || (event.source === undefined && isTaskNotification(event.prompt)));
+      const promptOptions = {
+        ...checkOptions,
+        session: promptSession(tool, event),
+        repeat: !systemNotice,
+        systemNotice,
+        allowTestDescriptions: systemNotice || (claudePrompt && event.source === undefined),
+      };
       outcome = inspectPrompt(tool, promptTextOf(tool, event), promptOptions);
+      if (systemNotice) outcome.systemNotice = true;
     }
     const ignore = action === "read" ? clotrIgnoreFor(hookCwd, cwd) : clotrIgnoreFor(hookCwd);
     if (ignore.config.reason === "raw-value") console.error("Use clotr-guard ignore-value.");
@@ -312,6 +337,42 @@ function answerCheckedHook(action, tool, event, { outputFor, answer }, { rest, c
     // A check that failed stops the prompt, and asks about or stops the read or tool call.
     return answer(outputFor({ action: "block", failed: true }));
   }
+}
+
+// Only a whole finish notice counts. The summary and result can contain lines of test output.
+function isTaskNotification(prompt) {
+  if (!prompt.startsWith("<task-notification>")) return false;
+  const lines = prompt.trimEnd().split(/\r?\n/);
+  if (lines[0] !== "<task-notification>" || lines.pop() !== "</task-notification>") return false;
+  let at = 1;
+  function take(name, multiline = false) {
+    const open = `<${name}>`;
+    const close = `</${name}>`;
+    if (at >= lines.length || !lines[at].startsWith(open)) return "";
+    let last = at;
+    while (!lines[last].endsWith(close)) {
+      last += 1;
+      if (!multiline || last >= lines.length) return "";
+    }
+    const value = lines
+      .slice(at, last + 1)
+      .join("\n")
+      .slice(open.length, -close.length)
+      .trim();
+    const nested = /<\/?(?:task-notification|task-id|tool-use-id|output-file|status|summary|result)>/;
+    if (!value || (multiline ? nested : /[<>]/).test(value)) return "";
+    at = last + 1;
+    return value;
+  }
+
+  if (!take("task-id")) return false;
+  const tool = take("tool-use-id");
+  const file = take("output-file");
+  if (!tool && !file) return false;
+  if (!["completed", "failed", "killed", "stopped"].includes(take("status"))) return false;
+  if (!take("summary", true)) return false;
+  if (at < lines.length && !take("result", true)) return false;
+  return at === lines.length;
 }
 
 // The prompt in a prompt hook's event, where each assistant puts it.
@@ -356,7 +417,7 @@ function runSetup(action, rest, { cwd, home, platform, minimum, scriptPath }) {
     return 2;
   }
   const tool = rest.find((arg, index) => !arg.startsWith("--") && rest[index - 1] !== "--min-severity");
-  if (rest.includes("--mcp") || rest.includes("--json") || tool === "antigravity") {
+  if (rest.includes("--mcp") || rest.includes("--json")) {
     const helpers = { printHookLines, settingsSetupMessage };
     return runMcpSetup(action, tool, rest, { cwd, home, platform, minimum, scriptPath, helpers });
   }
@@ -383,12 +444,16 @@ function runSetup(action, rest, { cwd, home, platform, minimum, scriptPath }) {
   }
 }
 
+// Antigravity reads its hooks.json when it starts, so a setup it's running through isn't seen until a restart.
+const RESTART_ANTIGRAVITY = "Restart Antigravity so it loads the hook.";
+
 // The lines setup and remove print for an assistant's hooks.
 function printHookLines(tool, action, rest, result, cwd) {
   if (tool === "gemini" && action === "setup" && !result.dryRun) {
     console.log("Gemini CLI loads .env files by default. Turn this off with advanced.ignoreLocalEnv in settings.json.");
   }
   printSetupResult(tool, action, result, cwd);
+  if (tool === "antigravity" && action === "setup" && !result.dryRun) console.log(RESTART_ANTIGRAVITY);
   if (tool === "claude" && action === "setup" && !rest.includes("--unattended")) console.log(UNATTENDED_HINT);
   if (result.thisPcOnly) console.log(THIS_PC_ONLY);
   if (result.launcher) console.log(launcherWritten(result.launcher));
@@ -437,6 +502,10 @@ function setupToolRefused(tool, rest) {
     console.error(`Unknown tool '${printable(tool)}'. ${CHOOSE_TOOL}`);
     return 2;
   }
+  if (rest.includes("--project") && tool === "antigravity") {
+    console.error(ANTIGRAVITY_USER_ONLY);
+    return 2;
+  }
   if (rest.includes("--windsurf-jetbrains") && tool !== "windsurf") {
     console.error("--windsurf-jetbrains is only for Windsurf.");
     return 2;
@@ -483,6 +552,17 @@ function settingsSetupError(error) {
 function settingsSetupMessage(error) {
   if (error.message === "cline-hooks-unsupported-on-windows") {
     return { message: "Cline hooks are supported on macOS and Linux only.", code: 2 };
+  }
+  if (error.code === "antigravity-windows-path") {
+    // A mark cmd.exe reads as its own can't be helped by a short name; a space can, where the drive has one.
+    const why =
+      error.reason === "mark" ? "its name has a mark cmd.exe reads as its own" : "it has a space and no short name";
+    return {
+      message:
+        "Clotr Guard didn't set up Antigravity's hook: Antigravity on Windows can't run Guard from " +
+        `${error.path}, since ${why}. Install Node and Guard in folders without spaces, then run setup again.`,
+      code: 1,
+    };
   }
   if (error.message === "cline-hook-backup-exists") {
     return {

@@ -72,11 +72,14 @@ test("a tool Guard doesn't know exits 2 and names the ones it does", () => {
     const result = run([action, "copilot"]);
     assert.equal(result.status, 2);
     assert.equal(result.stdout, "");
-    assert.equal(result.stderr, "Unknown tool 'copilot'. Choose claude, cursor, gemini, codex, windsurf or cline.\n");
+    assert.equal(
+      result.stderr,
+      "Unknown tool 'copilot'. Choose claude, cursor, gemini, codex, windsurf, cline or antigravity.\n",
+    );
   }
   const missing = run(["setup"]);
   assert.equal(missing.status, 2);
-  assert.equal(missing.stderr, "Choose claude, cursor, gemini, codex, windsurf or cline.\n");
+  assert.equal(missing.stderr, "Choose claude, cursor, gemini, codex, windsurf, cline or antigravity.\n");
   const cline = run(["setup", "cline"]);
   if (process.platform === "win32") {
     assert.equal(cline.status, 2);
@@ -143,9 +146,9 @@ test("a clean check says Nothing found. in a terminal and stays silent when pipe
   assert.equal(run(["check"], "A clean prompt").stdout, "");
 });
 
-test("Guard 0.1.5 and the engine carry keywords, Guard's own folder and homepage, and the MCP registry name", () => {
+test("Guard 0.1.6 and the engine carry keywords, Guard's own folder and homepage, and the MCP registry name", () => {
   const guard = guardPackage();
-  assert.equal(guard.version, "0.1.5");
+  assert.equal(guard.version, "0.1.6");
   assert.deepEqual(guard.keywords, [
     "secrets",
     "credentials",

@@ -1,26 +1,79 @@
 "use strict";
 /* global require, module */
 
+const {
+  parseShellCommands,
+  SHELL_PARSE_MIN_STEPS,
+  SHELL_PARSE_STEPS_PER_CHAR,
+} = require("../shell-reading/command-line-parser.js");
+const { commandStart, commandName, containerCommand, SHELL_INVOKERS } = require("../shell-reading/nested-commands.js");
 const { credsSearchFileSpans } = require("../shell-reading/creds-search-files.js");
 
-// The engine's password finding on a few everyday shapes that send nothing: a grep for "creds" and the file
-// it reads, a GitHub Actions `id-token:` setting, and a branch name.
+// A path, a GitHub Actions `id-token:` setting, a branch name or a test title can look like a password.
 // Each test below sets that one finding aside. Every other finding, and every other shape, keeps its answer.
 
 const PASSWORD_KIND = "password";
 
 // ---------- A shell command ----------
 
-// A function that tells whether a finding in `command`, run by Bash, is the file word of a grep for "creds".
-function ordinaryInCommand(command) {
+// Set aside only the password finding on the path. A second copy of the same text may still be a password.
+function ordinaryInCommand(command, kind) {
   let spans = null;
-  // The same path may be named again by another command, so a copy counts only when a check still finds it.
+  let folders = null;
   isOrdinary.recheckCopies = true;
   return isOrdinary;
   function isOrdinary(finding) {
     if (!isPasswordFinding(finding)) return false;
-    if (spans === null) spans = credsSearchFileSpans(command);
-    return insideSpans(command, finding, spans);
+    if (spans === null) {
+      spans = kind === "bash" ? credsSearchFileSpans(command) : [];
+      folders = new Map();
+      if (/\$pwd[:\\]/i.test(command)) {
+        const work = { left: SHELL_PARSE_MIN_STEPS + SHELL_PARSE_STEPS_PER_CHAR * command.length };
+        for (const dialect of kind === "any" ? ["bash", "powershell"] : [kind]) {
+          markFolderPaths(command, dialect, folders, work);
+        }
+      }
+    }
+    return finding.end <= folders.get(finding.start) || insideSpans(command, finding, spans);
+  }
+}
+
+// The engine reads PWD as a password label before a colon or an escaped line break. In a volume the
+// colon separates two paths. In PowerShell a backslash starts the next part of a path, even before n.
+const FOLDER_VOLUME = /^(?:--volume=|-v=?)?"?\$PWD:\/[\w./-]*(?::[\w,]+)?"?$/;
+const FOLDER_PATH = /^(?:\$\w+=)?"?\$PWD\\[\w.\\/-]+"?$/i;
+
+// Record where the engine would start and how far it can read inside each plain path.
+function markFolderPaths(text, dialect, folders, work, offset = 0) {
+  const parsed = parseShellCommands(text, dialect, work);
+  if (parsed.unclosed || parsed.stray) return;
+  for (const { words } of parsed.commands) {
+    if (dialect === "powershell") {
+      for (const word of words) {
+        const raw = text.slice(word.start, word.end);
+        if (FOLDER_PATH.test(raw)) folders.set(offset + word.start + raw.indexOf("\\") + 2, offset + word.end);
+      }
+      continue;
+    }
+    const at = commandStart(words, dialect);
+    if (!words[at]) continue;
+    const name = commandName(words[at].value);
+    const container = containerCommand(words, at, name);
+    if (container) {
+      for (const word of container.volumes) {
+        const raw = text.slice(word.start, word.end);
+        if (FOLDER_VOLUME.test(raw)) folders.set(word.start + raw.indexOf(":") + 1, word.end);
+      }
+      continue;
+    }
+    // Bash passes a single-quoted -Command script to PowerShell unchanged.
+    const shell = SHELL_INVOKERS.find((invoker) => invoker.dialect === "powershell" && invoker.name.test(name));
+    if (!shell || !shell.run) continue;
+    const flag = words.findIndex((word, index) => index > at && shell.run.test(word.value));
+    const script = flag >= 0 && words[flag + 1];
+    if (script && text.slice(script.start, script.end) === "'" + script.value + "'") {
+      markFolderPaths(script.value, "powershell", folders, work, script.start + 1);
+    }
   }
 }
 
@@ -45,11 +98,58 @@ const CREDS_NOTE = /^creds (?![-~/])(?!.*(?:^|\/)\.\.(?:\/|$))[\w.\-/]+\.md$/;
 const FENCED_BLOCK = /^```[^\n`]*\n([\s\S]*?)\n```[ \t]*$/gm;
 const INLINE_CODE = /(?<!`)`([^`\n]+)`(?!`)/g;
 
+// Claude can send a test report as a system notice or without a source. In "ok 1 - API key: detects bare credentials",
+// only the words describing what the test does can be set aside. A key or passphrase keeps its finding.
+const TAP_TITLE = /^[ \t]*(?:# Subtest:|(?:not )?ok [0-9]+ -) /i;
+const TEST_KEY = /^(?:[a-z0-9]+[ ._-])*(?:key|token):[ \t]+$/i;
+const TEST_DESCRIPTION = new RegExp(
+  "^(?:accepts|detects|finds|ignores|masks|matches|redacts|rejects|skips) " +
+    "(?:bare|encoded|escaped|example|invalid|malformed|quoted|unquoted|valid) " +
+    "(?:credentials|keys|secrets|tokens|values)$",
+  "i",
+);
+
+const SPEC_TITLE = /^[ \t]*[✔✖✓✗] /;
+// Keep the list closed so an unknown word stops the notice instead of letting a passphrase through.
+const TEST_OPERATION = new RegExp(
+  "^(?:test default|(?:de)?serialize " +
+    "(?:uri|padding|text align|text overflow|font style|font weight|circle shape|rectangle shape)) values$",
+  "i",
+);
+const TEST_ASSERTION = /^(?:rejects expired access tokens|catches pasted secrets)$/i;
+const QUIET_RESULT = /^(?:ordinary encoded links|ambiguous camelCase values) stay quiet$/i;
+
+function testDescription(prompt, { start, end }, systemNotice) {
+  const words = prompt.slice(start, end);
+  if (!systemNotice && !TEST_DESCRIPTION.test(words)) return false;
+  if (!/^(?:\r?\n|$)/.test(prompt.slice(end))) return false;
+  const lineStart = prompt.lastIndexOf("\n", start - 1) + 1;
+  let before = prompt.slice(lineStart, start);
+  if (systemNotice) before = before.replace(/^<(?:summary|result)>/, "");
+  const marker = TAP_TITLE.exec(before) || (systemNotice && SPEC_TITLE.exec(before));
+  if (!marker) return false;
+  const label = before.slice(marker[0].length);
+  if (TEST_KEY.test(label)) {
+    if (!systemNotice || TEST_DESCRIPTION.test(words)) return true;
+    return TEST_OPERATION.test(words) || TEST_ASSERTION.test(words) || QUIET_RESULT.test(words);
+  }
+  // A test about the word “password” can itself read as a password.
+  return (
+    systemNotice &&
+    /^[a-z ]+ word password is $/i.test(label) &&
+    /^(?:found|covered|hidden) without (?:its|the) (?:marks|quotes|backticks)$/i.test(words)
+  );
+}
+
 // A function that tells whether a finding in `prompt` is one of the everyday shapes above.
-function ordinaryInNotes(prompt) {
+function ordinaryInNotes(prompt, { allowTestDescriptions = false, systemNotice = false } = {}) {
   let codeSpans = null;
-  return function isOrdinary(finding) {
+  // TAP can print the same name twice, once as a subtest and once as its result.
+  if (allowTestDescriptions) isOrdinary.ordinaryCopy = (span) => testDescription(prompt, span, systemNotice);
+  return isOrdinary;
+  function isOrdinary(finding) {
     if (!isPasswordFinding(finding)) return false;
+    if (allowTestDescriptions && isOrdinary.ordinaryCopy(finding)) return true;
     const value = prompt.slice(finding.start, finding.end);
     const before = prompt.slice(0, finding.start);
     if (isIdTokenSetting(before, value)) return true;
@@ -57,7 +157,7 @@ function ordinaryInNotes(prompt) {
     if (CREDS_NOTE.test(prompt.trim()) && before.trim().length > "creds".length) return true;
     if (codeSpans === null) codeSpans = quotedCodeFileSpans(prompt);
     return insideSpans(prompt, finding, codeSpans);
-  };
+  }
 }
 
 function isIdTokenSetting(before, value) {
@@ -95,7 +195,9 @@ function keptFindings(text, findings, isOrdinary, checkText) {
     aside.map((finding) => copyValue(text, finding)),
   );
   const copiesOf = (finding) => otherCopies(text, finding, places);
-  const repeated = aside.filter((finding) => copiesOf(finding).length);
+  const repeated = aside.filter((finding) =>
+    copiesOf(finding).some((copy) => !isOrdinary.ordinaryCopy || !isOrdinary.ordinaryCopy(copy)),
+  );
   if (!repeated.length) return kept;
   if (!isOrdinary.recheckCopies) return kept.concat(repeated);
   const rechecked = checkText(filledIn(text, aside)).findings;

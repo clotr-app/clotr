@@ -107,12 +107,7 @@ test("setup on Windows writes a launcher naming this PC's node and Guard, and re
       assert.deepEqual(filesUnder(pc.home), once, `${tool} set up twice`);
       const removed = asWindows(tool, pc, { remove: true });
       assert.equal(removed.launcherRemoved, launcherFile(pc), tool);
-      // Remove keeps the settings file setup made, with Guard taken out, as it keeps every settings file.
-      const after = filesUnder(pc.home);
-      const settingsName = path.relative(pc.home, path.join(pc.project, SETTINGS[tool]));
-      assert.equal(/clotr/i.test(after[settingsName]), false, `${tool} settings without Guard`);
-      delete after[settingsName];
-      assert.deepEqual(after, before, `${tool} removed`);
+      assert.deepEqual(filesUnder(pc.home), before, `${tool} removed`);
     });
   }
 });

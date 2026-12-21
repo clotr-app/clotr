@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const { isSecretFile } = require("../secret-files.js");
 const { SHELL_PARSE_STEPS_PER_CHAR, SHELL_PARSE_MIN_STEPS, parseShellCommands } = require("./command-line-parser.js");
+const { shellRedirection } = require("./nested-commands.js");
 const { markQuotedText } = require("./commit-message-words.js");
 
 // ---------- Text a command only writes ----------
@@ -214,6 +215,131 @@ function noteRunsSecretFile(body) {
 
 // ---------- Here-documents cat writes to a file ----------
 
+// `compose.yml`, `docker-compose.yaml`, `compose.override.yml`, `docker-compose-dev.yml`.
+const COMPOSE_FILE = /^(?:docker-)?compose(?:[.-][\w.-]+)?\.ya?ml$/i;
+
+function isComposeFile(name) {
+  return COMPOSE_FILE.test(path.basename(name));
+}
+
+function writesComposeFile(word, at, words) {
+  const redirect = shellRedirection(word);
+  if (!redirect || !/^[1&]?>/.test(word.value)) return false;
+  const target = redirect === "word" ? words[at + 1]?.value : word.value.replace(/^[1&]?>[>|]?/, "");
+  return target && isComposeFile(target);
+}
+
+// A shell operator in a service command can end the outer reader's arguments before the settings path.
+// Check the whole document for secret names, whichever field comes first.
+function secretInComposeWrite({ words, heredocs }) {
+  if (!heredocs.length || !words.some(writesComposeFile)) return null;
+  for (const body of heredocs) {
+    if (!body.includes("env_file")) continue;
+    for (const word of body.split(NAME_EDGES)) {
+      const name = word.replace(/^['"]|['"]$/g, "");
+      if (name && isSecretFile(name)) return name;
+    }
+  }
+  return null;
+}
+
+// ---------- Names in a compose file that only a tool reads later ----------
+
+// Writing a compose file reads nothing. The file names under `env_file:` are read when it's run, and a
+// comment is never read. Where the file is written and nothing else runs, those two are taken out of what
+// the write reads. Every other word stays, so a secret file named anywhere else in it still stops the write.
+
+// A path: quoted without escapes or substitutions, or plain with no blank or shell operator.
+const PATH_VALUE = String.raw`(?:"[^"\\$\`]*"|'[^'\\$\`]*'|[\w./~@+-][\w./~@+:-]*)`;
+const ENV_FILE_VALUE = new RegExp(
+  `^(?:${PATH_VALUE}|\\[[ \\t]*(?:${PATH_VALUE}(?:[ \\t]*,[ \\t]*${PATH_VALUE})*)?[ \\t]*\\])$`,
+);
+// A line under `env_file:`: a path in a list, a long form's `path:`, and its other two settings.
+const ENV_FILE_ITEM = new RegExp(`^ *(?:- +)?(?:path[ \\t]*:[ \\t]*)?(${PATH_VALUE})$`);
+const ENV_FILE_SETTING = /^ *(?:- +)?(?:required|format)[ \t]*:[ \t]*[\w"']+$/;
+const QUOTE_OPENERS = /[\s[{,]/;
+
+// Where a line's comment starts, -1 when it has none, or null when a quote is left open on it, which may
+// run on to the next line.
+function commentStart(line) {
+  let quote = "";
+  for (let at = 0; at < line.length; at += 1) {
+    const char = line[at];
+    if (quote) {
+      if (char === "\\" && quote === '"') at += 1;
+      else if (char === quote) quote = "";
+      continue;
+    }
+    const before = at === 0 ? " " : line[at - 1];
+    if ((char === '"' || char === "'") && QUOTE_OPENERS.test(before)) quote = char;
+    else if (char === "#" && /\s/.test(before)) return at;
+  }
+  return quote ? null : -1;
+}
+
+// A mapping key at the start of a line, past its indent: `app:`, `"app":`. Its colon is followed by a blank.
+const MAPPING_KEY = /^( *)("[^"]*"|'[^']*'|[^\s#:'"[\]{},&*!|>%@`-][^#]*?)[ \t]*:(?=[ \t]|$)/;
+// A block scalar's header (`|`, `>-`), after which every deeper line is text a tool runs.
+const BLOCK_SCALAR = /^[ \t]*[|>][+\-0-9]*[ \t]*$/;
+
+function unquoted(key) {
+  return key.replace(/^(["'])(.*)\1$/, "$2");
+}
+
+// The longest compose line read for its keys. A real compose line is far shorter, and the key pattern above
+// slows down a lot on a very long run of spaces, so a longer line leaves the file whole, as 0.1.4 does.
+const MAX_COMPOSE_LINE = 4096;
+
+// The ranges of a compose file's text that a write doesn't read: comments, and the paths under a service's
+// `env_file:` (in a text, a list, or a long form). Null when a line can't be read that way, so the file is
+// left whole. A line is a service's own `env_file:` only when its parents are `services:` and the service.
+function composeUnreadRanges(body) {
+  const ranges = [];
+  const parents = [];
+  let lineStart = 0;
+  let envIndent = -1;
+  let scalarIndent = -1;
+  for (const line of body.split("\n")) {
+    const at = lineStart;
+    lineStart += line.length + 1;
+    const lineBlank = line.trim() === "";
+    const indent = line.length - line.trimStart().length;
+    if (scalarIndent >= 0 && (lineBlank || indent > scalarIndent)) continue;
+    scalarIndent = -1;
+    // A very long line, or one indented with a tab, leaves the file whole before any pattern runs on it.
+    if (line.length > MAX_COMPOSE_LINE || /^ *\t/.test(line)) return null;
+    const comment = commentStart(line);
+    if (comment === null) return null;
+    const code = (comment < 0 ? line : line.slice(0, comment)).trimEnd();
+    if (comment >= 0) ranges.push([at + comment, at + line.length]);
+    if (code.trim() === "") continue;
+    if (envIndent >= 0 && (indent > envIndent || (indent === envIndent && /^ *- /.test(code)))) {
+      if (ENV_FILE_ITEM.test(code)) ranges.push([at + indent, at + code.length]);
+      else if (!ENV_FILE_SETTING.test(code)) return null;
+      continue;
+    }
+    envIndent = -1;
+    const key = MAPPING_KEY.exec(code);
+    if (/^ *- /.test(code)) {
+      while (parents.length && parents[parents.length - 1].indent > indent) parents.pop();
+    }
+    if (!key) continue;
+    while (parents.length && parents[parents.length - 1].indent >= indent) parents.pop();
+    const value = code.slice(key[0].length).trim();
+    if (BLOCK_SCALAR.test(value)) scalarIndent = indent;
+    const isEnvFile =
+      unquoted(key[2]) === "env_file" && parents.length === 2 && unquoted(parents[0].key) === "services";
+    if (!isEnvFile) {
+      parents.push({ indent, key: key[2] });
+      continue;
+    }
+    if (value === "") envIndent = indent;
+    else if (ENV_FILE_VALUE.test(value)) ranges.push([at + code.length - value.length, at + code.length]);
+    else return null;
+  }
+  return ranges;
+}
+
 // `cat` (after `nohup`, and given `-`), output redirections to plain names, and one here-document marker,
 // on a line of their own. The marker's word: quoted (`'EOF'`, `"EOF"`, `\EOF`), or bare.
 const CAT_START = String.raw`^(?:nohup[ \t]+)?cat(?:[ \t]+-(?=[ \t<>]|$))?`;
@@ -280,6 +406,26 @@ function plainAfterCommand(command, targets) {
   return added[1].split(/[ \t]+/).every((name) => targets.includes(name));
 }
 
+// A write that only writes compose files: the names under `env_file:` and the comments in its body are
+// taken out (see composeUnreadRanges). A body the shell expands (`$(…)` or a backtick in a bare marker's
+// text), or a file that lands on a link or a secret file, is left whole.
+function markComposeWrite({ marks, targets, folder, body, bodyAt, runsShell }) {
+  if (runsShell && /\$\(|`/.test(body)) return;
+  for (const target of targets) {
+    const landing = landingPath(folder, target);
+    if (landing === null || runsLater(landing) || isSecretFile(target) || isSecretFile(landing)) return;
+  }
+  const ranges = composeUnreadRanges(body);
+  if (!ranges) return;
+  // A secret file named anywhere else (a volume, a command, a `${NAME:-.env}` default) keeps the write whole.
+  const kept = new Uint8Array(body.length);
+  for (const [from, to] of ranges) kept.fill(1, from, to);
+  let rest = "";
+  for (let at = 0; at < body.length; at += 1) rest += kept[at] ? " " : body[at];
+  if (namesSecretFile(rest)) return;
+  for (const [from, to] of ranges) blankRange(marks, bodyAt + from, bodyAt + to);
+}
+
 // Marks a `cat > file <<'EOF'` write that ends the command. Its `cat` line and end word are taken out, so its
 // lines are read as commands of their own: a line that reads a secret file (`open('.env')`) still stops it.
 // For a note, every line is taken out. A write to a file that runs later, to a secret file, through a link
@@ -310,6 +456,10 @@ function markCatHeredoc(text, marks, budget, cwd) {
   if (folder === null) return;
   const body = text.slice(lineEnd + 1, end.bodyEnd);
   if (PIP_INCLUDE_LINE.test(body)) return;
+  if (targets.length > 0 && targets.every(isComposeFile)) {
+    markComposeWrite({ marks, targets, folder, body, bodyAt: lineEnd + 1, runsShell: !quoted });
+    return;
+  }
   let note = true;
   for (const target of targets) {
     const landing = landingPath(folder, target);
@@ -478,4 +628,5 @@ function withoutWrittenText(command, { kind, dialects, budget, cwd }) {
 
 module.exports = {
   withoutWrittenText,
+  secretInComposeWrite,
 };

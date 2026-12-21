@@ -112,7 +112,7 @@ test("an empty home: every tool is not set up, with no files", () => {
     assert.deepEqual(toolOf(status, "antigravity"), {
       tool: "antigravity",
       state: "not-set-up",
-      hooks: null,
+      hooks: { file: path.join(home, ".gemini", "config", "hooks.json"), fileExists: false, error: null, entries: [] },
       mcp: {
         file: path.join(home, ".gemini", "config", "mcp_config.json"),
         fileExists: false,
@@ -131,6 +131,35 @@ test("hooks without the MCP entry: partly set up", () => {
     assert.equal(cursor.state, "partly-set-up");
     assert.deepEqual(cursor.hooks.entries, [ownHook()]);
     assert.equal(cursor.mcp.entry, null);
+  });
+});
+
+test("Antigravity's hooks.json: Guard's entry is read, and a switched-off one isn't set up", () => {
+  withHome((home) => {
+    updateSettings("antigravity", { home });
+    const file = path.join(home, ".gemini", "config", "hooks.json");
+    let antigravity = toolOf(statusOf(home), "antigravity");
+    assert.equal(antigravity.state, "partly-set-up");
+    assert.deepEqual(antigravity.hooks.entries, [ownHook()]);
+    // Antigravity's Hooks page switches an entry off with `enabled: false`.
+    const settings = JSON.parse(fs.readFileSync(file, "utf8"));
+    settings["clotr-guard"].enabled = false;
+    fs.writeFileSync(file, JSON.stringify(settings, null, 2));
+    antigravity = toolOf(statusOf(home), "antigravity");
+    assert.equal(antigravity.state, "not-set-up");
+    assert.deepEqual(antigravity.hooks.entries, []);
+  });
+});
+
+test("Antigravity's hooks.json with a foreign handler in Guard's entry is an error, not a guess", () => {
+  withHome((home) => {
+    const file = path.join(home, ".gemini", "config", "hooks.json");
+    writeJson(file, {
+      "clotr-guard": { PreToolUse: [{ matcher: "x", hooks: [{ type: "command", command: "echo" }] }] },
+    });
+    const antigravity = toolOf(statusOf(home), "antigravity");
+    assert.equal(antigravity.state, "error");
+    assert.equal(antigravity.hooks.error, "settings-hooks-shape");
   });
 });
 

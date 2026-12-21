@@ -1,6 +1,6 @@
 {
   "name": "clotr-guard",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Checks what you send to an AI coding assistant for credentials and personal details, on your device, with no network calls.",
   "keywords": [
     "secrets",
@@ -53,6 +53,7 @@
     "lib/git-repository.js",
     "lib/quiet-git.js",
     "lib/process-tree.js",
+    "lib/hooks/antigravity-event.js",
     "lib/hooks/file-read-tools.js",
     "lib/path-forms/glob-matching.js",
     "lib/hooks/hook-output.js",
@@ -72,6 +73,8 @@
     "lib/setup/installed-mcp-entry.js",
     "lib/setup/mcp-settings-paths.js",
     "lib/setup/mcp-settings.js",
+    "lib/setup/setup-made-file.js",
+    "lib/setup/settings-file-reader.js",
     "lib/setup/assistant-settings-paths.js",
     "lib/setup/assistant-settings.js",
     "lib/setup/cline-hooks.js",
@@ -94,6 +97,8 @@
     "lib/shell-checks/folder-changes-and-variables.js",
     "lib/shell-checks/git-and-gh-reads.js",
     "lib/shell-checks/read-only-git.js",
+    "lib/shell-checks/unverified-commits.js",
+    "lib/shell-checks/commit-status.js",
     "lib/shell-checks/listing-pipes.js",
     "lib/shell-checks/opened-file-check.js",
     "lib/shell-checks/recursive-read-check.js",

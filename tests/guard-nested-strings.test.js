@@ -37,9 +37,9 @@ function answer(shell, command, cwd) {
 }
 
 // One test for each case, so each is seen on its own: [shell, command] pairs stopped at .env, or let through.
-function eachStopped(title, cases) {
+function eachStopped(title, cases, options = {}) {
   for (const [shell, command] of cases) {
-    test(`${title}, stopped: ${shell} ${command}`, (t) => {
+    test(`${title}, stopped: ${shell} ${command}`, options, (t) => {
       const outcome = answer(shell, command, project(t));
       assert.strictEqual(outcome.action, "block");
       assert.strictEqual(outcome.location, ".env");
@@ -72,11 +72,19 @@ test("a U+10FFFF character gets an answer, not an internal error", (t) => {
     }
   }
 });
-eachStopped("U+10FFFF", [
-  ["Bash", "cat \u{10ffff} .env"],
-  ["PowerShell", "cat \u{10ffff} .env"],
-  ["cursor", "cat \u{10ffff} .env"],
-]);
+// On Windows, Node itself aborts the whole process on a file path holding U+10FFFF (src/idna.c), which would end
+// every test in this file. Linux CI still runs these three.
+const NODE_PATH_ABORT =
+  process.platform === "win32" && "Node on Windows aborts on a file path holding U+10FFFF (known-issues, F8)";
+eachStopped(
+  "U+10FFFF",
+  [
+    ["Bash", "cat \u{10ffff} .env"],
+    ["PowerShell", "cat \u{10ffff} .env"],
+    ["cursor", "cat \u{10ffff} .env"],
+  ],
+  { skip: NODE_PATH_ABORT },
+);
 
 eachStopped("another shell's escapes", [
   ["Bash", 'bash -c "cat \\".env\\""'],

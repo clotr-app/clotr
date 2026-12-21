@@ -37,19 +37,6 @@ function filesUnder(root) {
   return found;
 }
 
-// Remove never deletes a settings file, as in 0.1.4, so a file setup made stays with Guard taken out.
-// The files under a home that still name Guard, which should be none after a remove.
-function filesNamingGuard(files) {
-  return Object.keys(files).filter((name) => /clotr/i.test(Buffer.from(files[name], "base64").toString("utf8")));
-}
-
-// After a remove: the files that were there come back byte for byte, and any file setup made is left
-// without Guard in it.
-function assertBackWithoutGuard(after, before) {
-  for (const [name, bytes] of Object.entries(before)) assert.equal(after[name], bytes, name);
-  assert.deepEqual(filesNamingGuard(after), []);
-}
-
 async function withHome(run) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-guard-mcp-"));
   try {
@@ -99,8 +86,24 @@ function personsFiles(home) {
 
 // ---------- Setup then remove gives the first bytes back ----------
 
+test("gemini: removing hooks first keeps the MCP entry until remove --mcp takes the file", async () => {
+  await withHome(async (home) => {
+    const file = mcpSettingsPath("gemini", { home });
+    const setup = await cli(["setup", "gemini", "--mcp"], { home });
+    assert.equal(setup.code, 0, setup.stderr);
+    const hooks = await cli(["remove", "gemini"], { home });
+    assert.equal(hooks.code, 0, hooks.stderr);
+    const settings = JSON.parse(fs.readFileSync(file, "utf8"));
+    assert.equal(settings.hooks, undefined);
+    assert.ok(settings.mcpServers.clotr);
+    const mcp = await cli(["remove", "gemini", "--mcp"], { home });
+    assert.equal(mcp.code, 0, mcp.stderr);
+    assert.deepEqual(filesUnder(home), {});
+  });
+});
+
 for (const tool of MCP_TOOLS) {
-  test(`${tool}: setup --mcp then remove --mcp on the person's own files gives their first bytes back`, async () => {
+  test(`${tool}: setup --mcp then remove --mcp on the person's own files gives the first bytes back`, async () => {
     await withHome(async (home) => {
       const file = mcpSettingsPath(tool, { home });
       writeFile(file, personsFiles(home)[file]);
@@ -113,18 +116,17 @@ for (const tool of MCP_TOOLS) {
       assert.match(again.stdout, /MCP server at .*\(no change\)\.$/m);
       const removed = await cli(["remove", tool, "--mcp"], { home });
       assert.equal(removed.code, 0, removed.stderr);
-      assertBackWithoutGuard(filesUnder(home), before);
+      assert.deepEqual(filesUnder(home), before);
     });
   });
 
-  test(`${tool}: setup --mcp then remove --mcp on a home with no files keeps them without Guard`, async () => {
+  test(`${tool}: setup --mcp then remove --mcp on a home with no files leaves no files`, async () => {
     await withHome(async (home) => {
       assert.equal((await cli(["setup", tool, "--mcp"], { home })).code, 0);
       const written = fs.readFileSync(mcpSettingsPath(tool, { home }), "utf8");
       assert.ok(written.includes(JSON.stringify(OWN_MCP_SCRIPT).slice(1, -1)), written);
       assert.equal((await cli(["remove", tool, "--mcp"], { home })).code, 0);
-      assert.equal(fs.existsSync(mcpSettingsPath(tool, { home })), true);
-      assertBackWithoutGuard(filesUnder(home), {});
+      assert.deepEqual(filesUnder(home), {});
     });
   });
 
@@ -285,30 +287,33 @@ test("--mcp is for the person's own settings, not a project", async () => {
   });
 });
 
-// ---------- Cline on Windows and Antigravity ----------
+// ---------- Cline on Windows ----------
 
-for (const tool of ["cline", "antigravity"]) {
+for (const tool of ["cline"]) {
   test(`${tool} on Windows takes --mcp and does the MCP part only`, async () => {
     await withHome(async (home) => {
       const setup = await cli(["setup", tool, "--mcp"], { home, platform: "win32" });
       assert.equal(setup.code, 0, setup.stderr);
       assert.doesNotMatch(setup.stdout, / hook at /);
       const file = path.relative(home, mcpSettingsPath(tool, { home }));
-      assert.deepEqual(Object.keys(filesUnder(home)), [file]);
+      // Setup made the file, so it leaves its note beside it.
+      assert.deepEqual(Object.keys(filesUnder(home)), [file, `${file}.clotr-guard.made`]);
       const json = JSON.parse((await cli(["remove", tool, "--mcp", "--json"], { home, platform: "win32" })).stdout);
       assert.equal(json.hooks, null);
       assert.equal(json.mcp.changed, true);
-      assert.deepEqual(Object.keys(filesUnder(home)), [file]);
-      assertBackWithoutGuard(filesUnder(home), {});
+      assert.deepEqual(filesUnder(home), {});
     });
   });
 }
 
-test("Antigravity without --mcp says to add it", async () => {
+test("Antigravity without --mcp sets up its hooks and no MCP server", async () => {
   await withHome(async (home) => {
     const run = await cli(["setup", "antigravity"], { home });
-    assert.equal(run.code, 2);
-    assert.match(run.stderr, /Add --mcp/);
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.stdout, /Set up antigravity hook at /);
+    const hooks = path.relative(home, toolSettingsPath("antigravity", { home }));
+    assert.deepEqual(Object.keys(filesUnder(home)), [hooks, `${hooks}.clotr-guard.made`]);
+    assert.equal(fs.existsSync(mcpSettingsPath("antigravity", { home })), false);
   });
 });
 
@@ -487,11 +492,12 @@ for (const [name, [contents, after]] of Object.entries(CLAUDE_SEEDS)) {
   });
 }
 
-test("claude: a .claude.json setup made stays as {} on remove", async () => {
+test("claude: a .claude.json setup made goes on remove", async () => {
   await withHome(async (home) => {
     const file = mcpSettingsPath("claude", { home });
     await setupThenRemove("claude", home);
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {});
+    assert.equal(fs.existsSync(file), false);
+    assert.equal(fs.existsSync(`${file}.clotr-guard.made`), false);
   });
 });
 
@@ -504,23 +510,29 @@ test("codex: a 0-byte config.toml the person had stays", async () => {
   });
 });
 
-test("codex: a config.toml setup made stays empty on remove", async () => {
+test("codex: a config.toml setup made goes on remove", async () => {
   await withHome(async (home) => {
     const file = mcpSettingsPath("codex", { home });
     await setupThenRemove("codex", home);
-    assert.equal(fs.readFileSync(file, "utf8"), "");
+    assert.equal(fs.existsSync(file), false);
+    assert.equal(fs.existsSync(`${file}.clotr-guard.made`), false);
   });
 });
 
-test("codex: the person's own empty config.toml, made again after setup's, stays", async () => {
+test("codex: a stale note doesn't make remove delete the person's own empty config.toml", async () => {
   await withHome(async (home) => {
     const file = mcpSettingsPath("codex", { home });
+    const note = `${file}.clotr-guard.made`;
     await cli(["setup", "codex", "--mcp"], { home });
     fs.rmSync(file);
     writeFile(file, "");
+    // A Guard that knows no note sets up the person's file and leaves the old note where it was.
+    fs.renameSync(note, `${note}.aside`);
     await cli(["setup", "codex", "--mcp"], { home });
+    fs.renameSync(`${note}.aside`, note);
     await cli(["remove", "codex", "--mcp"], { home });
     assert.equal(fs.readFileSync(file, "utf8"), "");
+    assert.equal(fs.existsSync(note), false);
   });
 });
 

@@ -17,12 +17,24 @@ const {
 const { gitWasLate } = require("../git-repository.js");
 const { formatFindings } = require("../text-checks/check-text.js");
 
+// Gemini CLI and Antigravity read the same answer: `{decision, reason}`, `{}` to let a call through. Antigravity's
+// `force_ask` is its way to ask a watching person, which Gemini CLI's hook has no word for.
+const DECISION_ANSWERS = new Set(["gemini", "antigravity"]);
+
+// Whether a tool asks the watching person where Guard has doubts, rather than stopping: Claude Code, unless the
+// run is unattended, and Antigravity. Antigravity's `ask` would let an "Always Allow" setting pass the call
+// with no prompt, so it asks with `force_ask`.
+function asksWatchingPerson(tool, unattended = false) {
+  return tool === "antigravity" || (tool === "claude" && !unattended);
+}
+
 // A hook's answer with the line about a late Git added, when a Git call in this process ran out of time.
 function withGitLateNote(tool, output, late = gitWasLate()) {
   return late ? addVisibleLine(tool, output, GIT_LATE_NOTE) : output;
 }
 
-function blockMessage(findings) {
+function blockMessage(findings, systemNotice = false) {
+  if (systemNotice) return `Clotr found ${formatFindings(findings)} in this system message, so it was stopped.`;
   return `Clotr found ${formatFindings(findings)} in this prompt. To send anyway, press Enter again within 2 minutes.`;
 }
 
@@ -99,7 +111,7 @@ function promptStopOutput(tool, message) {
   if (tool === "windsurf") return { stderr: message, code: 2 };
   if (tool === "cline") return { stdout: JSON.stringify({ cancel: true, errorMessage: message }), code: 0 };
   if (tool === "cursor") return { stdout: JSON.stringify({ continue: false, user_message: message }), code: 0 };
-  if (tool === "gemini") return { stdout: JSON.stringify({ decision: "deny", reason: message }), code: 0 };
+  if (DECISION_ANSWERS.has(tool)) return { stdout: JSON.stringify({ decision: "deny", reason: message }), code: 0 };
   if (tool === "claude") {
     return {
       stdout: JSON.stringify({
@@ -131,6 +143,8 @@ function hookOutput(tool, outcome) {
       return { stdout: JSON.stringify(response), code: 0 };
     }
     if (tool === "gemini") return { stdout: JSON.stringify({ systemMessage: message }), code: 0 };
+    // Antigravity has no systemMessage; its `reason` is where a call that goes through carries a note.
+    if (tool === "antigravity") return { stdout: JSON.stringify({ reason: message }), code: 0 };
     if (tool === "windsurf") return { stderr: message, code: 0 };
     if (tool === "cline") return { stdout: JSON.stringify({ cancel: false, contextModification: message }), code: 0 };
     return { stdout: JSON.stringify({ systemMessage: message }), code: 0 };
@@ -141,7 +155,7 @@ function hookOutput(tool, outcome) {
         ? JSON.stringify({ continue: true })
         : tool === "cline"
           ? JSON.stringify({ cancel: false })
-          : tool === "gemini" || tool === "codex"
+          : DECISION_ANSWERS.has(tool) || tool === "codex"
             ? "{}"
             : "";
     return withPassNote(tool, { stdout, code: 0 }, passNote(outcome, "this prompt will pass"));
@@ -149,7 +163,7 @@ function hookOutput(tool, outcome) {
 
   const message = outcome.unfinished
     ? `${unfinishedMessage(outcome.findings, outcome.what || "this prompt")} Shorten it or send it in smaller parts, or try again when the computer is less busy.`
-    : blockMessage(outcome.findings);
+    : blockMessage(outcome.findings, outcome.systemNotice);
   const belowMinimumNote = outcome.belowMinimumPresent
     ? "Clotr found details below the stop level; they will not stop this prompt."
     : "";
@@ -167,7 +181,9 @@ function hookOutput(tool, outcome) {
   if (tool === "windsurf") return { stderr: `${stderr}${message}`, code: 2 };
   if (tool === "cline") return { stdout: JSON.stringify({ cancel: true, errorMessage: message }), code: 0 };
   if (tool === "cursor") return { stdout: JSON.stringify({ continue: false, user_message: message }), stderr, code: 0 };
-  if (tool === "gemini") return { stdout: JSON.stringify({ decision: "deny", reason: message }), stderr, code: 0 };
+  if (DECISION_ANSWERS.has(tool)) {
+    return { stdout: JSON.stringify({ decision: "deny", reason: message }), stderr, code: 0 };
+  }
   return { stdout: JSON.stringify({ decision: "block", reason: message }), stderr, code: 0 };
 }
 
@@ -180,7 +196,7 @@ function readHookOutputBase(tool, outcome, { unattended = false } = {}) {
     if (tool === "windsurf") return { stderr: message, code: 2 };
     if (tool === "cline") return { stdout: JSON.stringify({ cancel: true, errorMessage: message }), code: 0 };
     if (tool === "cursor") return { stdout: JSON.stringify({ permission: "deny", user_message: message }), code: 0 };
-    if (tool === "gemini") return { stdout: JSON.stringify({ decision: "deny", reason: message }), code: 0 };
+    if (DECISION_ANSWERS.has(tool)) return { stdout: JSON.stringify({ decision: "deny", reason: message }), code: 0 };
     return {
       stdout: JSON.stringify({
         hookSpecificOutput: {
@@ -223,8 +239,11 @@ function readHookOutputBase(tool, outcome, { unattended = false } = {}) {
   }
   if (tool === "windsurf") return { stderr: `${stderr}${message}`, code: 2 };
   if (tool === "cline") return { stdout: JSON.stringify({ cancel: true, errorMessage: message }), code: 0 };
-  if (tool === "gemini") return { stdout: JSON.stringify({ decision: "deny", reason: message }), stderr, code: 0 };
-  const asks = tool === "claude" && !unattended;
+  const asks = asksWatchingPerson(tool, unattended);
+  if (DECISION_ANSWERS.has(tool)) {
+    const answer = asks ? { decision: "force_ask", reason: askMessage } : { decision: "deny", reason: message };
+    return { stdout: JSON.stringify(answer), stderr, code: 0 };
+  }
   return {
     stdout: JSON.stringify({
       hookSpecificOutput: {
@@ -244,7 +263,7 @@ function appendLine(value, line) {
 }
 
 // Adds a line where each tool shows it to the person: Windsurf's stderr, Cursor's user_message, Cline's
-// contextModification (errorMessage on a stop) and everyone else's systemMessage. Claude Code, Codex and Cursor don't
+// contextModification (errorMessage on a stop), Antigravity's reason and everyone else's systemMessage. Claude Code, Codex and Cursor don't
 // show stderr from a hook that lets the action through.
 function addVisibleLine(tool, output, line) {
   if (tool === "windsurf") return { ...output, stderr: appendLine(output.stderr, line) };
@@ -254,7 +273,8 @@ function addVisibleLine(tool, output, line) {
     else if (tool === "cline") {
       const field = response.cancel || response.errorMessage ? "errorMessage" : "contextModification";
       response[field] = appendLine(response[field], line);
-    } else response.systemMessage = appendLine(response.systemMessage, line);
+    } else if (tool === "antigravity") response.reason = appendLine(response.reason, line);
+    else response.systemMessage = appendLine(response.systemMessage, line);
     return { ...output, stdout: JSON.stringify(response) };
   } catch {
     return { ...output, stderr: appendLine(output.stderr, line) };
@@ -283,6 +303,10 @@ function boundaryOutput(tool, outcome, boundary, { unattended = false } = {}) {
     : outcome.unfinished
       ? unfinishedMessage(outcome.findings, `these ${boundary} arguments`, unfinishedEnd)
       : `Clotr found ${formatFindings(outcome.findings)} in these ${boundary} arguments.`;
+  if (tool === "antigravity") {
+    const reason = `${message} Allow the call only if you want the assistant to send it.`;
+    return { stdout: JSON.stringify({ decision: "force_ask", reason }), code: 0 };
+  }
   if (tool === "claude") {
     return {
       stdout: JSON.stringify({
@@ -321,7 +345,7 @@ function hookInputFailureOutput(tool, action, { tooLarge = false } = {}) {
   if (tool === "windsurf") return { stderr: message, code: 2 };
   if (tool === "cline") return { stdout: JSON.stringify({ cancel: true, errorMessage: message }), code: 0 };
   if (tool === "cursor") return { stdout: JSON.stringify({ permission: "deny", user_message: message }), code: 0 };
-  if (tool === "gemini") return { stdout: JSON.stringify({ decision: "deny", reason: message }), code: 0 };
+  if (DECISION_ANSWERS.has(tool)) return { stdout: JSON.stringify({ decision: "deny", reason: message }), code: 0 };
   if (tool === "claude") {
     return {
       stdout: JSON.stringify({

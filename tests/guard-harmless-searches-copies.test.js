@@ -62,6 +62,57 @@ function assertAnswers(root, cases, action) {
   }
 }
 
+// ---------- Container files ----------
+
+test("a folder mount gives the container a working folder, a file mount can give it a secret", (t) => {
+  const root = project(t);
+  assertAnswers(
+    root,
+    [
+      ['docker run --rm -v "$PWD:/app" node:20 npm test', "Bash"],
+      ['docker run --rm \\\n  -v "$PWD:/app" \\\n  node:20 npm test', "Bash"],
+      ['docker run --volume="$PWD:/workspace:ro" node:20 npm test', "Bash"],
+      ['podman run --volume "$PWD:/src" node:20 npm test', "Bash"],
+    ],
+    "allow",
+  );
+  assertAnswers(
+    root,
+    [
+      ['docker run -v "$PWD/.env:/app/.env" node:20 npm test', "Bash"],
+      ['docker run --volume="$PWD/.env:/config:ro" node:20 npm test', "Bash"],
+      ['docker run --mount "type=bind,src=$PWD/.env,dst=/config" node:20 npm test', "Bash"],
+      ['docker run --rm -v "$PWD:/app" -v "./.env:/config" node:20 npm test', "Bash"],
+      ['docker run -v "$PWD:/app" node:20 cat /app/.env', "Bash"],
+      ['docker run -v "$PWD:/app" node:20 npm test; cat .env', "Bash"],
+      ['docker run -v "$PWD:/app" -e "password=/app" node:20 npm test', "Bash"],
+      ['echo "$PWD:/app"', "Bash"],
+    ],
+    "block",
+  );
+});
+
+test("a container copy reads the local source and leaves the destination alone", (t) => {
+  const root = project(t);
+  assertAnswers(
+    root,
+    [
+      ["docker cp .env demo:/app/", "Bash"],
+      ["docker container cp -L .env demo:/app/config", "Bash"],
+      ["podman cp id_rsa demo:/cfg", "Bash"],
+    ],
+    "block",
+  );
+  assertAnswers(
+    root,
+    [
+      ["docker cp README.md demo:/app/.env", "Bash"],
+      ["docker cp demo:/app/notes.txt .env", "Bash"],
+    ],
+    "allow",
+  );
+});
+
 // ---------- Quoted pipes and brackets in a search ----------
 
 test("a search with a quoted | or ) in its pattern reads only the folder it names", (t) => {

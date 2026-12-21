@@ -2,6 +2,41 @@
 
 What changed in each version of Clotr Guard and Clotr MCP, the MCP server that comes with it.
 
+## 0.1.6 (2026-12-21)
+
+Known issue: in Claude Code, a background job's finish notice that quotes a test title after a key label, like
+"security-question answers are secrets", can still be stopped, and the session then waits for you to type. 0.1.4 and
+0.1.5 stop more of these notices.
+
+Known issue: engine 1.6.6 warns on a setting like `dbPassword: *defaults`, where the value is a name with a star in
+front. 1.6.5 is quiet there, though it warns on `db_password: *defaults`. A password with spaces in it under a camelCase
+setting, like `dbPassword = "amber falcon river"`, isn't found, and 1.6.5 misses it too.
+
+- Guard sets up hooks in Antigravity, which stop reads of `.env` and other secret files through `read_file`, an MCP
+  server's file read or a terminal command. Run `clotr-guard setup antigravity`, then restart Antigravity (thanks to
+  gilnett for asking, #57 and #59).
+- More reads of `.env` are stopped, like `curl -F f=@.env`, `dd if=.env`, `jq -R . .env`, `tar -cO .env` and Cursor's
+  `@type .env`. A commit that skips hooks with `--no-verify` is stopped when it would add a secret file. Guard also
+  follows a file that was moved or renamed first.
+- `find . | xargs tar -czf all.tgz` and `find . -exec tar -rf changed.tar {} +` run. Writing an archive isn't a read,
+  and `find . | xargs tar -cO` is still stopped.
+- Fewer false alarms. A `docker run` that mounts your folder with `-v "$PWD:/app"` and a PowerShell path like
+  `gc $PWD\notes.txt` run. Mounting or copying `.env` into a container is stopped.
+- In Claude Code, a compose file written with a here-document and an `env_file` line runs. Running a compose file that
+  loads `.env` is still stopped.
+- Guard reads through launchers like `tini`, `gosu` and `npx` to the command they start.
+- Ordinary test words in a background job's finish notice no longer stop it, so an unattended session isn't left
+  waiting. A key quoted in the notice is still stopped.
+- `clotr-guard remove` takes away a settings file that setup made if it's unchanged, and keeps one you changed or one
+  that was there before.
+- Setup works on a settings file that's empty, like the 0-byte `mcp_config.json` Antigravity leaves on its first start,
+  and `remove` puts the empty file back. `clotr-guard status` says not set up instead of an error. Claude Code's
+  `~/.claude.json` is still refused when it's empty.
+- The engine is 1.6.6, up from 1.6.5. It finds PuTTY and SSH2 private keys, a Stripe test key with nothing around it,
+  and more passwords and keys under camelCase settings, like `clientSecret: "qRmVxKsJpWfTnYh"`.
+
+Every change in detail is in `apps/guard/docs/0.1.6-details.md` in the repo.
+
 ## 0.1.5 (2026-12-10)
 
 Known issue: in Claude Code's PowerShell tool and in Cursor, a hidden listing filtered on the extension and piped to a

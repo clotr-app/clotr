@@ -30,9 +30,27 @@ function unquote(value) {
 }
 
 // The Guard script a pre-commit hook written by setup runs, or null for any other hook.
-function gitHookScript(text) {
-  const match = /'((?:[^']|'\\'')*clotr-guard\.js)' commit-check/.exec(text);
-  return match ? unquote(match[1]) : null;
+function gitHookScript(hook) {
+  const text = `${hook}`;
+  const scriptName = "clotr-guard.js";
+  let start = text.indexOf("'");
+  if (start === -1) return null;
+  // Anchor each check at the next quote. An escaped quote stays inside the same path.
+  for (let end = text.indexOf("'", start + 1); end !== -1; end = text.indexOf("'", end + 1)) {
+    if (text.startsWith("'\\''", end)) {
+      end += 3;
+      continue;
+    }
+    if (
+      end - start > scriptName.length &&
+      text.endsWith(scriptName, end) &&
+      text.startsWith(" commit-check", end + 1)
+    ) {
+      return unquote(text.slice(start + 1, end));
+    }
+    start = end;
+  }
+  return null;
 }
 
 function isClotrGitHook(text) {

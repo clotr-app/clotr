@@ -6,8 +6,17 @@ const os = require("os");
 const path = require("path");
 const { IMPLEMENTED_TOOL_NAMES } = require("../limits-and-messages.js");
 const { readConfigFile, assertNoSymlinkComponents } = require("../safe-file-writes.js");
+const { parseSettings } = require("./settings-file-reader.js");
 
 // ---------- Settings files and Node ----------
+
+// Where a tool's settings keep its hook events. Claude Code, Cursor, Gemini CLI, Codex CLI and Windsurf keep
+// them under `hooks`; Antigravity's hooks.json maps each hook's name to its events, and Guard owns one name.
+const ANTIGRAVITY_HOOK_NAME = "clotr-guard";
+
+function hookEventsKey(tool) {
+  return tool === "antigravity" ? ANTIGRAVITY_HOOK_NAME : "hooks";
+}
 
 function userHome() {
   return process.env.USERPROFILE || process.env.HOME || os.homedir();
@@ -18,6 +27,8 @@ function toolSettingsPath(
   { project = false, cwd = process.cwd(), home = userHome(), windsurfJetBrains = false } = {},
 ) {
   if (!IMPLEMENTED_TOOL_NAMES.includes(tool)) throw new Error("unknown-tool");
+  // Antigravity's hooks file in the repository is left alone; setup writes the person's own.
+  if (tool === "antigravity") return path.join(home, ".gemini", "config", "hooks.json");
   const root = project ? cwd : home;
   if (tool === "claude") return path.join(root, project ? ".claude" : ".claude", "settings.json");
   if (tool === "cursor") return path.join(root, ".cursor", "hooks.json");
@@ -36,7 +47,7 @@ function toolSettingsPath(
       const existing = readConfigFile(current);
       let settings;
       try {
-        settings = JSON.parse(existing.content);
+        settings = parseSettings(existing.content);
       } catch {
         // Let normal settings validation report a malformed current file instead of writing beside it.
         currentHasHooks = true;
@@ -55,6 +66,8 @@ function toolSettingsPath(
 }
 
 module.exports = {
+  ANTIGRAVITY_HOOK_NAME,
+  hookEventsKey,
   userHome,
   toolSettingsPath,
 };

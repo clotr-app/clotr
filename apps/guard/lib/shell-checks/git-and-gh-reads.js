@@ -360,6 +360,7 @@ function isFilePathspec(spec, folder) {
 module.exports = {
   GIT_LIST_MOST_MS,
   MAYBE_SECRET_NAME,
+  runGitBefore,
   secretAmongListed,
   secretInGitOrGh,
 };

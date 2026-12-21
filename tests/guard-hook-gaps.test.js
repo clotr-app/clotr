@@ -4606,6 +4606,7 @@ const STOPPED_BY = {
   codex: (answer) => answer.hookSpecificOutput?.permissionDecision === "deny",
   cursor: (answer) => answer.permission === "deny",
   gemini: (answer) => answer.decision === "deny",
+  antigravity: (answer) => answer.decision === "deny",
   cline: (answer) => answer.cancel === true,
   windsurf: null,
 };

@@ -26,4 +26,11 @@ function mcpSettingsPath(tool, { home = userHome(), windsurfJetBrains = false } 
   return path.join(home, ".gemini", "config", "mcp_config.json");
 }
 
-module.exports = { MCP_TOOL_NAMES, mcpSettingsPath };
+// Claude Code rewrites its .claude.json all the time and keeps account details in it, so Guard keeps no copy of it
+// and changes the one key only. Every other file Guard changes, it keeps a copy of first. Setup, remove and status
+// ask here, so a file Guard keeps no copy of is treated the same way in each.
+function keepsNoCopy(tool) {
+  return tool === "claude";
+}
+
+module.exports = { MCP_TOOL_NAMES, mcpSettingsPath, keepsNoCopy };

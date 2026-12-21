@@ -4,9 +4,10 @@
 const fs = require("fs");
 const path = require("path");
 const { GUARD_ROOT, IMPLEMENTED_TOOL_NAMES } = require("../limits-and-messages.js");
-const { readConfigFile, assertNoSymlinkComponents } = require("../safe-file-writes.js");
+const { assertNoSymlinkComponents } = require("../safe-file-writes.js");
 const { userHome, toolSettingsPath } = require("../setup/assistant-settings-paths.js");
-const { validateSettingsShape, isJsonc } = require("../setup/assistant-settings.js");
+const { validateSettingsShape } = require("../setup/assistant-settings.js");
+const { readSettingsFile } = require("../setup/settings-file-reader.js");
 const { managedHooks } = require("../setup/installed-hooks.js");
 const { MCP_TOOL_NAMES } = require("../setup/mcp-settings-paths.js");
 const { installedMcpEntry, readErrorCode } = require("../setup/installed-mcp-entry.js");
@@ -28,22 +29,14 @@ const STATUS_TOOLS = [
 // Why a hook tool's settings file can't be set up, or null when it can (or isn't there).
 function hookFileError(tool, file, home) {
   if (tool === "cline") return null;
-  let content;
-  try {
-    assertNoSymlinkComponents(home, file);
-    content = readConfigFile(file).content;
-  } catch (error) {
-    if (error.code === "ENOENT") return null;
-    return readErrorCode(error);
-  }
-  if (content.trim() === "") return "settings-empty";
+  // The read setup makes, so an empty file is {} here as it is there, and a file that isn't there has no error.
   let settings;
   try {
-    settings = JSON.parse(content);
-  } catch {
-    return isJsonc(content) ? "settings-jsonc" : "settings-not-json";
+    assertNoSymlinkComponents(home, file);
+    ({ settings } = readSettingsFile(file));
+  } catch (error) {
+    return error.code === "settings-jsonc" ? "settings-jsonc" : readErrorCode(error);
   }
-  if (!settings || typeof settings !== "object" || Array.isArray(settings)) return "settings-not-object";
   try {
     validateSettingsShape(settings, tool);
   } catch {

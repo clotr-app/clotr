@@ -104,7 +104,7 @@ function packGuard(tempRoot) {
   const packageRoot = path.resolve(__dirname, "../apps/guard");
   const result = npmRun(["pack", "--pack-destination", tempRoot], packageRoot, tempRoot);
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  const tarball = path.join(tempRoot, "clotr-guard-0.1.5.tgz");
+  const tarball = path.join(tempRoot, "clotr-guard-0.1.6.tgz");
   assert.equal(fs.existsSync(tarball), true, `${result.stdout}\n${result.stderr}`);
   return tarball;
 }
@@ -325,8 +325,7 @@ test("settings setup and removal round-trip known file shapes", () => {
       name: "four-space with inline arrays",
       raw: '{\n    "theme": "fixture",\n    "allowedTools": ["Read", "Write"]\n}\n',
     },
-    // A file setup made stays without Guard's entries, as remove never deletes a settings file.
-    { name: "no file", expected: "{}\n" },
+    { name: "no file" },
   ];
   for (const fixture of fixtures) {
     const home = tempDir();
@@ -338,8 +337,8 @@ test("settings setup and removal round-trip known file shapes", () => {
       }
       updateSettings("claude", { home });
       updateSettings("claude", { home, remove: true });
-      const expected = fixture.expected ?? fixture.raw;
-      assert.equal(fs.readFileSync(file, "utf8"), expected, fixture.name);
+      if (fixture.raw === undefined) assert.equal(fs.existsSync(file), false, fixture.name);
+      else assert.equal(fs.readFileSync(file, "utf8"), fixture.raw, fixture.name);
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
     }
@@ -1129,7 +1128,7 @@ test("Windsurf settings can be set up and removed", () => {
     assert.ok(project.settings.hooks.pre_user_prompt.some((hook) => hook.command.startsWith(runsGuard)));
     assert.ok(fs.existsSync(currentProject));
     updateSettings("windsurf", { project: true, cwd, home: dir, remove: true });
-    assert.deepEqual(JSON.parse(fs.readFileSync(currentProject, "utf8")), {});
+    assert.equal(fs.existsSync(currentProject), false);
 
     const legacyProject = path.join(cwd, ".windsurf", "hooks.json");
     fs.mkdirSync(path.dirname(legacyProject), { recursive: true });
@@ -1436,7 +1435,7 @@ test("Windsurf JetBrains setup and removal use its separate user hooks file", as
     assert.ok(fs.existsSync(jetBrainsFile));
     assert.equal(fs.existsSync(desktopFile), false);
     assert.equal(await main(["remove", "windsurf", "--windsurf-jetbrains"], { home, cwd: root }), 0);
-    assert.deepEqual(JSON.parse(fs.readFileSync(jetBrainsFile, "utf8")), {});
+    assert.equal(fs.existsSync(jetBrainsFile), false);
     assert.equal(fs.existsSync(desktopFile), false);
   } finally {
     console.log = log;
@@ -1463,13 +1462,17 @@ test("Cline leaves older backups and hooks it does not own untouched", () => {
   }
 });
 
+// Antigravity has no project hooks: its setup is for the person's own hooks.json and refuses --project, which
+// tests/guard-antigravity-hooks.test.js covers.
+const PROJECT_HOOK_TOOLS = IMPLEMENTED_TOOL_NAMES.filter((tool) => tool !== "antigravity");
+
 test("each assistant setup can preview without writing", () => {
   const dir = tempDir();
   const cwd = path.join(dir, "project");
   const home = path.join(dir, "home");
   fs.mkdirSync(cwd, { recursive: true });
   try {
-    for (const tool of IMPLEMENTED_TOOL_NAMES) {
+    for (const tool of PROJECT_HOOK_TOOLS) {
       const result = updateSettings(tool, { cwd, home, project: true, dryRun: true, platform: "linux" });
       assert.equal(result.changed, true, tool);
       if (tool === "cline") {
@@ -1505,7 +1508,7 @@ test("the setup and remove commands are dry-run safe and idempotent for every as
     return { code, output: [...output] };
   };
   try {
-    for (const tool of IMPLEMENTED_TOOL_NAMES) {
+    for (const tool of PROJECT_HOOK_TOOLS) {
       const file = toolSettingsPath(tool, { project: true, cwd, home });
       const dry = await run(["setup", tool, "--project", "--dry-run"]);
       assert.equal(dry.code, 0, tool);
@@ -2912,7 +2915,7 @@ test("the Guard package reads nothing from outside its own folder, so a packed c
   }
   assert.deepEqual(outside, []);
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(pkg.version, "0.1.5");
+  assert.equal(pkg.version, "0.1.6");
   assert.equal(pkg.bin["clotr-mcp"], "bin/clotr-mcp.js");
   assert.ok(pkg.files?.includes("dist"), "the engine bundle must ship in the package");
 });
@@ -2924,7 +2927,7 @@ test("Guard prints its package version beside the engine version from the bundle
   const engineVersion = header[1].split(".").slice(0, 3).join(".");
   const version = spawnSync(process.execPath, [script, "--version"], { encoding: "utf8" });
   assert.equal(version.status, 0, version.stderr);
-  assert.equal(version.stdout.trim(), `clotr-guard 0.1.5, engine ${engineVersion}`);
+  assert.equal(version.stdout.trim(), `clotr-guard 0.1.6, engine ${engineVersion}`);
 });
 
 test("the Guard npm package declares its public pages and includes the license", () => {

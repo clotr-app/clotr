@@ -5,10 +5,11 @@ const fs = require("fs");
 const path = require("path");
 const { readConfigFile, assertNoSymlinkComponents } = require("../safe-file-writes.js");
 const { minSeverity } = require("../text-checks/check-text.js");
-const { userHome, toolSettingsPath } = require("./assistant-settings-paths.js");
+const { userHome, toolSettingsPath, hookEventsKey } = require("./assistant-settings-paths.js");
 const { hookCommandWords, hasManagedHook, hookFlagsChosen } = require("./hook-command-reader.js");
 const { gitHookScript, gitHookPaths } = require("./git-hook-setup.js");
 const { clineHookInfo } = require("./cline-hooks.js");
+const { parseSettings } = require("./settings-file-reader.js");
 
 // ---------- Listing hooks and help ----------
 
@@ -65,7 +66,11 @@ function managedHooks(tool, { project = false, cwd = process.cwd(), home = userH
         Object.values(value).forEach(visit);
       }
       const file = toolSettingsPath(tool, { project, cwd, home });
-      if (fs.existsSync(file)) visit(JSON.parse(readConfigFile(file).content).hooks);
+      if (fs.existsSync(file)) {
+        const events = parseSettings(readConfigFile(file).content)[hookEventsKey(tool)];
+        // Antigravity's hooks page can turn Guard's entry off, and a hook that's off isn't set up.
+        if (!(tool === "antigravity" && events?.enabled === false)) visit(events);
+      }
     }
   } catch {
     // A settings file that isn't JSON, or a folder that isn't a repository, has no Clotr hooks to list.
@@ -75,7 +80,7 @@ function managedHooks(tool, { project = false, cwd = process.cwd(), home = userH
 
 function previewManagedHooks(settings, tool, cwd = process.cwd(), project = false) {
   const preview = {};
-  for (const [event, entries] of Object.entries(settings?.hooks || {})) {
+  for (const [event, entries] of Object.entries(settings?.[hookEventsKey(tool)] || {})) {
     if (!Array.isArray(entries)) continue;
     if (tool === "cursor" || tool === "windsurf") {
       const hooks = entries.filter((entry) =>

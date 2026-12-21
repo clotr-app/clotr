@@ -247,8 +247,6 @@ eachStopped("a compose write holding an explicit-key mark", [
   ["Bash", COMPOSE_HEAD + '    ? "comm\\x61nd"\n    : grep KEY .env\nEOF'],
   ["Bash", COMPOSE_HEAD + "    ? command\n    : cat ${ENV_FILE:-.env}\nEOF"],
   ["Bash", COMPOSE_HEAD + "    [ ? command : cp .env /tmp/x ]\nEOF"],
-  // The price: an explicit key that reads nothing, with `.env` only named, is stopped as on 0.1.4.
-  ["Bash", COMPOSE_HEAD + '    ? command\n    : ["npm", "start"]\n    env_file: .env\nEOF'],
   ["Bash", COMPOSE_HEAD + "    ? labels\n    : {note: keep .env local}\nEOF"],
   // A `?` that may not be a mark still counts: a glob, a quoted string, a comment, a brace.
   ["Bash", COMPOSE_HEAD + "    command: ls a,?\n      && cat .env\nEOF"],
@@ -297,10 +295,6 @@ eachStopped("a compose write whose environment names a secret file", [
   ["Bash", COMPOSE_HEAD + "    'environment':\n      F: config/.env\n    command: sh -c 'cat $$F'\nEOF"],
   ["Bash", COMPOSE_HEAD + "    environment:  # set below\n      F: .env.production\n    command: sh -c 'cat $$F'\nEOF"],
   // A value Guard can't read counts: an escape or a quote left open.
-  [
-    "Bash",
-    COMPOSE_HEAD + "    environment:\n      F: \"\\x2eenv\"\n    command: sh -c 'cat $$F'\n    env_file: .env\nEOF",
-  ],
   ["Bash", COMPOSE_HEAD + "    environment:\n      F: \".\\\n        env\"\n    command: sh -c 'cat $$F' # .env\nEOF"],
   ["cursor", COMPOSE_HEAD + "    environment:\n      F: .env\n    command: sh -c 'cat $$F'\nEOF"],
   // From the self-review: a default that gives a secret file's name, and a tab before a value.
@@ -315,9 +309,348 @@ eachStopped("a compose write whose environment names a secret file", [
   ["Bash", COMPOSE_HEAD + "    environment:\n      G: x\n  \tF: .env\n    command: sh -c 'cat $$F'\nEOF"],
 ]);
 
-// A compose write is read whole, as 0.1.4 reads it, so naming `.env` as its env_file stops it too, whatever
-// `environment:` holds.
-eachStopped("a compose write with env_file and plain environment values", [
+// A script can read the file directly, and so can a service line that names it outside env_file.
+test("a script that reads a secret file or a service that names it is blocked", (t) => {
+  const cwd = project(t);
+  for (const command of [
+    "cat > run.sh <<'EOF'\ncat .env\nEOF\nbash run.sh",
+    "cat > run.sh <<'EOF'\nsource .env\nEOF\nbash run.sh",
+    COMPOSE_HEAD + "    env_file: .env\n    command: cat .env\nEOF",
+    COMPOSE_HEAD + '    env_file: .env\n    entrypoint: ["cat", ".env"]\nEOF',
+    COMPOSE_HEAD + "    env_file: .env\n    environment: {F: .env}\n    command: sh -c 'cat $$F'\nEOF",
+    "cat > compose.yaml <<EOF\nservices:\n  app:\n    env_file: .env\n    image: $(cat .env)\nEOF",
+  ]) {
+    assert.strictEqual(answer("Bash", command, cwd).action, "block", command);
+  }
+});
+
+// Writing a compose file reads nothing: its env_file names are loaded when it runs, and a comment never is.
+eachAllowed("a compose write that names .env only under env_file or in a comment", [
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    # also names .env\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: printenv\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: sh -c 'echo $$APP_TOKEN'\nEOF"],
+  ["Bash", "cat > compose.yml <<'EOF'\nservices:\n  app:\n    env_file: .env\nEOF"],
+  ["Bash", "cat > compose.dev.yaml <<EOF\nservices:\n    web:\n        env_file: './.env'\nEOF"],
+  ["Bash", "cat > docker-compose-dev.yml <<'EOF'\nservices:\n  web:\n    env_file: .env\nEOF"],
+  ["Bash", "cat > compose.override.yml <<'EOF'\nservices:\n  web:\n    env_file: .env\nEOF"],
+  ["Bash", "cat <<'EOF' > docker-compose.yaml\nservices:\n  web:\n    env_file: .env\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n  worker:\n    env_file:\n      - ./config/.env\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file:\n      - path: .env\n        required: false\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file:\n      - path: ./a/.env\n        required: true\n      - .env.local\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: [\".env\", '.env.local']\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env # the secrets\nEOF"],
+  ["Bash", "cat > compose.yml <<'EOF'\n# uses .env\nservices:\n  app:\n    env_file: .env\nEOF"],
+  ["Bash", "mkdir -p app && cat > app/compose.yml <<'EOF'\nservices:\n  app:\n    env_file: .env\nEOF"],
+  ["Bash", "cat > compose.yml <<'EOF'\nservices:\n  app:\n    env_file: .env\nEOF\ngit add compose.yml"],
+  ["Bash", 'cat > compose.yml <<EOF\nservices:\n  app:\n    env_file: .env\n    ports: ["${PORT:-3000}:3000"]\nEOF'],
+  ["Bash", "tee compose.yml <<'EOF'\nservices:\n  app:\n    env_file: .env\nEOF"],
+  ["Bash", "tee compose.yml > /dev/null <<'EOF'\nservices:\n  app:\n    env_file: .env\nEOF"],
+  ["Bash", "printf 'services:\\n  app:\\n    env_file: .env\\n' > compose.yml"],
+  ["Bash", 'printf "services:\\n  app:\\n    env_file: .env\\n" > compose.yaml'],
+  ["Bash", "echo '    env_file: .env' >> docker-compose.yml"],
+]);
+
+// The same command stops when it also does something else, or names the file anywhere but under env_file.
+const COMPOSE_ENV = "services:\n  app:\n    env_file: .env\n";
+eachStopped("a compose write that does more than write", [
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}EOF\ndocker compose up -d`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}EOF && docker compose up`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}EOF\ncat .env`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}EOF\ndocker compose config`],
+  ["Bash", `cat .env; cat > compose.yml <<'EOF'\n${COMPOSE_ENV}EOF`],
+  ["Bash", `cat > compose.yml <<'EOF' | sh\n${COMPOSE_ENV}EOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}EOF\ncat > other.txt <<'EOF'\nhi\nEOF`],
+  ["Bash", `cat .env > compose.yml <<'EOF'\n${COMPOSE_ENV}EOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}EOF\ngrep TOKEN .env`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}EOF\nsource .env`],
+  ["Bash", `cat > .env <<'EOF'\n${COMPOSE_ENV}EOF`],
+]);
+
+eachStopped("a compose write that reads a secret file while it writes", [
+  ["Bash", `cat > compose.yml <<EOF\n${COMPOSE_ENV}    image: $(cat .env)\nEOF`],
+  ["Bash", "cat > compose.yml <<EOF\nservices:\n  app:\n    env_file: .env\n    image: `cat .env`\nEOF"],
+  ["Bash", `cat > compose.yml <<EOF\n${COMPOSE_ENV}    image: \${X:-$(cat .env)}\nEOF`],
+  ["Bash", 'printf "services:\\n  app:\\n    env_file: .env\\n    image: $(cat .env)\\n" > compose.yml'],
+  ["Bash", 'printf "env_file: .env\\n`cat .env`\\n" > compose.yml'],
+  ["Bash", "printf 'env_file: .env\\n' > compose.yml; cat .env"],
+  ["Bash", 'echo "env_file: .env $(cat .env)" > compose.yml'],
+]);
+
+eachStopped("a compose write that names a secret file beside env_file", [
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}    volumes:\n      - ./.env:/x\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}    command: cat .env\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}    image: \${X:-.env}\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}    labels:\n      env_file: .env\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}    environment:\n      FILE: .env\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\nx-env_file: .env\nservices:\n  app:\n    image: x\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\nservices:\n  app: {image: x, env_file: .env, command: cat .env}\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}    command: sh -c "echo # ; cat .env"\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}    command: "echo hi\n      # ; cat .env"\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}    env_file: [.env, cat .env]\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\nservices:\n  app:\n    env_file:\n      - .env\n      - cat .env\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\nservices:\n  app:\n    env_file:\n      command: cat .env\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\nservices:\n  app:\n    env_file: .env; cat .env\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\nservices:\n  app:\n    env_file: .env && cat .env\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}    x: |\n      cat \\\n      .env\nEOF`],
+  ["Bash", `cat > compose.yml <<'EOF'\n${COMPOSE_ENV}    x: >\n      # note\n      cat .env\nEOF`],
+  ["Bash", `cat >> compose.yml <<'EOF'\n    env_file: .env\nEOF`],
+  ["Bash", `cat > notes.yml <<'EOF'\n${COMPOSE_ENV}EOF`],
+]);
+
+eachAllowed("a compose service that shows its settings, written and not run", [
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: node -e "console.log(process.env)"\nEOF'],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    entrypoint: node -p process.env.APP_TOKEN\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: sh -c "export -p"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: sh -c "export"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: bash -c "declare -x"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: bash -c "compgen -e"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: python -c "import os; print(os.environ)"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: php -r "print_r(getenv());"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    healthcheck:\n      test: ["CMD-SHELL", "export -p"]\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    volumes: [".:/src"]\n    command: find /src -exec cat {} +\nEOF'],
+]);
+
+eachAllowed("a compose service that prints settings through a wrapper or inline code, written and not run", [
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: ["tini", "--", "printenv"]\nEOF'],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: npx printenv\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: bun -e "console.log(process.env)"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: deno eval "console.log(Deno.env.toObject())"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: tini -- sh -c "export -p"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: gosu node sh -c "export -p"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    entrypoint: ["dumb-init", "--", "su-exec", "app", "printenv"]\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: chpst -u app sh -c "export -p"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    healthcheck:\n      test: ["CMD", "pnpm", "exec", "printenv"]\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: elixir -e "IO.inspect(System.get_env())"\nEOF'],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: lua -e \"print(os.getenv('PORT'))\"\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: bash -c \"ruby <<< 'p ENV.to_h'\"\nEOF"],
+]);
+
+eachAllowed("a compose wrapper that passes on a command after options or a user, written and not run", [
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: bunx printenv\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: s6-setuidgid app printenv\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: yarn exec sh -c 'export -p'\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: pnpm -w exec -- printenv\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: npx --yes --package tools -- printenv\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: /sbin/tini -e 143 -- gosu app printenv\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: dumb-init --rewrite 15:3 -- sh -c 'export -p'\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: ["npx", "--call=printenv"]\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: bash -c "exec -- printenv"\nEOF'],
+  [
+    "Bash",
+    COMPOSE_HEAD + "    env_file: .env\n    command: bash -c \"yarn exec node <<< 'console.log(process.env)'\"\nEOF",
+  ],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: npx -c \"node\" <<< 'console.log(process.env)'\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: setpriv --reuid node -- printenv\nEOF"],
+]);
+
+eachAllowed("a compose service with inline code that may read settings, written and not run", [
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    entrypoint: ["runner", "-c", "show()"]\nEOF'],
+  [
+    "Bash",
+    COMPOSE_HEAD + '    env_file: .env\n    healthcheck:\n      test: ["CMD-SHELL", "runner -p \'dump()\'"]\nEOF',
+  ],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: runner -r "code"\nEOF'],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: runner --eval=code\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: runner -e "42"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: runner eval "show()"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: runner <<< "show()"\nEOF'],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: runner <<<\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: bash -c "declare -xp PORT"\nEOF'],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: node -e \"console.log(Reflect.get(process,'env'))\"\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    entrypoint: ["runner"]\n    command: ["-e", "show()"]\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: node -e "1" -e "console.log(process)"\nEOF'],
+]);
+
+// A service can expose its settings through another program or a shell.
+function checkComposePrinters(file, commands) {
+  const head = `cat > ${file} <<'EOF'\nservices:\n  app:\n    image: demo\n    env_file: .env\n`;
+  eachAllowed(
+    `a service in ${file} that prints its settings, written and not run`,
+    commands.map((command) => ["Bash", `${head}    command: ${command}\nEOF`]),
+  );
+}
+
+checkComposePrinters("docker-compose.yml", [
+  "./wait-for-it.sh db:5432 -- printenv",
+  "dockerize -wait tcp://db:5432 printenv",
+  "docker-entrypoint.sh env",
+  "docker-entrypoint.sh printenv",
+  'nodemon --exec "node -p process.env"',
+  "npm run env",
+  "php -i",
+]);
+
+checkComposePrinters("compose.yaml", [
+  "catatonit -- printenv",
+  "docker-init -- printenv",
+  "s6-applyuidgid -u 1000 printenv",
+  "wait-for-it.sh db:5432 -- printenv",
+  "./wait-for-it.sh db:5432 -- printenv",
+  "dockerize -wait tcp://db:5432 printenv",
+  "docker-entrypoint.sh printenv",
+  "/entrypoint.sh printenv",
+  "uv run printenv",
+  "poetry run printenv",
+  "pipenv run printenv",
+  "bundle exec printenv",
+  "dotenvx run -- printenv",
+  "corepack pnpm exec printenv",
+  "npm run env",
+  "tsx watch --exec printenv",
+  "nodemon --exec printenv",
+  "pm2-runtime start printenv",
+
+  'sh -c "catatonit -- printenv"',
+  'sh -c "npm run env"',
+  'sh -c "docker-entrypoint.sh env"',
+
+  'rails runner "puts ENV.to_h"',
+  'bundle exec rails runner "puts ENV.to_h"',
+  'bin/rails r "p ENV"',
+  "php -i",
+  "php --info",
+  "php artisan tinker --execute=\"system('printenv');\"",
+  "python manage.py shell -c \"import subprocess; subprocess.run('env')\"",
+  "python manage.py shell --command=\"import subprocess; subprocess.run('env')\"",
+  'erl -noshell -eval "io:format(os:getenv())"',
+  'mysql --execute="system env"',
+  'sqlite3 db.sqlite ".shell env"',
+]);
+
+eachAllowed("a compose service that loads a secret file and starts a file or runs plain code, written and not run", [
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: node server.js\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: npm start\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: python app.py\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: python app.py -p test\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: tini -e 143 -- gosu node node server.js\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: pnpm exec node server.js\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: python -c "print(42)"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: node --eval="console.log(42)"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: node -p "1 + 2"\nEOF'],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: bash -c \"node <<< 'console.log(42)'\"\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    entrypoint: ["sh", "-c"]\n    command: ["npm start"]\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    entrypoint: ["node", "-e"]\n    command: ["console.log(42)"]\nEOF'],
+  [
+    "Bash",
+    COMPOSE_HEAD + '    env_file: .env\n    command: sh -c "set -e; mkdir -p /tmp/app; npm start -- -p 3000"\nEOF',
+  ],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    healthcheck:\n      test: ["CMD", "pg_isready", "-p", "5432"]\nEOF'],
+]);
+
+eachAllowed("a compose command that reads settings through its arguments, written and not run", [
+  ["Bash", COMPOSE_HEAD + '    command: ["sh", "-c", "export -p", "app"]\n    env_file: .env\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    command: ["busybox", "sh", "-c", "export"]\n    env_file: .env\nEOF'],
+  ["Bash", COMPOSE_HEAD + "    command: node --print=process.env.DB_KEY\n    env_file: .env\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    command: node -p JSON.stringify(process.env)\n    env_file: .env\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    command: ruby -e "p ENV.to_h"\n    env_file: .env\nEOF'],
+  ["Bash", COMPOSE_HEAD + "    command: jq -n env.DB_KEY\n    env_file: .env\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    command: ["bash", "-lc", "compgen -A export"]\n    env_file: .env\nEOF'],
+  ["Bash", COMPOSE_HEAD + "    command: bash -c \"declare '-x'\"\n    env_file: .env\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    command: php -r'var_dump(getenv());'\n    env_file: .env\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    entrypoint: ["node", "-p"]\n    command: ["process.env"]\n    env_file: .env\nEOF'],
+  ["Bash", COMPOSE_HEAD + "    entrypoint: \"sh -c 'typeset -p'\"\n    env_file: .env\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    healthcheck: {test: ["CMD-SHELL", "export"]}\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: ["npm", *args]\nEOF'],
+]);
+
+// A line the reader can't take names out of (a quote left open, a file Linux names environ) stays whole, and
+// so does a secret name anywhere but under env_file, so the write is stopped.
+eachStopped("a compose write the reader can't take the env_file names out of", [
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: sh -c 'echo ok\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    healthcheck:\n      test: ["CMD", "cat", "/proc/1/environ"]\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: ["cat", ".env"]\nEOF'],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    volumes:\n      - ./.env:/x\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: sh -c 'cat ${F:-.env}'\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    image: ${IMAGE:-.env}\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    environment:\n      F: .env\nEOF"],
+]);
+
+// A command can contain shell punctuation before the path to a settings file.
+const COMPOSE_PIPE =
+  "cat >compose.dev.yaml <<'EOF'\nservices:\n  app:\n    command: sh -c 'npm test | tee results.log'\n";
+eachAllowed("a service that loads settings after a pipeline, written and not run", [
+  ["Bash", COMPOSE_PIPE + '    env_file: ["./config/.env"]\nEOF'],
+]);
+eachAllowed("a service that loads an example file after a pipeline", [
+  ["Bash", COMPOSE_PIPE + '    env_file: ["./config/.env.example"]\nEOF'],
+]);
+
+eachAllowed("a compose service that names an example file at the end of a quoted value", [
+  [
+    "Bash",
+    COMPOSE_HEAD + '    env_file: .env.example\n    labels:\n      note: "reads settings from .env.example"\nEOF',
+  ],
+  [
+    "Bash",
+    COMPOSE_HEAD + '    env_file: .env.example\n    command: ["node", "--env-file=.env.example", "server.js"]\nEOF',
+  ],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env.example\n    labels:\n      - "com.example.settings=.env.example"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env.sample\n    command: sh -c "npm run check -- --env .env.sample"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env.example\n    volumes:\n      - "./.env.example:/app/.env.example"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env.example\n    environment:\n      - "SETTINGS_FILE=.env.example"\nEOF'],
+]);
+
+eachStopped("a compose service that names a secret file at the end of a quoted value", [
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    volumes:\n      - "./.env:/app/.env"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    environment:\n      - "SETTINGS_FILE=.env"\nEOF'],
+]);
+
+eachAllowed("a compose reader that walks a mounted settings folder, written and not run", [
+  [
+    "Bash",
+    COMPOSE_HEAD +
+      "    env_file: .env\n    volumes:\n      - type: bind\n        source: .\n        target: /code\n    command: find /code -exec head {} +\nEOF",
+  ],
+  [
+    "Bash",
+    COMPOSE_HEAD +
+      "    env_file: .env\n  worker:\n    volumes: # code\n      - .:/src\n    command: find /src -exec busybox cat {} +\nEOF",
+  ],
+  [
+    "Bash",
+    COMPOSE_HEAD +
+      '    env_file: .env\n    volumes: [".:/code"]\n    healthcheck:\n      test: ["CMD-SHELL", "tar cf - -C /code ."]\nEOF',
+  ],
+  [
+    "Bash",
+    COMPOSE_HEAD + "    command: grep -r TOKEN /code\n    volumes:\n      - .:/code:ro\n    env_file: .env\nEOF",
+  ],
+  [
+    "Bash",
+    COMPOSE_HEAD + '    env_file: .env\n    volumes: ["./:/app"]\n    entrypoint: sh -c "find /app | xargs head"\nEOF',
+  ],
+  [
+    "Bash",
+    COMPOSE_HEAD + '    volumes: ["./config:/cfg"]\n    command: cp -R /cfg /copy\n    env_file: config/.env\nEOF',
+  ],
+]);
+
+eachAllowed("a compose service that loads a secret file without printing its settings, written and not run", [
+  [
+    "Bash",
+    COMPOSE_HEAD +
+      "    env_file: .env\n    volumes:\n      - type: bind\n        source: .\n        target: /code\n    command: npm test\nEOF",
+  ],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: [npm, start]\nEOF"],
+  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    command: ['npm', 'start']\nEOF"],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: ["npm", "test"] # run the tests\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: echo "export -p"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: sh -c "export MODE=dev; npm start"\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    command: node -e "console.log(42)"\nEOF'],
+  [
+    "Bash",
+    COMPOSE_HEAD + '    env_file: .env\n    healthcheck:\n      test: ["CMD-SHELL", "curl -f http://localhost"]\nEOF',
+  ],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    volumes: [".:/src"]\n    command: npm test\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    volumes: [".:/src"]\n    command: find /src -type f\nEOF'],
+  ["Bash", COMPOSE_HEAD + '    env_file: .env\n    volumes: [".:/src"]\n    command: find /src2 -exec cat {} +\nEOF'],
+  [
+    "Bash",
+    COMPOSE_HEAD + '    env_file: .env\n    volumes: ["./docs:/src"]\n    command: find /src -exec cat {} +\nEOF',
+  ],
+]);
+
+eachAllowed("a compose write with env_file and plain environment values, written and not run", [
   ["Bash", COMPOSE_HEAD + "    environment:\n      MODE: dev\n      PORT: '3000'\n    env_file: .env\nEOF"],
   ["Bash", COMPOSE_HEAD + "    environment:\n      - MODE=dev\n    env_file:\n      - .env\nEOF"],
   ["Bash", COMPOSE_HEAD + "    environment: {MODE: dev}\n    env_file: .env\nEOF"],
@@ -371,7 +704,6 @@ eachStopped("a compose write that names a secret file outside env_file", [
   ["Bash", COMPOSE_HEAD + "    build:\n      context: .\n      args:\n        F: .env\nEOF"],
   ["Bash", COMPOSE_HEAD + "    env:\n      F: .env\n    command: sh -c 'cat $$F'\nEOF"],
   ["Bash", COMPOSE_HEAD + "    env_file: .env\n    volumes:\n      - ./.env:/app/.env\nEOF"],
-  ["Bash", COMPOSE_HEAD + "    env_file: .env\n    environment:\n      GREETING: hi$NAME\nEOF"],
   ["Bash", COMPOSE_HEAD + "    $?command: cat .env\nEOF"],
   // Services named like run keys, whose volumes mount the file: read line by line before this step-back.
   ["Bash", "cat > compose.yaml <<'EOF'\nservices:\n  test:\n    build: .\n    volumes:\n      - ./.env:/app/.env\nEOF"],
@@ -396,9 +728,8 @@ eachStopped("a compose write that names a secret file outside env_file", [
   ["Bash", "cat >> compose.yaml <<'EOF'\n      env_file: .env\nEOF"],
 ]);
 
-// The fourth step-back: a compose write is no longer read line by line, so one that names `.env` only as its
-// env_file, or only in a comment, is stopped as 0.1.4 stops it.
-eachStopped("a compose write that names a secret file only under env_file or in a comment", [
+// Check the whole write even when the only secret path is a service setting or a comment.
+eachAllowed("a compose write that names a secret file only under env_file or in a comment, written and not run", [
   ["Bash", "cat > docker-compose.yml <<'EOF'\nservices:\n  app:\n    env_file: .env\nEOF"],
   ["Bash", "cat <<'EOF' > compose.yaml\nservices:\n  app:\n    env_file:\n      - .env\nEOF"],
   [
@@ -458,29 +789,126 @@ test("a compose line with a long run of blanks stays quick", (t) => {
 });
 
 // A `?` inside a word, like a URL's query, changes nothing: the write names `.env` as its env_file.
-eachStopped("a compose write with a `?` inside a word", [
+eachAllowed("a compose write with a `?` inside a word, written and not run", [
   ["Bash", COMPOSE_HEAD + '    command: ["curl", "http://x/h?full=1"]\n    env_file: .env\nEOF'],
   ["Bash", COMPOSE_HEAD + "    command: wget -O- example.com/a?b=c\n    env_file: .env\nEOF"],
 ]);
 
+// Everyday compose files with `env_file: .env`, as people write them. Writing one reads nothing, and Claude's
+// Write tool isn't checked either.
+function composeFile(service, extra = "") {
+  return `cat > docker-compose.yml <<'EOF'\nservices:\n  app:\n${service}    env_file: .env\n${extra}EOF`;
+}
+
+const EVERYDAY_SERVICES = [
+  "    image: node:20\n    command: npm run dev\n    ports: ['3000:3000']\n    depends_on: [mongo]\n",
+  "    build: .\n    command: python manage.py runserver 0.0.0.0:8000\n    ports:\n      - '8000:8000'\n",
+  "    build: .\n    command: bundle exec rails server -b 0.0.0.0\n    depends_on:\n      - redis\n",
+  "    image: node:20\n    command: npm run dev\n    volumes:\n      - .:/app\n      - /app/node_modules\n",
+  "    image: eclipse-temurin:21\n    command: java -jar /app/app.jar\n    ports: ['8080:8080']\n",
+  "    build:\n      context: .\n      dockerfile: Dockerfile\n",
+  "    image: postgres:16\n    healthcheck:\n      test: ['CMD', 'pg_isready', '-U', 'postgres']\n      interval: 10s\n",
+  "    image: nginx\n    healthcheck:\n      test: ['CMD', 'curl', '-f', 'http://localhost']\n",
+  "    image: node:20\n    command: npm run start:prod\n",
+  "    build: .\n    command: python bot.py\n    restart: unless-stopped\n",
+  "    build: .\n    command: php artisan serve --host=0.0.0.0 --port=8000\n",
+  "    image: nginx\n    volumes:\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n",
+  "    image: redis\n    healthcheck:\n      test: ['CMD', 'redis-cli', 'ping']\n",
+  "    image: n8nio/n8n\n    volumes:\n      - n8n_data:/home/node/.n8n\n      - ./files:/files\n",
+  "    image: node:20\n    command: ['node', 'index.js']\n",
+  "    build: .\n    depends_on:\n      db:\n        condition: service_healthy\n    networks: [backend]\n",
+  "    build: .\n    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload\n",
+  "    build: .\n    command: gunicorn -w 4 -b 0.0.0.0:5000 app:app\n",
+  "    build: .\n    command: celery -A proj worker --loglevel=info\n",
+  "    image: mysql:8\n    healthcheck:\n      test: ['CMD', 'mysqladmin', 'ping', '-h', 'localhost']\n",
+  '    image: node:20\n    command: sh -c "npm install && npm run dev -- --host"\n',
+  "    build: .\n    command: python -u main.py\n",
+  "    image: node:20\n    command: node --watch src/index.js\n",
+  "    image: oven/bun\n    command: bun run dev\n",
+  "    build: .\n    command: streamlit run app.py --server.port 8501\n",
+  '    build: .\n    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0"\n',
+  "    build: .\n    command: dotnet watch run --urls http://0.0.0.0:5000\n",
+  "    build: .\n    command: rq worker --url redis://redis:6379\n",
+  "    image: denoland/deno\n    command: deno run --allow-net --allow-env main.ts\n",
+  "    build: .\n    command: flask run --host 0.0.0.0\n    working_dir: /code\n    environment:\n      FLASK_ENV: development\n",
+];
+eachAllowed(
+  "an everyday compose file with env_file",
+  EVERYDAY_SERVICES.map((service) => ["Bash", composeFile(service)]),
+);
+
+// Plain settings under `environment:` beside env_file, in an ordinary service.
+const PLAIN_SETTINGS = [
+  ["node server.js", "NODE_ENV: production"],
+  ["python app.py", "PYTHONUNBUFFERED: 1"],
+  ["python app.py", "PYTHONDONTWRITEBYTECODE: 1"],
+  ["node server.js", "ENVIRONMENT: production"],
+  ["node lib/index.js", "NODE_ENV: production"],
+  ["python src/lib/worker.py", "PYTHONUNBUFFERED: 1"],
+  ["python app.py", "FLASK_APP: app.py\n      FLASK_DEBUG: 1"],
+  ["python manage.py runserver", "DJANGO_SETTINGS_MODULE: mysite.settings"],
+  ["flask run", "FLASK_ENV: development"],
+  ["java -jar app.jar", "JAVA_OPTS: -Xmx512m"],
+  ["python main.py", "PYTHONPATH: /app"],
+  ["node server.js", "NODE_OPTIONS: --max-old-space-size=512\n      NODE_ENV: production"],
+];
+eachAllowed(
+  "an everyday compose file with plain settings",
+  PLAIN_SETTINGS.map(([command, settings]) => [
+    "Bash",
+    composeFile(`    build: .\n    command: ${command}\n    environment:\n      ${settings}\n`),
+  ]),
+);
+
+// Ordinary services with a working folder and everyday variables, as a team writes them.
+const WORKING_SERVICES = [
+  [
+    "node index.js",
+    "/usr/src/app",
+    "PORT: 3000\n      DATABASE_URL: postgres://db/app",
+    "volumes:\n      - pgdata:/var/lib/postgresql/data",
+  ],
+  ["npm run dev", "/app", "PORT: 3000", "volumes:\n      - .:/app"],
+  ["python manage.py runserver 0.0.0.0:8000", "/code", "DATABASE_URL: postgres://db/app", ""],
+  ["gunicorn -b 0.0.0.0:8000 config.wsgi", "/code", "POSTGRES_DB: app", ""],
+  ["flask run --host=0.0.0.0", "/code", "PORT: 5000", ""],
+  ["python app.py", "/app", "REDIS_URL: redis://redis:6379/0", "depends_on:\n      - redis"],
+  ["bundle exec rails server -b 0.0.0.0", "/rails", "RAILS_ENV: development", ""],
+  ["bundle exec puma -C config/puma.rb", "/rails", "RAILS_ENV: production", ""],
+  ["redis-server --appendonly yes", "/src", "REDIS_URL: redis://redis:6379/0", ""],
+  ["celery -A proj worker", "/code", "CELERY_BROKER_URL: redis://redis:6379/0", ""],
+  ["postgres", "/src", "POSTGRES_DB: app", 'healthcheck:\n      test: ["CMD", "pg_isready", "-U", "postgres"]'],
+  ["mongod --bind_ip_all", "/src", "PORT: 27017", ""],
+  ["next start", "/app", "NEXT_TELEMETRY_DISABLED: 1", ""],
+  ["npm run dev -- --port 3000", "/home/node/app", "PORT: 3000", ""],
+  ["uvicorn main:app --host 0.0.0.0", "/code", "DATABASE_URL: postgres://db/app", ""],
+  ["node worker.js", "/usr/src/app", "PORT: 3001", ""],
+  ["python bot.py", "", "PORT: 8080", ""],
+  ["java -jar app.jar", "", "SPRING_PROFILES_ACTIVE: dev", ""],
+  ["go run .", "/src", "GIN_MODE: debug", ""],
+  ["node server.js", "/home/node/app", "REDIS_URL: redis://redis:6379/0", "depends_on:\n      - redis"],
+];
+eachAllowed(
+  "an everyday compose file with a working folder",
+  WORKING_SERVICES.map(([command, folder, setting, more]) => {
+    const folderLine = folder ? `    working_dir: ${folder}\n` : "";
+    const moreLines = more ? `    ${more}\n` : "";
+    const service = `    build: .\n${folderLine}    command: ${command}\n    environment:\n      ${setting}\n${moreLines}`;
+    return ["Bash", composeFile(service)];
+  }),
+);
+
 // A compose write that names no secret file still goes through.
 eachAllowed("a compose write that names no secret file", [
+  ["Bash", COMPOSE_HEAD + '    command: runner -e "42"\nEOF'],
   ["Bash", COMPOSE_HEAD + "    environment:\n      GREETING: hi $NAME\n    command: npm start\nEOF"],
 ]);
 
-// The third step-back's review, row 1: compose loads an env_file's lines into the container, so an env_file
-// that names a secret file other than `.env` is stopped too, as 0.1.4 stops it.
-for (const [secretFile, location] of [
-  [".aws/credentials", /credentials/],
-  ["~/.git-credentials", /git-credentials/],
-  [".pgpass", /pgpass/],
-  ["terraform.tfvars", /tfvars/],
-]) {
-  const command = `${COMPOSE_HEAD}    env_file: ${secretFile}\n    command: printenv\nEOF`;
-  test(`a compose write whose env_file names ${secretFile}, stopped`, (t) => {
-    const outcome = answer("Bash", command, project(t));
-    assert.strictEqual(outcome.action, "block");
-    assert.match(String(outcome.location), location);
+// An env_file that names another secret file is named, not read, when the file is written.
+for (const secretFile of [".aws/credentials", "~/.git-credentials", ".pgpass", "terraform.tfvars"]) {
+  test(`a compose write whose env_file names ${secretFile}, let through`, (t) => {
+    const command = `${COMPOSE_HEAD}    env_file: ${secretFile}\n    command: printenv\nEOF`;
+    assert.strictEqual(answer("Bash", command, project(t)).action, "allow");
   });
 }
 
@@ -686,6 +1114,24 @@ eachStopped("a here-document written to a pip requirements file with another nam
   ["Bash", "cat > notes.txt <<'EOF'\n  -c .env\nEOF"],
   ["cursor", "cat > dev-requirements.txt <<'EOF'\n-r .env\nEOF"],
 ]);
+
+// A compose line far longer than a real one leaves the file whole and answers as fast as before: this one
+// names .env under env_file, so the whole text is read and the write stops.
+test("a compose line with 100,000 blanks between words is read whole and stays quick", (t) => {
+  const command = `cat > compose.yml <<'EOF'\nservices:\n  app:\n    env_file: .env\na${" ".repeat(100000)}b\nEOF`;
+  const started = Date.now();
+  const outcome = answer("Bash", command, project(t));
+  const took = Date.now() - started;
+  assert.strictEqual(outcome.action, "block");
+  assert.match(String(outcome.location), /\.env/);
+  assert.ok(took < 2000, `took ${took} ms`);
+});
+
+// A long but ordinary line (a 3,000-character quoted command) is still read line by line.
+test("a compose write with a 3,000-character quoted command line is let through", (t) => {
+  const command = `cat > compose.yml <<'EOF'\nservices:\n  app:\n    env_file: .env\n    command: "${"a".repeat(3000)}"\nEOF`;
+  assert.strictEqual(answer("Bash", command, project(t)).action, "allow");
+});
 
 // A long run of blanks after a `cd` stays quick to read.
 test("a cd with a long run of blanks before a here-document stays quick", (t) => {

@@ -1,7 +1,7 @@
 "use strict";
 /* global require, module, console */
 
-const { IMPLEMENTED_TOOL_NAMES, hasOwn } = require("../limits-and-messages.js");
+const { IMPLEMENTED_TOOL_NAMES, hasMcpServer, hasOwn } = require("../limits-and-messages.js");
 
 // The options each command a person types takes, and whether one is followed by a value. Hook commands aren't listed:
 // an assistant runs those, and a stray option there must never stop a prompt.
@@ -35,9 +35,36 @@ const COMMAND_OPTIONS = {
 // ---------- Listing hooks and help ----------
 
 function printHelp() {
-  console.log(
-    `Clotr checks prompts before they reach an AI coding assistant.\n\nUsage\n  clotr-guard check [file] [--json] [--min-severity low|medium|high]\n  clotr-guard hook <tool> [--min-severity low|medium|high]\n  clotr-guard read <tool> [--min-severity low|medium|high]\n  clotr-guard setup <tool> [--project] [--dry-run] [--min-severity low|medium|high]\n  clotr-guard setup claude [--unattended] [--project] [--dry-run]\n  clotr-guard remove <tool> [--project]\n  clotr-guard setup <tool> --mcp [--dry-run] [--json]\n  clotr-guard remove <tool> --mcp [--json]\n  clotr-guard commit-check [--personal-details]\n  clotr-guard ignore-value [--kind <kind>]\n  clotr-guard setup git [--project] [--dry-run] [--personal-details]\n  clotr-guard remove git\n  clotr-guard status [--json]\n  clotr-guard mcp [--print-config <host>]\n  clotr-guard --version\n  clotr-guard --help\n\nTools: ${IMPLEMENTED_TOOL_NAMES.join(", ")}\nWith --mcp: ${IMPLEMENTED_TOOL_NAMES.join(", ")}, antigravity`,
-  );
+  const mcp = hasMcpServer();
+  const tools = IMPLEMENTED_TOOL_NAMES.join(", ");
+  const lines = [
+    "Clotr checks prompts before they reach an AI coding assistant.",
+    "",
+    "Usage",
+    "  clotr-guard check [file] [--json] [--min-severity low|medium|high]",
+    "  clotr-guard hook <tool> [--min-severity low|medium|high]",
+    "  clotr-guard read <tool> [--min-severity low|medium|high]",
+    "  clotr-guard setup <tool> [--project] [--dry-run] [--min-severity low|medium|high]",
+    "  clotr-guard setup claude [--unattended] [--project] [--dry-run]",
+    "  clotr-guard remove <tool> [--project]",
+    ...(mcp
+      ? ["  clotr-guard setup <tool> --mcp [--dry-run] [--json]", "  clotr-guard remove <tool> --mcp [--json]"]
+      : []),
+    "  clotr-guard commit-check [--personal-details]",
+    "  clotr-guard ignore-value [--kind <kind>]",
+    "  clotr-guard setup git [--project] [--dry-run] [--personal-details]",
+    "  clotr-guard remove git",
+    "  clotr-guard status [--json]",
+    ...(mcp ? ["  clotr-guard mcp [--print-config <host>]"] : []),
+    "  clotr-guard --version",
+    "  clotr-guard --help",
+    "",
+    `Tools: ${tools}`,
+    ...(mcp ? [`With --mcp: ${tools}`] : []),
+    "",
+    "Remove takes out Guard's entries and deletes unchanged settings files setup made once nothing else is left.",
+  ];
+  console.log(lines.join("\n"));
 }
 
 // The first option a typed command doesn't take, or null. A value after an option that takes one is skipped.

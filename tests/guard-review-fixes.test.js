@@ -521,17 +521,21 @@ test("setup then remove on an untouched settings file gives back the same bytes 
   }
 });
 
-test("an empty settings file gets its own message and stays untouched", async (t) => {
+// An empty settings file has no settings yet, so setup works on it and remove gives the empty file back. (It was
+// refused with "it's empty" until 0.1.6; tests/guard-empty-settings.test.js has the rest, for every tool.)
+test("an empty settings file is set up as {} and remove gives the empty file back", async (t) => {
   const cwd = tempDir(t);
   const target = guard.toolSettingsPath("claude", { project: true, cwd });
+  const backup = `${target}.clotr-guard.bak`;
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, "");
-  const result = await runGuard(["setup", "claude", "--project"], { cwd });
-  assert.equal(result.status, 1);
-  assert.deepEqual(result.err, [
-    `Clotr Guard didn't change ${target}: it's empty. Put {} in it or delete it, then run setup again.`,
-  ]);
-  assert.equal(fs.readFileSync(target, "utf8"), "");
+  const setup = await runGuard(["setup", "claude", "--project"], { cwd });
+  assert.equal(setup.status, 0, setup.err.join("\n"));
+  assert.deepEqual(setup.err, []);
+  assert.ok(hasGuardHook(JSON.parse(fs.readFileSync(target, "utf8"))), "Guard's hooks are in the file");
+  assert.equal((await runGuard(["remove", "claude", "--project"], { cwd })).status, 0);
+  assert.equal(fs.readFileSync(target, "utf8"), "", "the empty file is back, byte for byte");
+  assert.equal(fs.existsSync(backup), false, "the backup is taken away");
 });
 
 test("a hooks entry that is a list gets its own message and stays untouched", async (t) => {
