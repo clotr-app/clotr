@@ -48,7 +48,7 @@ test("JetBrains shows its release version and leaves the engine build to the pac
   const build = read("build.gradle.kts");
   const pluginVersion = build.match(/^version = "([^"]+)"/m)?.[1];
   const readme = read("README.md");
-  assert.equal(pluginVersion, "0.1.4");
+  assert.equal(pluginVersion, "0.1.5");
   assert.equal(readme.match(/^Version (\d+\.\d+\.\d+)\.$/m)?.[1], pluginVersion);
   assert.doesNotMatch(readme, /engine \d+\.\d+\.\d+/i);
   assert.match(build, /commandLine\("node", "tools\/engine-bundle\.js", "--out"/);

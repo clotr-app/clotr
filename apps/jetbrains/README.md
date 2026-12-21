@@ -1,6 +1,6 @@
 # Clotr for JetBrains IDEs
 
-Version 0.1.4.
+Version 0.1.5.
 
 After you install Clotr, it flags credentials in open files as you edit.
 Credential checks are on by default, and card, card security code, gift card and bank numbers are checked with them.
