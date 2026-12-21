@@ -1,6 +1,7 @@
 package app.clotr.jetbrains.engine
 
 import com.intellij.openapi.diagnostic.Logger
+import org.jetbrains.annotations.TestOnly
 import org.graalvm.polyglot.Context
 import org.graalvm.polyglot.HostAccess
 import org.graalvm.polyglot.Value
@@ -11,6 +12,9 @@ import org.graalvm.polyglot.io.IOAccess
  * the engine as a function argument, so no text, salt or setting is ever part of the JavaScript source.
  */
 class EngineBridge private constructor(private val context: Context) : AutoCloseable {
+
+    @Volatile
+    private var scanObserverForTest: ((Boolean) -> Unit)? = null
 
     // ---------- The JavaScript the plugin runs inside the engine ----------
 
@@ -212,13 +216,25 @@ class EngineBridge private constructor(private val context: Context) : AutoClose
      */
     @Synchronized
     fun scan(text: String, source: String = "typed", watch: Boolean = false): Scan {
-        val watcher = if (watch) watchFn else null
-        val result = scanFn.execute(text, source, rangesFn, watcher)
-        val findings = readFindings(result.getMember("findings"))
-        val ranges = readRanges(result.getMember("ranges"))
-        val truncated = result.getMember("truncated").asBoolean()
-        val stoppedAt = result.getMember("stoppedAt").asInt()
-        return Scan(findings, ranges, truncated, stoppedAt)
+        val observer = scanObserverForTest
+        observer?.invoke(true)
+        try {
+            val watcher = if (watch) watchFn else null
+            val result = scanFn.execute(text, source, rangesFn, watcher)
+            val findings = readFindings(result.getMember("findings"))
+            val ranges = readRanges(result.getMember("ranges"))
+            val truncated = result.getMember("truncated").asBoolean()
+            val stoppedAt = result.getMember("stoppedAt").asInt()
+            return Scan(findings, ranges, truncated, stoppedAt)
+        } finally {
+            observer?.invoke(false)
+        }
+    }
+
+    /** Lets the open-file timing test observe a real scan without changing its scheduling. */
+    @TestOnly
+    internal fun onScanStateForTest(observer: ((Boolean) -> Unit)?) {
+        scanObserverForTest = observer
     }
 
     @Synchronized
@@ -255,7 +271,7 @@ class EngineBridge private constructor(private val context: Context) : AutoClose
     @Synchronized
     internal fun evalForTest(script: String): String = context.eval("js", script).toString()
 
-    override fun close() = context.close()
+    override fun close() = context.close(true)
 
     // ---------- Reading what the engine gives back ----------
 

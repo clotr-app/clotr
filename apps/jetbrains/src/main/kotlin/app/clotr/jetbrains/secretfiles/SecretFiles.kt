@@ -1,5 +1,9 @@
 package app.clotr.jetbrains.secretfiles
 
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import com.google.gson.Strictness
+import java.io.StringReader
 import java.util.Locale
 
 object SecretFiles {
@@ -46,6 +50,32 @@ object SecretFiles {
         if (rules.getValue("secretPaths").any { lowered == it || lowered.endsWith("/$it") }) return true
         if (Regex(rules.getValue("extensions").single()).containsMatchIn(name)) return true
         if (name.startsWith("secrets.") || name.contains(".secrets.") || name == ".secrets") return true
-        return Regex(rules.getValue("serviceAccountMarker").single()).containsMatchIn(content)
+        val hasMarker = Regex(rules.getValue("serviceAccountMarker").single()).containsMatchIn(content)
+        return hasMarker && isServiceAccountKey(content)
+    }
+
+    private fun isServiceAccountKey(content: String): Boolean {
+        val json = content.removePrefix("\uFEFF")
+        return try {
+            JsonReader(StringReader(json)).use { reader ->
+                reader.strictness = Strictness.STRICT
+                if (reader.peek() != JsonToken.BEGIN_OBJECT) return@use false
+                reader.beginObject()
+                var type: String? = null
+                while (reader.hasNext()) {
+                    val name = reader.nextName()
+                    if (name == "type" && reader.peek() == JsonToken.STRING) {
+                        type = reader.nextString()
+                    } else {
+                        if (name == "type") type = null
+                        reader.skipValue()
+                    }
+                }
+                reader.endObject()
+                type == "service_account" && reader.peek() == JsonToken.END_DOCUMENT
+            }
+        } catch (_exception: Exception) {
+            false
+        }
     }
 }
