@@ -61,22 +61,61 @@
 //!                      password box beside it is never subscribed to or read; the plain window's box is never
 //!                      even looked at (CLOTR_TRACE_TYPING lists shapes, subscriptions and read lengths, no text)
 //!   dk_typing_check_paused_or_off   paused, or with "Check what I type in AI apps" off: nothing looked at, no card
+//!   dk_editors_switch_on   (with coding-editors) CLOTR_EDITORS_HOME points the Coding editors card at a made-up
+//!                      home with this tree's Guard in it; Claude Code's switch sets Guard up, its prompt hook blocks
+//!                      a made-up key, its MCP entry lists its tools, node.exe ran under Clotr and no socket opened
+//!   dk_editors_cursor_guard_and_mcp, _gemini_guard_and_mcp, _windsurf_guard_and_mcp, _codex_guard_and_mcp,
+//!   _antigravity_guard_and_mcp
+//!                      (with coding-editors) each switch writes its Guard hook and MCP entry, blocks a made-up
+//!                      key (Antigravity's read hook stops a made-up .env, as it has no prompt hook), lists MCP
+//!                      tools, then leaves the fixture home as it was after off
+//!   dk_editors_cline_mcp (with coding-editors) the MCP-only switch lists tools and removes
+//!                      its entry again; its fixture home is byte for byte as it was
+//!   dk_editors_switch_off_absent, _present, _own_hooks   (with coding-editors) Claude Code's and Cursor's
+//!                      switches on and off again leave every file in the home byte for byte, with none added: no
+//!                      editor files, editor files, and the person's own hooks and MCP server
+//!   dk_editors_missing_no_node, _no_guard, _old_guard   (with coding-editors) no node, node without Guard, and a
+//!                      Guard too old: the card's one line shows, every switch is disabled, a click changes no file
+//!   dk_editors_guard_gone   (with coding-editors) a Guard Clotr set up is removed, then the card and Home say it is gone
+//!   dk_editors_process_watch_sees_grandchild (with coding-editors) a Node helper starts its own Node child,
+//!                      and the process watch sees the whole tree
+//!   dk_editors_reopen_first, then dk_editors_reopen_second   (with coding-editors) Clotr quit from its flyout's
+//!                      Quit Clotr, the flyout opened right before it (CLOTR_OPEN_FLYOUT_ON, the same opening as
+//!                      CLOTR_OPEN_FLYOUT), every process of it gone, then started again in a new test process on
+//!                      the same data and home: the Protection page answers and a switch works there too
 //!
-//! Run them with npm run test:dk in apps/desktop, which runs cargo test --features dk-test-app --test dk --
-//! --ignored --nocapture --test-threads=1, so only one Clotr runs at a time. They take the front window, the
-//! clipboard, the keyboard and mouse, and Windows' Animation effects setting for several minutes, restoring the
-//! clipboard and the setting afterwards, so keep the PC free while they run.
+//! Run them with npm run test:dk in apps/desktop, which runs each one as cargo test --features dk-test-app --test dk
+//! <name> -- --ignored --exact --nocapture --test-threads=1, so each has its own test process and only one Clotr
+//! runs at a time. The dk_editors checks run the same way with node tools/run-cargo.js dk-editors, which adds the
+//! coding-editors feature. They take the front window, the clipboard, the keyboard and mouse, and Windows' Animation
+//! effects setting for several minutes, restoring the clipboard and the setting afterwards, so keep the PC free
+//! while they run.
+//!
+//! To compare a cold first read with the released Clotr, once, by hand: quit Clotr from its tray menu, start it
+//! again from the Start menu, open its main window from the tray, and in Windows PowerShell run
+//!
+//!   Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+//!   $ae = [Windows.Automation.AutomationElement]
+//!   function named($n) { [Windows.Automation.PropertyCondition]::new($ae::NameProperty, $n) }
+//!   $sw = [Diagnostics.Stopwatch]::StartNew()
+//!   $win = $ae::RootElement.FindFirst('Children', (named 'Clotr'))
+//!   $link = $win.FindFirst('Descendants', (named 'Protection'))
+//!   "found: $($null -ne $link) after $($sw.ElapsedMilliseconds) ms"
+//!
+//! and write down what it prints, or "no answer" if nothing prints within 15 s. Only the first read after a cold
+//! start compares with the checks' no-answer, so start Clotr again before each try.
 
 #![cfg(feature = "dk-test-app")]
 
 use std::collections::{HashMap, HashSet};
+use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, MIB_UDP6ROW_OWNER_PID,
@@ -98,7 +137,7 @@ use windows::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, IUIAutomationScrollItemPattern,
@@ -229,9 +268,29 @@ fn pid_of(hwnd: HWND) -> u32 {
     pid
 }
 
+/// When a process started, or `None` if it's gone or this check can't open it.
+fn started_at(pid: u32) -> Option<u64> {
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let (mut created, mut exited, mut kernel, mut user) = Default::default();
+        let read = GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user);
+        let _ = CloseHandle(process);
+        read.ok()?;
+        let created: FILETIME = created;
+        Some((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+    }
+}
+
 /// Every process started by `root`, and theirs, and so on (the web view's browser, renderer, GPU, network and
 /// crash processes are all under Clotr).
 fn tree(root: u32) -> HashSet<u32> {
+    family(root, started_at(root))
+}
+
+/// The same, with `root`'s start time read once by the caller. Windows keeps a process's parent id after the
+/// parent exits and lets a new process reuse that id. So an older process, like a service, can name Clotr's id as
+/// its parent without being Clotr's. A child counts only if it started after its parent did.
+fn family(root: u32, root_started: Option<u64>) -> HashSet<u32> {
     let mut parents: HashMap<u32, u32> = HashMap::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).unwrap();
@@ -249,13 +308,24 @@ fn tree(root: u32) -> HashSet<u32> {
         }
         let _ = CloseHandle(snap);
     }
+    let mut starts: HashMap<u32, Option<u64>> = HashMap::from([(root, root_started)]);
     let mut out = HashSet::from([root]);
     loop {
         let before = out.len();
         for (&pid, &parent) in &parents {
-            if out.contains(&parent) && pid != 0 {
-                out.insert(pid);
+            if pid == 0 || out.contains(&pid) || !out.contains(&parent) {
+                continue;
             }
+            let parent_started = *starts.entry(parent).or_insert_with(|| started_at(parent));
+            let child_started = *starts.entry(pid).or_insert_with(|| started_at(pid));
+            // Only a child seen to start before its parent is left out. One whose time can't be read stays in,
+            // so the socket watch never hides a process it isn't sure about.
+            if let (Some(child_started), Some(parent_started)) = (child_started, parent_started) {
+                if child_started < parent_started {
+                    continue;
+                }
+            }
+            out.insert(pid);
         }
         if out.len() == before {
             return out;
@@ -435,6 +505,11 @@ struct Socket {
     what: String,
 }
 
+/// A port from the socket tables, which keep it in network byte order in the low 16 bits.
+fn port_of(raw: u32) -> u16 {
+    u16::from_be((raw & 0xffff) as u16)
+}
+
 fn sockets(pids: &HashSet<u32>) -> Vec<Socket> {
     let mut out = vec![];
     unsafe fn table(get: impl Fn(Option<*mut core::ffi::c_void>, *mut u32) -> u32) -> Vec<u8> {
@@ -462,7 +537,12 @@ fn sockets(pids: &HashSet<u32>) -> Vec<Socket> {
             if pids.contains(&r.dwOwningPid) {
                 out.push(Socket {
                     pid: r.dwOwningPid,
-                    what: format!("tcp4 state {} remote {:08x}", r.dwState, r.dwRemoteAddr),
+                    what: format!(
+                        "tcp4 state {} port {} remote {:08x}",
+                        r.dwState,
+                        port_of(r.dwLocalPort),
+                        r.dwRemoteAddr
+                    ),
                 });
             }
         }
@@ -471,7 +551,7 @@ fn sockets(pids: &HashSet<u32>) -> Vec<Socket> {
             if pids.contains(&r.dwOwningPid) {
                 out.push(Socket {
                     pid: r.dwOwningPid,
-                    what: format!("tcp6 state {}", r.dwState),
+                    what: format!("tcp6 state {} port {}", r.dwState, port_of(r.dwLocalPort)),
                 });
             }
         }
@@ -480,7 +560,7 @@ fn sockets(pids: &HashSet<u32>) -> Vec<Socket> {
             if pids.contains(&r.dwOwningPid) {
                 out.push(Socket {
                     pid: r.dwOwningPid,
-                    what: format!("udp4 port {}", u16::from_be((r.dwLocalPort & 0xffff) as u16)),
+                    what: format!("udp4 port {}", port_of(r.dwLocalPort)),
                 });
             }
         }
@@ -519,14 +599,16 @@ fn watch_sockets(root: u32) -> Watch {
         all_pids.clone(),
         roles_seen.clone(),
     );
+    // Read once, while Clotr runs, so its children still count in the moment after it's stopped.
+    let root_started = started_at(root);
     let thread = std::thread::spawn(move || {
-        let mut pids = tree(root);
+        let mut pids = family(root, root_started);
         let mut last = Instant::now();
         let mut last_roles = Instant::now() - Duration::from_secs(1);
         let mut identified = HashSet::new();
         while !s.load(Ordering::Relaxed) {
             if last.elapsed() > Duration::from_millis(40) {
-                pids = tree(root);
+                pids = family(root, root_started);
                 ap.lock().unwrap().extend(pids.iter().copied());
                 if pids.iter().any(|pid| !identified.contains(pid))
                     && last_roles.elapsed() >= Duration::from_millis(250)
@@ -638,7 +720,7 @@ fn netlog(file: &Path) -> NetLog {
 fn roles(pids: &HashSet<u32>) -> HashMap<u32, String> {
     let ids: Vec<String> = pids.iter().map(|p| p.to_string()).collect();
     let script = format!(
-        "Get-CimInstance Win32_Process | Where-Object {{ @({}) -contains $_.ProcessId }} | ForEach-Object {{ [string]$_.ProcessId + ' ' + $_.CommandLine }}",
+        "Get-CimInstance Win32_Process | Where-Object {{ @({}) -contains $_.ProcessId }} | ForEach-Object {{ [string]$_.ProcessId + [char]9 + $_.Name + [char]9 + $_.CommandLine }}",
         ids.join(",")
     );
     let out = Command::new("powershell")
@@ -655,12 +737,16 @@ fn roles(pids: &HashSet<u32>) -> HashMap<u32, String> {
     listing
         .lines()
         .filter_map(|line| {
-            let (pid, rest) = line.trim().split_once(' ')?;
+            let mut fields = line.trim().splitn(3, '\t');
+            let (pid, program) = (fields.next()?, fields.next()?);
+            let rest = fields.next().unwrap_or("");
             let role = match (flag(rest, "--type="), flag(rest, "--utility-sub-type=")) {
                 (Some(t), Some(s)) => format!("{t} {s}"),
                 (Some(t), None) => t,
                 _ if rest.contains("msedgewebview2") => "browser".into(),
-                _ => "clotr".into(),
+                // Clotr itself, node.exe under Guard, or anything else: its program's own name, so a socket line
+                // says which program held it.
+                _ => program.to_lowercase(),
             };
             Some((pid.parse().ok()?, role))
         })
@@ -2781,4 +2867,1124 @@ fn dk_lookback() {
     let _ = clotr.0.kill();
     let _ = clotr.0.wait();
     assert_net1("dk_lookback", net, &netlog_file);
+}
+
+// ---------- Coding editors: the switch against a fixture home ----------
+//
+// Built only with the coding-editors feature as well. Each check starts Clotr once, and runs in its own test
+// process, since UI Automation in one process can stop answering a second Clotr started after the first:
+//   cargo test --locked --features "dk-test-app coding-editors" --test dk <name> -- --ignored --exact
+//   --nocapture --test-threads=1
+// node tools/run-cargo.js dk-editors runs every one that way, reopen_first just before reopen_second.
+// CLOTR_EDITORS_HOME points Clotr's editor search, and Guard's USERPROFILE, APPDATA and LOCALAPPDATA, at a made-up
+// home. CLOTR_EDITORS_PATH stands in for PATH, and holds only folders the check made, so a Guard, codex.cmd or
+// cline.cmd on this PC's own PATH never shows. This PC's node.exe, linked or copied into the check's own folder,
+// runs this tree's Guard, copied into the home the way npm install -g puts it.
+
+#[cfg(feature = "coding-editors")]
+const CLAUDE_SWITCH: &str = "Clotr Guard in Claude Code";
+#[cfg(feature = "coding-editors")]
+const CURSOR_SWITCH: &str = "Clotr Guard in Cursor";
+
+/// What the person's editor files hold before the switch.
+#[cfg(feature = "coding-editors")]
+#[derive(Clone, Copy, Debug)]
+enum EditorFiles {
+    Absent,
+    Present,
+    OwnHooks,
+}
+
+#[cfg(feature = "coding-editors")]
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("..")
+}
+
+/// This PC's node.exe, the first on PATH, as Clotr would pick it.
+#[cfg(feature = "coding-editors")]
+fn path_node() -> PathBuf {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .map(|folder| folder.join("node.exe"))
+        .find(|node| node.is_file())
+        .expect("the editor checks need node.exe on this PC's PATH")
+}
+
+#[cfg(feature = "coding-editors")]
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+/// This tree's Guard as a global npm install under `home`, with the version given. Guard's switch commands
+/// arrive in 0.1.6, so a check that wants a new enough Guard gives that.
+#[cfg(feature = "coding-editors")]
+fn install_fixture_guard(home: &Path, version: &str) {
+    let package = home.join(r"AppData\Roaming\npm\node_modules\clotr-guard");
+    if version == "0.1.6" {
+        if let Some(tarball) = std::env::var_os("CLOTR_GUARD_TARBALL").map(PathBuf::from) {
+            let parent = package.parent().unwrap();
+            std::fs::create_dir_all(parent).unwrap();
+            let unpacked = Command::new("tar")
+                .args(["-xzf"])
+                .arg(&tarball)
+                .arg("-C")
+                .arg(parent)
+                .output()
+                .expect("tar extracts the packed Guard fixture");
+            assert!(unpacked.status.success(), "tar extracts the packed Guard fixture: {}", String::from_utf8_lossy(&unpacked.stderr));
+            let unpacked_package = parent.join("package");
+            let manifest: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(unpacked_package.join("package.json")).unwrap()).unwrap();
+            assert_eq!(manifest["version"], version, "the packed Guard has the expected version");
+            std::fs::rename(unpacked_package, &package).expect("the packed Guard becomes the fixture install");
+            return;
+        }
+    }
+    let guard = repo_root().join("apps").join("guard");
+    copy_tree(&guard.join("bin"), &package.join("bin"));
+    copy_tree(&guard.join("lib"), &package.join("lib"));
+    let manifest = std::fs::read_to_string(guard.join("package.json")).unwrap();
+    let mut manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    manifest["version"] = version.into();
+    std::fs::write(package.join("package.json"), serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+    // Guard's engine, built the way its prepack step builds it.
+    let built = Command::new(path_node())
+        .arg(repo_root().join("tools").join("engine-bundle.js"))
+        .arg("--out")
+        .arg(package.join("dist").join("clotr-engine.js"))
+        .status()
+        .expect("node builds Guard's engine");
+    assert!(built.success(), "Guard's engine builds");
+}
+
+#[cfg(feature = "coding-editors")]
+fn write_file(file: &Path, text: &str) {
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text).unwrap();
+}
+
+/// A made-up home where Claude Code and Cursor were used before, with their files as `files` says.
+#[cfg(feature = "coding-editors")]
+fn editors_home(base: &Path, files: EditorFiles) -> PathBuf {
+    let home = base.join("home");
+    for folder in [".claude", ".cursor", r"AppData\Local", r"AppData\Roaming"] {
+        std::fs::create_dir_all(home.join(folder)).unwrap();
+    }
+    for folder in [r".codeium\windsurf", ".codex", ".cline", r".gemini\antigravity", r".vscode\extensions\saoudrizwan.claude-dev-4.1.28"] {
+        std::fs::create_dir_all(home.join(folder)).unwrap();
+    }
+    // Claude Code's own file, written the way it writes it, since Guard keeps no copy of this one.
+    let claude_json = "{\n  \"numStartups\": 3,\n  \"theme\": \"dark\"\n}\n";
+    match files {
+        EditorFiles::Absent => {}
+        EditorFiles::Present => {
+            write_file(&home.join(r".claude\settings.json"), "{\n  \"theme\": \"dark\"\n}\n");
+            write_file(&home.join(".claude.json"), claude_json);
+            write_file(&home.join(r".cursor\hooks.json"), "{\n  \"version\": 1,\n  \"hooks\": {}\n}\n");
+            write_file(&home.join(r".cursor\mcp.json"), "{\n  \"mcpServers\": {}\n}\n");
+        }
+        EditorFiles::OwnHooks => {
+            let own = r#"{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}"#;
+            write_file(&home.join(r".claude\settings.json"), own);
+            write_file(&home.join(".claude.json"), claude_json);
+            let cursor = r#"{"version":1,"hooks":{"beforeSubmitPrompt":[{"command":"echo mine"}]}}"#;
+            write_file(&home.join(r".cursor\hooks.json"), cursor);
+            let mcp = r#"{"mcpServers":{"mine":{"command":"made-up.exe","args":[]}}}"#;
+            write_file(&home.join(r".cursor\mcp.json"), mcp);
+        }
+    }
+    home
+}
+
+/// Every file under `folder` with a hash of its bytes, so two trees compare file by file.
+#[cfg(feature = "coding-editors")]
+fn hashes_under(folder: &Path) -> std::collections::BTreeMap<PathBuf, u64> {
+    use std::hash::{Hash, Hasher};
+    files_under(folder)
+        .into_iter()
+        .map(|file| {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            std::fs::read(&file).unwrap().hash(&mut hasher);
+            (file.strip_prefix(folder).unwrap().to_path_buf(), hasher.finish())
+        })
+        .collect()
+}
+
+/// The program names of every process under `root` right now.
+#[cfg(feature = "coding-editors")]
+fn program_names_under(root: u32) -> HashSet<String> {
+    let pids = tree(root);
+    let mut names = HashSet::new();
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).unwrap();
+        let mut e = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        if Process32FirstW(snap, &mut e).is_ok() {
+            loop {
+                if pids.contains(&e.th32ProcessID) {
+                    let length = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                    names.insert(String::from_utf16_lossy(&e.szExeFile[..length]).to_lowercase());
+                }
+                if Process32NextW(snap, &mut e).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+    }
+    names
+}
+
+#[cfg(feature = "coding-editors")]
+fn count_programs_under(root: u32, expected_name: &str) -> usize {
+    let pids = tree(root);
+    let mut count = 0;
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).unwrap();
+        let mut e = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        if Process32FirstW(snap, &mut e).is_ok() {
+            loop {
+                if pids.contains(&e.th32ProcessID) {
+                    let length = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                    if String::from_utf16_lossy(&e.szExeFile[..length]).eq_ignore_ascii_case(expected_name) {
+                        count += 1;
+                    }
+                }
+                if Process32NextW(snap, &mut e).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+    }
+    count
+}
+
+/// Watches the program names under Clotr until dropped, so a check can prove it saw Guard's node run.
+#[cfg(feature = "coding-editors")]
+struct ProgramWatch {
+    stop: Arc<AtomicBool>,
+    names: Arc<Mutex<HashSet<String>>>,
+}
+
+#[cfg(feature = "coding-editors")]
+impl ProgramWatch {
+    fn start(root: u32) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let names = Arc::new(Mutex::new(HashSet::new()));
+        let (thread_stop, thread_names) = (stop.clone(), names.clone());
+        std::thread::spawn(move || {
+            while !thread_stop.load(Ordering::Relaxed) {
+                thread_names.lock().unwrap().extend(program_names_under(root));
+                sleep(20);
+            }
+        });
+        ProgramWatch { stop, names }
+    }
+
+    fn saw(&self, name: &str) -> bool {
+        self.names.lock().unwrap().contains(name)
+    }
+}
+
+#[cfg(feature = "coding-editors")]
+impl Drop for ProgramWatch {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "checks that the process watch reaches a Node grandchild"]
+fn dk_editors_process_watch_sees_grandchild() {
+    let base = std::env::temp_dir().join(format!("clotr-dk-editors-grandchild-{}", std::process::id()));
+    let _cleanup = TempBase(base.clone());
+    std::fs::create_dir_all(&base).unwrap();
+    let script = base.join("grandchild.js");
+    std::fs::write(
+        &script,
+        r#"const { spawn } = require("node:child_process");
+const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 1000)"], { stdio: "ignore" });
+process.stdout.write("ready\n");
+setTimeout(() => {}, 5000);
+"#,
+    )
+    .unwrap();
+    let watch = ProgramWatch::start(std::process::id());
+    let mut node = Command::new(path_node())
+        .arg(&script)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the Node helper starts");
+    let mut ready = String::new();
+    std::io::BufReader::new(node.stdout.take().unwrap()).read_line(&mut ready).unwrap();
+    assert_eq!(ready.trim(), "ready", "the helper started its child");
+    wait_for(2000, || count_programs_under(std::process::id(), "node.exe") >= 2)
+        .expect("the process tree contains two Node processes");
+    assert!(watch.saw("node.exe"), "the process watch saw Node under its root");
+    let _ = node.kill();
+    let _ = node.wait();
+}
+
+/// Clotr started with its editor search pointed at `home` and `path`, its web view logging to `netlog`. With
+/// `flyout_ask`, the tray's flyout opens once that file appears, for a check that quits from it.
+#[cfg(feature = "coding-editors")]
+fn start_for_editors(
+    base: &Path,
+    home: &Path,
+    path: &std::ffi::OsStr,
+    netlog: &Path,
+    flyout_ask: Option<&Path>,
+) -> Stop {
+    let data = base.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clotr"));
+    command
+        .env("CLOTR_DESKTOP_DATA", &data)
+        .env("CLOTR_NETLOG", netlog)
+        .env("CLOTR_OPEN_MAIN", "1")
+        .env("CLOTR_LOCALE", "en-US")
+        .env("CLOTR_EDITORS_HOME", home)
+        .env("CLOTR_EDITORS_PATH", path);
+    if let Some(ask) = flyout_ask {
+        command.env("CLOTR_OPEN_FLYOUT_ON", ask);
+    }
+    Stop(command.spawn().expect("Clotr starts"))
+}
+
+/// Clotr on its Protection screen, its editor search pointed at `home` and `path`.
+#[cfg(feature = "coding-editors")]
+fn open_on_protection(
+    base: &Path,
+    home: &Path,
+    path: &std::ffi::OsStr,
+    netlog: &Path,
+) -> (Stop, Watch, ProgramWatch, HWND) {
+    let clotr = start_for_editors(base, home, path, netlog, None);
+    let pid = clotr.0.id();
+    let net = watch_sockets(pid);
+    let programs = ProgramWatch::start(pid);
+    let mut win = HWND::default();
+    let opened = wait_for(15000, || {
+        win = main_window(pid).unwrap_or_default();
+        !win.is_invalid()
+    })
+    .expect("Clotr opens its main window");
+    println!("the main window opened after {} ms", opened.as_millis());
+    sleep(2500); // its page loads
+    assert!(to_front(win), "the main window comes to the front");
+    // The page can take a while before UI Automation reads it, so wait for the link with a limit.
+    let reading = Instant::now();
+    wait_for_name(win, "Protection", PAGE_LIMIT_MS, "the sidebar's Protection link");
+    let read_ms = reading.elapsed().as_millis();
+    println!("UI Automation read the Protection link after {read_ms} ms");
+    click_named_within(win, "Protection", PAGE_LIMIT_MS);
+    (clotr, net, programs, win)
+}
+
+// ---------- The check's own PATH ----------
+
+/// A PATH of just `folders`, all made by the check.
+#[cfg(feature = "coding-editors")]
+fn path_of(folders: &[&Path]) -> std::ffi::OsString {
+    std::env::join_paths(folders).expect("the check's folders join into a PATH")
+}
+
+/// A folder of the check's own holding only node.exe, so nothing else on this PC's PATH (an older global Guard,
+/// codex.cmd, cline.cmd) reaches Clotr. A hard link is quick; a copy works across drives.
+#[cfg(feature = "coding-editors")]
+fn own_node_folder(base: &Path) -> PathBuf {
+    let folder = base.join("node");
+    std::fs::create_dir_all(&folder).unwrap();
+    let node = folder.join("node.exe");
+    if std::fs::hard_link(path_node(), &node).is_err() {
+        std::fs::copy(path_node(), &node).expect("node.exe copies into the check's own folder");
+    }
+    folder
+}
+
+// ---------- Bounded waits on the page ----------
+
+/// How long the page gets to show something after a load or a click, the same as the window gets to open.
+#[cfg(feature = "coding-editors")]
+const PAGE_LIMIT_MS: u64 = 15000;
+
+/// How long a switch's row gets to say it's done.
+#[cfg(feature = "coding-editors")]
+const SWITCH_LIMIT_MS: u64 = 30000;
+
+/// One try at reading the page gets this much of a limit before the next try starts on a fresh thread. A page
+/// that isn't ready can hold a UI Automation call far longer than it takes to become ready, so one stuck call
+/// mustn't spend the whole limit.
+#[cfg(feature = "coding-editors")]
+const UIA_TRY_MS: u64 = 2000;
+
+/// Every name in `window`, or `None` if UI Automation didn't answer within `ms`. A page that isn't ready can hold
+/// one call for a long time, so the call runs on its own thread and is left behind if it's late.
+#[cfg(feature = "coding-editors")]
+fn names_within(window: HWND, ms: u64) -> Option<Vec<String>> {
+    let raw = window.0 as isize;
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(all_names(HWND(raw as *mut _)));
+    });
+    receive.recv_timeout(Duration::from_millis(ms)).ok()
+}
+
+/// What a failure message says the page showed.
+#[cfg(feature = "coding-editors")]
+fn page_shows(names: Option<Vec<String>>) -> String {
+    match names {
+        Some(names) if names.is_empty() => "nothing UI Automation could read".to_string(),
+        Some(names) => format!("{names:?}"),
+        None => "no answer from UI Automation".to_string(),
+    }
+}
+
+/// How many names in `names` start with `wanted`.
+#[cfg(feature = "coding-editors")]
+fn count_starting(names: &[String], wanted: &str) -> usize {
+    names.iter().filter(|name| name.starts_with(wanted)).count()
+}
+
+/// Starts read number `try_number` of every name in `window` on its own thread. Its answer comes back on
+/// `answers` however late it is, so a read that was slow still counts.
+#[cfg(feature = "coding-editors")]
+fn read_names(window: HWND, try_number: u32, answers: &std::sync::mpsc::Sender<(u32, Vec<String>)>) {
+    let raw = window.0 as isize;
+    let send = answers.clone();
+    std::thread::spawn(move || {
+        let _ = send.send((try_number, all_names(HWND(raw as *mut _))));
+    });
+}
+
+/// Waits up to `ms` for the page's names to pass `ok`, and fails saying what it waited for and what the page
+/// showed last. One read is out at a time. A read still out after `UIA_TRY_MS` gets a fresh one beside it, in
+/// case it's stuck, but its own answer still counts when it comes. A cold web view can take longer than one try
+/// for its first read, and dropping that answer to start again only stacks more reads on a page that's busy.
+#[cfg(feature = "coding-editors")]
+fn wait_for_names(window: HWND, ms: u64, what: &str, ok: impl Fn(&[String]) -> bool) -> Vec<String> {
+    let limit = Duration::from_millis(ms);
+    let try_limit = Duration::from_millis(UIA_TRY_MS);
+    let start = Instant::now();
+    let (answers, receive) = std::sync::mpsc::channel();
+    let mut newest = 0;
+    let mut newest_answered = true;
+    let mut newest_started = start;
+    let mut last = None;
+    while start.elapsed() < limit {
+        if newest_answered || newest_started.elapsed() >= try_limit {
+            newest += 1;
+            read_names(window, newest, &answers);
+            newest_answered = false;
+            newest_started = Instant::now();
+        }
+        let left = limit.saturating_sub(start.elapsed());
+        let next_try = try_limit.saturating_sub(newest_started.elapsed());
+        let wait = left.min(next_try).max(Duration::from_millis(1));
+        let Ok((try_number, names)) = receive.recv_timeout(wait) else {
+            continue;
+        };
+        if try_number == newest {
+            newest_answered = true;
+        }
+        if ok(&names) {
+            return names;
+        }
+        last = Some(names);
+        sleep(100);
+    }
+    panic!("waited {ms} ms for {what}; the page showed {}", page_shows(last));
+}
+
+/// Waits up to `ms` for a name in `window` starting with `wanted`.
+#[cfg(feature = "coding-editors")]
+fn wait_for_name(window: HWND, wanted: &str, ms: u64, what: &str) {
+    wait_for_names(window, ms, &format!("{what} ({wanted:?})"), |names| {
+        count_starting(names, wanted) > 0
+    });
+}
+
+/// How a check presses a control: a real click, or UI Automation's Invoke, which leaves the keyboard and the
+/// front window where they are.
+#[cfg(feature = "coding-editors")]
+#[derive(Clone, Copy)]
+enum Press {
+    Click,
+    Invoke,
+}
+
+/// UI Automation's Invoke on `element`, and whether it took.
+#[cfg(feature = "coding-editors")]
+fn invoked(element: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> bool {
+    let pattern = unsafe { element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) };
+    pattern.is_ok_and(|pattern| unsafe { pattern.Invoke() }.is_ok())
+}
+
+/// Finds the control named `name` in `window` and presses it, giving back whether it was enabled. The search runs
+/// on its own thread, so a page that stops answering fails the check after `ms` instead of holding it.
+#[cfg(feature = "coding-editors")]
+fn press_named_within(window: HWND, name: &str, ms: u64, press: Press) -> bool {
+    let raw = window.0 as isize;
+    let wanted = name.to_string();
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let found = button(HWND(raw as *mut _), &[wanted.as_str()]);
+        let answer = found.map(|(_uia, element)| {
+            let enabled = unsafe { element.CurrentIsEnabled() }.map(|enabled| enabled.as_bool());
+            let pressed = match press {
+                Press::Click => {
+                    click(&element);
+                    true
+                }
+                Press::Invoke => invoked(&element),
+            };
+            (enabled.ok(), pressed)
+        });
+        let _ = send.send(answer);
+    });
+    let answer = receive.recv_timeout(Duration::from_millis(ms));
+    // A short look at the page for the message, bounded too.
+    let shows = || page_shows(names_within(window, 2000));
+    match answer {
+        Ok(Some((Some(enabled), true))) => enabled,
+        Ok(Some((None, _))) => panic!("{name:?} was found, but UI Automation didn't say if it's enabled"),
+        Ok(Some((Some(_), false))) => panic!("{name:?} was found, but UI Automation's Invoke didn't take"),
+        Ok(None) => panic!("no control named {name:?}; the page showed {}", shows()),
+        Err(_) => panic!("waited {ms} ms to find and press {name:?}; the page showed {}", shows()),
+    }
+}
+
+/// Finds the control named `name` in `window` and clicks it with the real mouse, giving back whether it was
+/// enabled.
+#[cfg(feature = "coding-editors")]
+fn click_named_within(window: HWND, name: &str, ms: u64) -> bool {
+    press_named_within(window, name, ms, Press::Click)
+}
+
+/// Clicks an editor's switch and waits for its row to say it's done. Each row keeps its last result line, so
+/// another row may already say `done`. The wait is for one more such line than before the click, which comes
+/// only when this switch's Guard run has finished and the card has drawn its switches again.
+#[cfg(feature = "coding-editors")]
+fn flip(win: HWND, switch: &str, done: &str) {
+    let before = wait_for_names(win, PAGE_LIMIT_MS, &format!("{switch} before the click"), |names| {
+        count_starting(names, switch) > 0
+    });
+    let done_before = count_starting(&before, done);
+    let enabled = click_named_within(win, switch, PAGE_LIMIT_MS);
+    assert!(enabled, "{switch} was disabled when clicked, so the click did nothing");
+    let what = format!("{switch}'s row to say {done:?}");
+    wait_for_names(win, SWITCH_LIMIT_MS, &what, |names| {
+        count_starting(names, done) > done_before
+    });
+}
+
+/// Runs one of Guard's hooks as the editor would, with a made-up key as the prompt.
+#[cfg(feature = "coding-editors")]
+fn run_hook(base: &Path, home: &Path, hook: &serde_json::Value) -> String {
+    let program = hook["command"].as_str().expect("the hook names its program");
+    let args: Vec<String> = hook["args"]
+        .as_array()
+        .map(|args| args.iter().filter_map(|arg| arg.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    let mut child = Command::new(program)
+        .args(&args)
+        .env("USERPROFILE", home)
+        .env("APPDATA", home.join(r"AppData\Roaming"))
+        .env("LOCALAPPDATA", home.join(r"AppData\Local"))
+        // Guard's saved engine code goes outside the home, so the home's files stay the check's own.
+        .env("CLOTR_GUARD_DATA_DIR", base.join("guard-data"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the hook starts");
+    let prompt = serde_json::json!({
+        "hook_event_name": "UserPromptSubmit",
+        "session_id": "dk",
+        "cwd": home,
+        "prompt": format!("my key is {KEY}"),
+    });
+    use std::io::Write;
+    child.stdin.take().unwrap().write_all(prompt.to_string().as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// Starts the MCP entry's command and asks it for its tools, the way an editor does first.
+#[cfg(feature = "coding-editors")]
+fn mcp_tools_answer(home: &Path, entry: &serde_json::Value) -> String {
+    let program = entry["command"].as_str().expect("the MCP entry names its program");
+    let args: Vec<&str> = entry["args"].as_array().unwrap().iter().filter_map(|arg| arg.as_str()).collect();
+    let mut child = Command::new(program)
+        .args(&args)
+        .env("USERPROFILE", home)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the MCP server starts");
+    let requests = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"dk","version":"1"}}}"#,
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+    ];
+    use std::io::Write;
+    let mut stdin = child.stdin.take().unwrap();
+    for request in requests {
+        writeln!(stdin, "{request}").unwrap();
+    }
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[cfg(feature = "coding-editors")]
+fn read_json(file: &Path) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+}
+
+// ---------- The checks, one Clotr each ----------
+
+#[cfg(feature = "coding-editors")]
+fn per_monitor_dpi() {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+}
+
+/// The switch on: Claude Code's prompt hook blocks a made-up key, and the MCP entry answers a tools list. Guard's
+/// node ran under Clotr, and nothing under Clotr opened a socket. Off again at the end.
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_switch_on() {
+    per_monitor_dpi();
+    let base = std::env::temp_dir().join(format!("clotr-dk-editors-on-{}", std::process::id()));
+    let _cleanup = TempBase(base.clone());
+    let home = editors_home(&base, EditorFiles::Absent);
+    install_fixture_guard(&home, "0.1.6");
+    let path = path_of(&[&own_node_folder(&base)]);
+    let netlog = base.join("netlog.json");
+    let (mut clotr, net, programs, win) = open_on_protection(&base, &home, &path, &netlog);
+
+    flip(win, CLAUDE_SWITCH, "Done. Guard changed");
+    let settings = read_json(&home.join(r".claude\settings.json"));
+    let hook = &settings["hooks"]["UserPromptSubmit"][0]["hooks"][0];
+    let answer = run_hook(&base, &home, hook);
+    assert!(answer.contains(r#""decision":"block""#), "the prompt hook blocks the made-up key: {answer}");
+    let entry = &read_json(&home.join(".claude.json"))["mcpServers"]["clotr"];
+    let tools = mcp_tools_answer(&home, entry);
+    assert!(tools.contains(r#""id":2"#) && tools.contains(r#""tools""#), "the MCP server lists its tools: {tools}");
+    assert!(programs.saw("node.exe"), "Guard's node ran under Clotr, so the socket watch covered it");
+
+    flip(win, CLAUDE_SWITCH, "Done. Guard took its part out");
+    let _ = clotr.0.kill();
+    let _ = clotr.0.wait();
+    assert_net1("dk_editors_switch_on", net, &netlog);
+}
+
+#[cfg(feature = "coding-editors")]
+struct EditorSwitchCase {
+    id: &'static str,
+    name: &'static str,
+    hook_file: Option<&'static str>,
+    mcp_file: &'static str,
+}
+
+#[cfg(feature = "coding-editors")]
+fn switch_editor_case(case: EditorSwitchCase) {
+    per_monitor_dpi();
+    let base = std::env::temp_dir().join(format!("clotr-dk-editors-{}-{}", case.id, std::process::id()));
+    let _cleanup = TempBase(base.clone());
+    let home = editors_home(&base, EditorFiles::Absent);
+    install_fixture_guard(&home, "0.1.6");
+    let path_folder = own_node_folder(&base);
+    if case.id == "gemini" {
+        std::fs::write(path_folder.join("gemini.cmd"), "@echo off\r\n").unwrap();
+    }
+    let before = hashes_under(&home);
+    let path = path_of(&[&path_folder]);
+    let netlog = base.join("netlog.json");
+    let (mut clotr, net, programs, win) = open_on_protection(&base, &home, &path, &netlog);
+    let switch = format!("Clotr Guard in {}", case.name);
+
+    flip(win, &switch, "Done. Guard changed");
+    if let Some(hook_file) = case.hook_file {
+        let hook_path = home.join(hook_file);
+        let hook_text = std::fs::read_to_string(&hook_path).expect("Guard wrote the editor's hook file");
+        assert!(hook_text.contains("clotr-guard"), "the hook points to Guard: {hook_text}");
+        let hook_output = run_fixture_prompt_hook(&base, &home, case.id);
+        assert_hook_blocks(case.id, &hook_output);
+    }
+    let mcp_path = home.join(case.mcp_file);
+    let mcp_text = std::fs::read_to_string(&mcp_path).expect("Guard wrote the editor's MCP file");
+    assert!(mcp_text.contains("clotr"), "the MCP entry is in the editor's file: {mcp_text}");
+    let mcp_script = home.join(r"AppData\Roaming\npm\node_modules\clotr-guard\bin\clotr-mcp.js");
+    let mcp_entry = serde_json::json!({
+        "command": path_node().to_string_lossy(),
+        "args": [mcp_script.to_string_lossy()]
+    });
+    let tools = mcp_tools_answer(&home, &mcp_entry);
+    assert!(tools.contains("\"tools\""), "the MCP server lists its tools: {tools}");
+    assert!(programs.saw("node.exe"), "the process watch saw Guard's node.exe under Clotr");
+
+    flip(win, &switch, "Done. Guard took its part out");
+    assert_eq!(hashes_under(&home), before, "{}'s files are back byte for byte", case.name);
+    let _ = clotr.0.kill();
+    let _ = clotr.0.wait();
+    assert_net1(&format!("dk_editors_{}", case.id), net, &netlog);
+}
+
+#[cfg(feature = "coding-editors")]
+fn run_fixture_prompt_hook(base: &Path, home: &Path, tool: &str) -> std::process::Output {
+    let script = home.join(r"AppData\Roaming\npm\node_modules\clotr-guard\bin\clotr-guard.js");
+    let prompt = format!("my key is {KEY}");
+    // Antigravity has no prompt hook: its read hook is given a read of a made-up .env, which it stops by name.
+    let event = if tool == "antigravity" {
+        serde_json::json!({
+            "toolCall": { "id": "made-up", "name": "read_file", "args": { "Path": home.join(".env") } },
+            "cwd": home,
+            "workspacePaths": [home]
+        })
+    } else if tool == "windsurf" {
+        serde_json::json!({ "cwd": home, "tool_info": { "user_prompt": prompt } })
+    } else {
+        serde_json::json!({ "cwd": home, "prompt": prompt })
+    };
+    let mut child = Command::new(path_node())
+        .arg(script)
+        .args([if tool == "antigravity" { "read" } else { "hook" }, tool, "--min-severity", "medium"])
+        .env("USERPROFILE", home)
+        .env("APPDATA", home.join(r"AppData\Roaming"))
+        .env("LOCALAPPDATA", home.join(r"AppData\Local"))
+        .env("CLOTR_GUARD_DATA_DIR", base.join("guard-data"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("the installed Guard hook starts");
+    use std::io::Write;
+    child.stdin.take().unwrap().write_all(event.to_string().as_bytes()).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[cfg(feature = "coding-editors")]
+fn assert_hook_blocks(tool: &str, output: &std::process::Output) {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    match tool {
+        "cursor" => assert!(stdout.contains("\"continue\":false"), "Cursor blocks the prompt: {stdout} {stderr}"),
+        "gemini" => assert!(stdout.contains("\"decision\":\"deny\""), "Gemini blocks the prompt: {stdout} {stderr}"),
+        "antigravity" => {
+            assert!(stdout.contains("\"decision\":\"deny\""), "Antigravity stops the .env read: {stdout} {stderr}");
+        }
+        "windsurf" => {
+            assert_eq!(output.status.code(), Some(2), "Windsurf blocks the prompt with exit 2: {stdout} {stderr}");
+            assert!(stderr.contains("Clotr found"), "Windsurf gives the block line: {stderr}");
+        }
+        _ => assert!(stdout.contains("\"decision\":\"block\""), "{tool} blocks the prompt: {stdout} {stderr}"),
+    }
+}
+
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_cursor_guard_and_mcp() {
+    switch_editor_case(EditorSwitchCase {
+        id: "cursor",
+        name: "Cursor",
+        hook_file: Some(r".cursor\hooks.json"),
+        mcp_file: r".cursor\mcp.json",
+    });
+}
+
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_gemini_guard_and_mcp() {
+    switch_editor_case(EditorSwitchCase {
+        id: "gemini",
+        name: "Gemini CLI",
+        hook_file: Some(r".gemini\settings.json"),
+        mcp_file: r".gemini\settings.json",
+    });
+}
+
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_windsurf_guard_and_mcp() {
+    switch_editor_case(EditorSwitchCase {
+        id: "windsurf",
+        name: "Windsurf",
+        hook_file: Some(r".codeium\windsurf\hooks.json"),
+        mcp_file: r".codeium\windsurf\mcp_config.json",
+    });
+}
+
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_codex_guard_and_mcp() {
+    switch_editor_case(EditorSwitchCase {
+        id: "codex",
+        name: "Codex",
+        hook_file: Some(r".codex\hooks.json"),
+        mcp_file: r".codex\config.toml",
+    });
+}
+
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_cline_mcp() {
+    switch_editor_case(EditorSwitchCase {
+        id: "cline",
+        name: "Cline",
+        hook_file: None,
+        mcp_file: r".cline\data\settings\cline_mcp_settings.json",
+    });
+}
+
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_antigravity_guard_and_mcp() {
+    switch_editor_case(EditorSwitchCase {
+        id: "antigravity",
+        name: "Antigravity",
+        hook_file: Some(r".gemini\config\hooks.json"),
+        mcp_file: r".gemini\config\mcp_config.json",
+    });
+}
+
+/// The switches on and off again leave every file in the home as it was, byte for byte.
+#[cfg(feature = "coding-editors")]
+fn switch_off_case(files: EditorFiles) {
+    per_monitor_dpi();
+    let base = std::env::temp_dir().join(format!("clotr-dk-editors-off-{files:?}-{}", std::process::id()));
+    let _cleanup = TempBase(base.clone());
+    let home = editors_home(&base, files);
+    install_fixture_guard(&home, "0.1.6");
+    let before = hashes_under(&home);
+    let path = path_of(&[&own_node_folder(&base)]);
+    let netlog = base.join("netlog.json");
+    let (mut clotr, net, programs, win) = open_on_protection(&base, &home, &path, &netlog);
+
+    for switch in [CLAUDE_SWITCH, CURSOR_SWITCH] {
+        flip(win, switch, "Done. Guard changed");
+    }
+    assert!(programs.saw("node.exe"), "the process watch saw Guard's node.exe under Clotr");
+    assert_ne!(hashes_under(&home), before, "{files:?}: the switches changed the editors' files");
+    for switch in [CLAUDE_SWITCH, CURSOR_SWITCH] {
+        flip(win, switch, "Done. Guard took its part out");
+    }
+    let after = hashes_under(&home);
+    let added: Vec<&PathBuf> = after.keys().filter(|file| !before.contains_key(*file)).collect();
+    assert!(added.is_empty(), "{files:?}: no file is added: {added:?}");
+    let kept: std::collections::BTreeMap<PathBuf, u64> =
+        after.into_iter().filter(|(file, _)| before.contains_key(file)).collect();
+    assert_eq!(kept, before, "{files:?}: every file is back byte for byte");
+
+    let _ = clotr.0.kill();
+    let _ = clotr.0.wait();
+    assert_net1(&format!("dk_editors_switch_off {files:?}"), net, &netlog);
+}
+
+/// A home with no editor files yet.
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_switch_off_absent() {
+    switch_off_case(EditorFiles::Absent);
+}
+
+/// A home with Claude Code's and Cursor's own files in it.
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_switch_off_present() {
+    switch_off_case(EditorFiles::Present);
+}
+
+/// A home with the person's own hooks and MCP server.
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_switch_off_own_hooks() {
+    switch_off_case(EditorFiles::OwnHooks);
+}
+
+/// What one missing-piece case sets up, and the card's one line for it.
+#[cfg(feature = "coding-editors")]
+struct Missing {
+    tag: &'static str,
+    guard: Option<&'static str>,
+    with_node: bool,
+    line: &'static str,
+}
+
+/// The card's one line shows, every switch is disabled, and a click on one changes no file.
+#[cfg(feature = "coding-editors")]
+fn missing_case(case: Missing) {
+    per_monitor_dpi();
+    let tag = case.tag;
+    let base = std::env::temp_dir().join(format!("clotr-dk-editors-{tag}-{}", std::process::id()));
+    let _cleanup = TempBase(base.clone());
+    let home = editors_home(&base, EditorFiles::Present);
+    if let Some(version) = case.guard {
+        install_fixture_guard(&home, version);
+    }
+    // A PATH of one empty folder has no node at all; otherwise it's the check's own node and nothing else.
+    let empty = base.join("empty-path");
+    std::fs::create_dir_all(&empty).unwrap();
+    let path = if case.with_node { path_of(&[&own_node_folder(&base)]) } else { path_of(&[&empty]) };
+    let before = hashes_under(&home);
+    let netlog = base.join("netlog.json");
+    let (mut clotr, net, _programs, win) = open_on_protection(&base, &home, &path, &netlog);
+
+    wait_for_name(win, case.line, PAGE_LIMIT_MS, &format!("{tag}: the card's line"));
+    for switch in [CLAUDE_SWITCH, CURSOR_SWITCH] {
+        let enabled = click_named_within(win, switch, PAGE_LIMIT_MS);
+        assert!(!enabled, "{tag}: {switch} is disabled");
+    }
+    sleep(2000);
+    assert_eq!(hashes_under(&home), before, "{tag}: no file changed");
+
+    let _ = clotr.0.kill();
+    let _ = clotr.0.wait();
+    assert_net1(&format!("dk_editors_missing {tag}"), net, &netlog);
+}
+
+/// No node at all on Clotr's PATH.
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_missing_no_node() {
+    missing_case(Missing {
+        tag: "no-node",
+        guard: Some("0.1.6"),
+        with_node: false,
+        line: "Clotr needs Node.js for this.",
+    });
+}
+
+/// Node, but no Guard installed.
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_missing_no_guard() {
+    missing_case(Missing {
+        tag: "no-guard",
+        guard: None,
+        with_node: true,
+        line: "Clotr Guard isn't installed.",
+    });
+}
+
+/// A Guard too old for the switch.
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_missing_old_guard() {
+    missing_case(Missing {
+        tag: "old-guard",
+        guard: Some("0.1.3"),
+        with_node: true,
+        line: "Clotr Guard 0.1.3 is too old for this.",
+    });
+}
+
+/// A setup Clotr remembered is called out on the card and Home after Guard disappears from disk.
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_guard_gone() {
+    per_monitor_dpi();
+    let base = std::env::temp_dir().join(format!("clotr-dk-editors-guard-gone-{}", std::process::id()));
+    let _cleanup = TempBase(base.clone());
+    let home = editors_home(&base, EditorFiles::Present);
+    install_fixture_guard(&home, "0.1.6");
+    let path = path_of(&[&own_node_folder(&base)]);
+    let first_log = base.join("first-netlog.json");
+    let (mut first, first_net, first_programs, first_win) = open_on_protection(&base, &home, &path, &first_log);
+
+    flip(first_win, CURSOR_SWITCH, "Done. Guard changed");
+    let _ = first.0.kill();
+    let _ = first.0.wait();
+    drop(first_programs);
+    assert_net1("dk_editors_guard_gone setup", first_net, &first_log);
+
+    let package = home.join(r"AppData\Roaming\npm\node_modules\clotr-guard");
+    let missing = package.with_file_name("clotr-guard.gone");
+    std::fs::rename(&package, &missing).expect("the fixture Guard folder moves out of its installed name");
+
+    let second_log = base.join("second-netlog.json");
+    let mut second = start_for_editors(&base, &home, &path, &second_log, None);
+    let pid = second.0.id();
+    let second_net = watch_sockets(pid);
+    let mut win = HWND::default();
+    wait_for(15000, || {
+        win = main_window(pid).unwrap_or_default();
+        !win.is_invalid()
+    })
+    .expect("Clotr opens after Guard was removed");
+    sleep(2500);
+    wait_for_name(win, "Worth a look", PAGE_LIMIT_MS, "Home's amber status");
+    wait_for_name(
+        win,
+        "Clotr Guard is missing from an editor you switched on.",
+        PAGE_LIMIT_MS,
+        "Home's Guard line",
+    );
+    assert!(click_named_within(win, "Protection", PAGE_LIMIT_MS), "Protection opens from Home");
+    wait_for_name(
+        win,
+        "The Clotr Guard you used for this editor is no longer there.",
+        PAGE_LIMIT_MS,
+        "the Cursor row's Guard line",
+    );
+
+    let _ = second.0.kill();
+    let _ = second.0.wait();
+    assert_net1("dk_editors_guard_gone missing Guard", second_net, &second_log);
+}
+
+// ---------- Quit, then start again ----------
+//
+// Two test processes, run one right after the other: reopen_first sets up a home, opens the Protection page and
+// quits Clotr from its flyout's Quit Clotr, the way a person quits it. reopen_second starts Clotr again on the same
+// data folder (web view profile and settings) and the same home. If the second start never answers, Clotr can't be
+// opened again after a quit, which is a bug in the app.
+
+/// The folder the two reopen checks share. Named without the process id, since the second process finds it.
+#[cfg(feature = "coding-editors")]
+fn reopen_base() -> PathBuf {
+    std::env::temp_dir().join("clotr-dk-editors-reopen")
+}
+
+/// Clotr's main window and its flyout, told apart by the flyout staying on top.
+#[cfg(feature = "coding-editors")]
+fn main_and_flyout(pid: u32) -> (Option<HWND>, Option<HWND>) {
+    let mut main = None;
+    let mut flyout = None;
+    for window in top_windows_of(pid) {
+        let ex = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+        if !visible(window) || ex & WS_EX_NOACTIVATE.0 != 0 || title_of(window) != "Clotr" {
+            continue;
+        }
+        if ex & WS_EX_TOPMOST.0 != 0 {
+            flyout = Some(window);
+        } else {
+            main = Some(window);
+        }
+    }
+    (main, flyout)
+}
+
+/// The processes of `pids` still running, each matched by its start time, so a reused id doesn't count.
+#[cfg(feature = "coding-editors")]
+fn still_running(pids: &[(u32, Option<u64>)]) -> Vec<u32> {
+    pids.iter()
+        .filter(|(pid, started)| started.is_some() && started_at(*pid) == *started)
+        .map(|(pid, _)| *pid)
+        .collect()
+}
+
+/// The first process: the Protection page answers, then Quit Clotr in the flyout ends Clotr and every process of
+/// it. The flyout opens only after the main window's steps, the way a person opens it from the tray to quit: one
+/// opened at start lost the front to the main window and hid before the quit. The main window is only read and
+/// invoked through UI Automation, never clicked, so it never takes the front from the flyout either.
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_reopen_first() {
+    per_monitor_dpi();
+    let base = reopen_base();
+    remove_dir_retrying(&base); // a run that stopped early leaves its folder
+    let home = editors_home(&base, EditorFiles::Present);
+    install_fixture_guard(&home, "0.1.6");
+    let path = path_of(&[&own_node_folder(&base)]);
+    let netlog = base.join("netlog-first.json");
+    let flyout_ask = base.join("open-flyout");
+    let mut clotr = start_for_editors(&base, &home, &path, &netlog, Some(&flyout_ask));
+    let pid = clotr.0.id();
+    let net = watch_sockets(pid);
+
+    let mut win = HWND::default();
+    wait_for(15000, || {
+        win = main_and_flyout(pid).0.unwrap_or_default();
+        !win.is_invalid()
+    })
+    .expect("Clotr opens its main window");
+    sleep(2500); // its page loads
+
+    wait_for_name(win, "Protection", PAGE_LIMIT_MS, "the sidebar's Protection link");
+    press_named_within(win, "Protection", PAGE_LIMIT_MS, Press::Invoke);
+    wait_for_name(win, CLAUDE_SWITCH, PAGE_LIMIT_MS, "Claude Code's switch");
+
+    // Quit the way a person does: open the flyout from the tray, then Quit Clotr in it.
+    std::fs::write(&flyout_ask, b"").expect("the check asks for the flyout");
+    let mut flyout = HWND::default();
+    wait_for(PAGE_LIMIT_MS, || {
+        flyout = main_and_flyout(pid).1.unwrap_or_default();
+        !flyout.is_invalid()
+    })
+    .expect("the flyout opens to quit from");
+    wait_for_name(flyout, "Quit Clotr", PAGE_LIMIT_MS, "the flyout's Quit Clotr");
+    let family: Vec<(u32, Option<u64>)> = tree(pid).into_iter().map(|pid| (pid, started_at(pid))).collect();
+    assert!(visible(flyout), "the flyout is up to quit from");
+    press_named_within(flyout, "Quit Clotr", PAGE_LIMIT_MS, Press::Invoke);
+    let quit = wait_for(PAGE_LIMIT_MS, || matches!(clotr.0.try_wait(), Ok(Some(_))));
+    assert!(quit.is_some(), "Clotr ends on its own after Quit Clotr");
+    let gone = wait_for(PAGE_LIMIT_MS, || still_running(&family).is_empty());
+    let left = still_running(&family);
+    assert!(gone.is_some(), "all of Clotr ends on a quit: {left:?} run");
+    println!("Clotr and its {} processes ended after Quit Clotr", family.len());
+    assert_net1("dk_editors_reopen_first", net, &netlog);
+}
+
+/// The second process, right after the first: Clotr starts again on the same data and home, the Protection page
+/// answers, and Claude Code's switch goes on and off, leaving the home as it was.
+#[test]
+#[cfg(feature = "coding-editors")]
+#[ignore = "drives the real desktop: node tools/run-cargo.js dk-editors"]
+fn dk_editors_reopen_second() {
+    per_monitor_dpi();
+    let base = reopen_base();
+    let _cleanup = TempBase(base.clone());
+    let home = base.join("home");
+    let guard = home.join(r"AppData\Roaming\npm\node_modules\clotr-guard\package.json");
+    assert!(
+        guard.is_file() && base.join("data").is_dir(),
+        "dk_editors_reopen_first runs just before this, and leaves Clotr's data and the home in {base:?}"
+    );
+    let path = path_of(&[&base.join("node")]);
+    let before = hashes_under(&home);
+    let netlog = base.join("netlog-second.json");
+    let (mut clotr, net, programs, win) = open_on_protection(&base, &home, &path, &netlog);
+
+    flip(win, CLAUDE_SWITCH, "Done. Guard changed");
+    assert_ne!(hashes_under(&home), before, "after a reopen, the switch changed files");
+    flip(win, CLAUDE_SWITCH, "Done. Guard took its part out");
+    assert_eq!(hashes_under(&home), before, "after a reopen, every file is back");
+    assert!(programs.saw("node.exe"), "Guard's node ran under Clotr after a reopen");
+
+    let _ = clotr.0.kill();
+    let _ = clotr.0.wait();
+    assert_net1("dk_editors_reopen_second", net, &netlog);
 }

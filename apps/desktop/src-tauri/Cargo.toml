@@ -1,6 +1,6 @@
 [package]
 name = "clotr-desktop"
-version = "1.6.5"
+version = "1.6.6"
 description = "Clotr for Windows: a warning before you paste personal details into an AI app"
 license = "AGPL-3.0-or-later"
 edition = "2021"
@@ -32,10 +32,14 @@ path = "src/bin/clotr-dk-plain.rs"
 required-features = ["dk-test-app"]
 
 [features]
-default = []
-# These features stay out of the Store build. Adding either name to `default` enables it.
+default = ["coding-editors"]
+# These two features stay out of the Store build. Adding either name to `default` enables it.
 one-clotr = []
 scan-times = []
+# The Coding editors card: finds editors and asks the installed Clotr Guard what it set up. On in the Store build
+# from Guard 0.1.6, the first release with `status --json` and the remove fix. Build with --no-default-features
+# to leave it out.
+coding-editors = []
 # The DK checks only: the stand-in AI app joins the list, and the data folder can be a test folder.
 dk-test-app = []
 
@@ -89,6 +93,8 @@ windows = { version = "0.62", features = [
   "Win32_System_Threading",
   "Win32_System_Pipes",
   "Win32_System_IO",
+  # The Coding editors card's runner (run_guard.rs): a job object ends node and everything it started.
+  "Win32_System_JobObjects",
   # The typing check's value-changed handler and its button search (typing_check.rs).
   "Win32_System_Variant",
   "Win32_UI_Accessibility",

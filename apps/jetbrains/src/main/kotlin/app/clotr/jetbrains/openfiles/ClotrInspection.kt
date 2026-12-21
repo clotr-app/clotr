@@ -11,6 +11,7 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiElement
 import com.intellij.openapi.components.service
+import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.codeInspection.ProblemHighlightType
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -66,7 +67,8 @@ class ClotrInspection : LocalInspectionTool() {
             return
         }
         try {
-            val scan = service.engine.scan(text)
+            // The scan runs off the read lock, and a keystroke cancels this read action instead of waiting.
+            val scan = OffLockScan.scan(service.engine, text)
             val findings = shownFindings(scan, prefs, service)
             val ranges = unignoredCopies(scan, ignore)
             val count = reportCopies(holder, file, path, text, findings, ranges)
@@ -77,6 +79,9 @@ class ClotrInspection : LocalInspectionTool() {
                 holder.registerProblem(file, message, ProblemHighlightType.WEAK_WARNING, TextRange(0, 0))
             }
             status?.updateCount(path, count, partial = scan.truncated)
+        } catch (cancel: ProcessCanceledException) {
+            // The text is changing, so the pass after the edit checks it again. Nothing is drawn or counted now.
+            throw cancel
         } catch (_error: Exception) {
             reportUnchecked(holder, file, path, status, "inspection.checkFailed")
         }

@@ -53,6 +53,9 @@ function desktopFeatures(env = process.env) {
     scanTimes:
       env.CLOTR_SCAN_TIMES_ENABLED === "true" ||
       (env.CLOTR_SCAN_TIMES_ENABLED === undefined && env.CARGO_FEATURE_SCAN_TIMES === "1"),
+    codingEditors:
+      env.CLOTR_CODING_EDITORS_ENABLED === "true" ||
+      (env.CLOTR_CODING_EDITORS_ENABLED === undefined && env.CARGO_FEATURE_CODING_EDITORS === "1"),
   };
   return `// Written by apps/desktop/tools/prepare-ui.js from Cargo features; never edit or commit this file.\nglobalThis.ClotrDesktopFeatures = Object.freeze(${JSON.stringify(features)});\n`;
 }

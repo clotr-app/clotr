@@ -1,0 +1,6 @@
+{
+  "identifier": "coding-editors",
+  "description": "The Coding editors card in the main window: the editors on this PC and what Clotr Guard set up in each, and the switch that sets Guard up or takes it out. Only a build with the coding-editors feature reads this file, since only that build registers these commands.",
+  "windows": ["main"],
+  "permissions": ["allow-editors-status", "allow-editors-preview", "allow-editors-set", "allow-editors-open-plugin"]
+}

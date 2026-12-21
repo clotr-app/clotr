@@ -44,6 +44,7 @@
     <script defer src="results/detailed-view.js"></script>
     <script defer src="results/results-screen.js"></script>
     <script defer src="main-window/protection-screen.js"></script>
+    <script defer src="main-window/coding-editors-card.js"></script>
     <script defer src="main-window/history-screen.js"></script>
     <script defer src="main-window/settings-screen.js"></script>
     <script defer src="main-window/main-window.js"></script>
@@ -147,6 +148,7 @@
               <p class="hero-kicker"><span class="dot good" id="home-dot" aria-hidden="true"></span><span id="home-kicker"></span></p>
               <h1 id="title-home" tabindex="-1"></h1>
               <p class="hero-lead" id="home-lead"></p>
+              <a class="hero-lead" id="home-guard-gone" href="#protection" data-screen="protection" hidden></a>
               <p class="hero-link" id="home-browser"><button class="btn text" id="home-extension" type="button" data-w="ws.getExtension"></button></p>
               <p class="hero-start" id="home-start" hidden>
                 <span id="home-start-label"></span>
@@ -618,6 +620,23 @@
               <p><button class="btn text" id="prot-extension" type="button" data-w="ws.getExtension"></button></p>
               <ul class="app-rows" id="apps"></ul>
               <p class="foot-note" data-w="settings.appsHint"></p>
+            </section>
+            <section id="editors-card" class="card prot-editors" aria-labelledby="editors-title" aria-busy="false" data-desktop-feature="codingEditors" hidden>
+              <h2 id="editors-title" data-w="ce.title"></h2>
+              <p class="muted" data-w="ce.lead"></p>
+              <p class="note" id="editors-line" role="status" hidden></p>
+              <ul class="app-rows" id="editors"></ul>
+              <p class="foot-note" id="editors-none" data-w="ce.none" hidden></p>
+              <p class="foot-note" id="editors-mcp-note" data-w="ce.mcpNote" hidden></p>
+              <details class="foot-note" id="editors-project-note">
+                <summary data-w="ce.projectLine"></summary>
+                <p><code id="editors-project-command"></code> <button class="btn text" id="editors-project-copy" type="button" data-w="ce.copyCommand"></button></p>
+              </details>
+              <p class="foot-note" data-w="ce.clotrNote"></p>
+              <details class="foot-note" id="editors-missing" hidden>
+                <summary data-w="ce.notOnPc"></summary>
+                <p id="editors-missing-list"></p>
+              </details>
             </section>
             <section class="card prot-warn" aria-labelledby="warn-title">
               <h2 id="warn-title" data-w="ws.warnings"></h2>

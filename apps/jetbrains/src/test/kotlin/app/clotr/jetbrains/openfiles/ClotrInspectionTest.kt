@@ -130,6 +130,55 @@ class ClotrInspectionTest : BasePlatformTestCase() {
         assertTrue(SecretFiles.isSecretFile("account.json", "{\"type\":\"service_account\"}"))
     }
 
+    fun testServiceAccountMarkerOnlyMakesWholeJsonKeyFileSecret() {
+        val pretty = """{
+            "type": "service_account",
+            "project_id": "made-up-project",
+            "private_key": "made-up-private-key"
+        }"""
+        val oneLine = """{"type":"service_account","project_id":"made-up-project","private_key":"made-up-private-key"}"""
+        for (content in listOf(pretty, oneLine, "\uFEFF$pretty", "\uFEFF$oneLine")) {
+            assertTrue(SecretFiles.isSecretFile("account.json", content))
+            myFixture.configureByText("account.json", content)
+            assertTrue(
+                "a whole service-account key file should stay quiet",
+                myFixture.doHighlighting().none { it.description?.contains("Clotr") == true },
+            )
+        }
+    }
+
+    fun testServiceAccountMarkerInOtherFilesKeepsFindings() {
+        val cases = listOf(
+            "README.md" to """Example JSON:
+                ```json
+                {"type": "service_account"}
+                ```
+                AWS_ACCESS_KEY_ID=AKIA4HPQ7XZ2R6TWLJ3N
+            """.trimIndent(),
+            "sample.py" to """example = '{"type":"service_account"}'
+                AWS_ACCESS_KEY_ID = "AKIA4HPQ7XZ2R6TWLJ3N"
+            """.trimIndent(),
+            "accounts.json" to """[
+                {"type":"service_account","project_id":"made-up-one","example_key":"AKIA4HPQ7XZ2R6TWLJ3N"},
+                {"type":"service_account","project_id":"made-up-two"}
+            ]""",
+            "nested.json" to """{
+                "type":"example",
+                "sample":{"type":"service_account"},
+                "example_key":"AKIA4HPQ7XZ2R6TWLJ3N"
+            }""",
+            "broken.json" to """{"type":"service_account","example_key":"AKIA4HPQ7XZ2R6TWLJ3N""",
+        )
+
+        val missed = mutableListOf<String>()
+        for ((file, content) in cases) {
+            myFixture.configureByText(file, content)
+            val findings = myFixture.doHighlighting().filter { it.description?.contains("AWS Access Key") == true }
+            if (findings.isEmpty()) missed += file
+        }
+        assertTrue("these files should keep their AWS finding: ${missed.joinToString()}", missed.isEmpty())
+    }
+
     fun testCredentialStoresMatchWhereTheyLiveAndProjectFilesWithTheSameNameDoNot() {
         for (file in listOf(
             "/home/fixture/.kube/config",

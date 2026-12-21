@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,6 +12,56 @@ use super::folder_walker::walk_plan;
 use super::scan_plan::Plan;
 use super::scan_rules::{Candidate, Counts, JPEG_HEAD};
 use crate::store_file::baseline_key;
+
+type ReadFile = dyn Fn(&Candidate, &mut Option<OpenZip>) -> std::io::Result<Vec<u8>> + Send + Sync;
+
+struct ReadOutcome {
+    bytes: std::io::Result<Vec<u8>>,
+    elapsed: Duration,
+    limit: Duration,
+    stuck: bool,
+}
+
+struct ActiveRead {
+    reader: usize,
+    started: std::time::Instant,
+}
+
+struct ReadTask {
+    index: usize,
+    candidate: Candidate,
+    open: Option<OpenZip>,
+}
+
+fn spawn_reader(
+    read_file: Arc<ReadFile>,
+    cancelled: Arc<AtomicBool>,
+    done: Sender<(usize, std::io::Result<Vec<u8>>, Option<OpenZip>)>,
+) -> Sender<ReadTask> {
+    let (tx, rx) = channel::<ReadTask>();
+    std::thread::spawn(move || {
+        while let Ok(task) = rx.recv() {
+            let mut open = task.open;
+            let read = if cancelled.load(Ordering::SeqCst) {
+                Err(std::io::Error::other("stopped"))
+            } else {
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    read_file(&task.candidate, &mut open)
+                })) {
+                    Ok(read) => read,
+                    Err(_) => {
+                        open = None;
+                        Err(std::io::Error::other("reader panicked"))
+                    }
+                }
+            };
+            if done.send((task.index, read, open)).is_err() {
+                break;
+            }
+        }
+    });
+    tx
+}
 
 // ---------- One scan, streamed ----------
 
@@ -28,6 +78,14 @@ const BATCH_BYTES: u64 = 16 * 1024 * 1024;
 /// the disk and an antivirus checking it on open. One at a time, a batch of 64 cold files kept the page's checks
 /// waiting for over a second. Eight cuts that wait several times over and holds no more bytes.
 pub(crate) const READERS: usize = 8;
+const READ_LIMIT: Duration = Duration::from_secs(20);
+
+fn millis_ceil(duration: Duration) -> u64 {
+    duration
+        .as_millis()
+        .saturating_add(u128::from(duration.subsec_nanos() % 1_000_000 != 0))
+        .min(u64::MAX as u128) as u64
+}
 
 /// The lock, taken even after a thread panicked while holding it.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -37,7 +95,7 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// What both walks report while they run, shared with their threads.
 #[derive(Default)]
 struct Progress {
-    cancel: AtomicBool,
+    cancel: Arc<AtomicBool>,
     failed: AtomicBool,
     walked: AtomicBool,
     complete: AtomicBool,
@@ -72,18 +130,18 @@ struct Listed {
     next: usize,
     live: HashMap<usize, Candidate>,
     kept: HashMap<usize, Candidate>,
-    held: HashMap<usize, std::io::Result<Vec<u8>>>,
+    held: HashMap<usize, ReadOutcome>,
     first: HashMap<(u64, [u8; 16]), usize>,
 }
 
 impl Listed {
     /// A file just read, handed over under the next index. It stays live, with its bytes held, until the
     /// page settles it.
-    fn hand_over(&mut self, candidate: Candidate, bytes: std::io::Result<Vec<u8>>) -> Shown {
+    fn hand_over(&mut self, candidate: Candidate, read: ReadOutcome) -> Shown {
         let index = self.next;
         self.next += 1;
         // Only a whole file has a content key: two photos can share their first quarter megabyte.
-        let whole_file = bytes.as_ref().ok().filter(|_| !candidate.head_only());
+        let whole_file = read.bytes.as_ref().ok().filter(|_| !candidate.head_only());
         let key = whole_file.and_then(|whole_file| content_key(&candidate.ext, whole_file));
         let dup_of = key.and_then(|key| self.first_index_of(key, index));
         let shown = Shown {
@@ -101,9 +159,12 @@ impl Listed {
             app_signin: candidate.app_signin,
             earlier: candidate.earlier,
             reads: candidate.check_bytes(),
+            read_elapsed_ms: millis_ceil(read.elapsed),
+            read_limit_ms: millis_ceil(read.limit),
+            stuck: read.stuck,
         };
         self.live.insert(index, candidate);
-        self.held.insert(index, bytes);
+        self.held.insert(index, read);
         shown
     }
 
@@ -153,6 +214,13 @@ pub struct Shown {
     pub earlier: bool,
     /// The bytes the check reads (the head of a JPEG, all of anything else), which the time left weighs.
     pub reads: u64,
+    /// How much of the 20 second limit the disk read used before the page got the bytes.
+    pub read_elapsed_ms: u64,
+    /// The same limit the page uses for the worker that checks these bytes.
+    pub read_limit_ms: u64,
+    /// The disk read passed its limit, so the page counts it as not read without starting a worker.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stuck: bool,
 }
 
 /// A file's content key for `dupOf`: its size, and SHA-256 over its extension and bytes, cut to 16 bytes. An empty
@@ -217,6 +285,8 @@ pub struct ScanRun {
     generation: u64,
     progress: Arc<Progress>,
     readers: usize,
+    read_limit: Duration,
+    read_file: Arc<ReadFile>,
     keeps_record: bool,
     salt: String,
     rx: Mutex<Option<Receiver<Candidate>>>,
@@ -249,6 +319,26 @@ impl ScanRun {
     }
 
     fn start_inner(plan: Plan, readers: usize, #[cfg(test)] panic_walkers: bool) -> ScanRun {
+        Self::start_configured(plan, readers, READ_LIMIT, Arc::new(read_with), #[cfg(test)] panic_walkers)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn start_with_reader(
+        plan: Plan,
+        readers: usize,
+        read_limit: Duration,
+        read_file: impl Fn(&Candidate, &mut Option<OpenZip>) -> std::io::Result<Vec<u8>> + Send + Sync + 'static,
+    ) -> ScanRun {
+        Self::start_configured(plan, readers, read_limit, Arc::new(read_file), false)
+    }
+
+    fn start_configured(
+        plan: Plan,
+        readers: usize,
+        read_limit: Duration,
+        read_file: Arc<ReadFile>,
+        #[cfg(test)] panic_walkers: bool,
+    ) -> ScanRun {
         let generation = NEXT_SCAN_GENERATION.fetch_add(1, Ordering::Relaxed);
         let progress = Arc::new(Progress::default());
         let keeps_record = plan.record;
@@ -299,6 +389,8 @@ impl ScanRun {
             generation,
             progress,
             readers: readers.max(1),
+            read_limit,
+            read_file,
             keeps_record,
             salt,
             rx: Mutex::new(Some(rx)),
@@ -344,7 +436,7 @@ impl ScanRun {
         let mut listed = lock(&self.listed);
         let files = read
             .into_iter()
-            .map(|(candidate, bytes)| listed.hand_over(candidate, bytes))
+            .map(|(candidate, read)| listed.hand_over(candidate, read))
             .collect();
         let progress = &self.progress;
         Ok(Batch {
@@ -406,60 +498,129 @@ impl ScanRun {
     /// walk found them.
     /// Each reader keeps its own open zip from one batch to the next in its slot in `zips`, so a big zip's list is
     /// read about once per reader rather than once per entry.
-    fn read_all(&self, got: Vec<Candidate>) -> Vec<(Candidate, std::io::Result<Vec<u8>>)> {
-        let read_one = |candidate: &Candidate, open: &mut Option<OpenZip>| {
+    fn read_all(&self, got: Vec<Candidate>) -> Vec<(Candidate, ReadOutcome)> {
+        let count = got.len();
+        let readers = self.readers.min(count);
+        let mut bytes: Vec<Option<ReadOutcome>> = (0..count).map(|_| None).collect();
+        let mut active: HashMap<usize, ActiveRead> = HashMap::new();
+        let mut free: Vec<usize> = (0..readers).rev().collect();
+        let mut next = 0;
+        let (tx, rx) = channel();
+        let mut senders: Vec<Sender<ReadTask>> = (0..readers)
+            .map(|_| spawn_reader(self.read_file.clone(), self.progress.cancel.clone(), tx.clone()))
+            .collect();
+
+        while next < count || !active.is_empty() {
             if self.is_cancelled() {
-                Err(std::io::Error::other("stopped"))
-            } else {
-                read_with(candidate, open)
-            }
-        };
-        let take_zip = |reader: usize| lock(&self.zips).get_mut(reader).and_then(Option::take);
-        let put_zip = |reader: usize, open: Option<OpenZip>| {
-            if let Some(slot) = lock(&self.zips).get_mut(reader) {
-                *slot = open;
-            }
-        };
-        let threads = self.readers.min(got.len());
-        let mut bytes: Vec<Option<std::io::Result<Vec<u8>>>> = (0..got.len()).map(|_| None).collect();
-        if threads <= 1 {
-            let mut open = take_zip(0);
-            for (slot, candidate) in bytes.iter_mut().zip(&got) {
-                *slot = Some(read_one(candidate, &mut open));
-            }
-            put_zip(0, open);
-        } else {
-            let next = AtomicUsize::new(0);
-            std::thread::scope(|scope| {
-                let handles: Vec<_> = (0..threads)
-                    .map(|reader| {
-                        let (next, got, read_one) = (&next, &got, &read_one);
-                        let (take_zip, put_zip) = (&take_zip, &put_zip);
-                        scope.spawn(move || {
-                            let mut open = take_zip(reader);
-                            let mut mine = Vec::new();
-                            loop {
-                                let index = next.fetch_add(1, Ordering::Relaxed);
-                                let Some(candidate) = got.get(index) else { break };
-                                mine.push((index, read_one(candidate, &mut open)));
-                            }
-                            put_zip(reader, open);
-                            mine
-                        })
-                    })
-                    .collect();
-                for handle in handles {
-                    // A reader that panicked leaves its files unread, never the whole scan stopped.
-                    for (index, read) in handle.join().unwrap_or_default() {
-                        bytes[index] = Some(read);
+                for (index, task) in active.drain() {
+                    bytes[index] = Some(ReadOutcome {
+                        bytes: Err(std::io::Error::other("stopped")),
+                        elapsed: task.started.elapsed(),
+                        limit: self.read_limit,
+                        stuck: false,
+                    });
+                    free.push(task.reader);
+                }
+                for slot in bytes.iter_mut().skip(next) {
+                    if slot.is_none() {
+                        *slot = Some(ReadOutcome {
+                            bytes: Err(std::io::Error::other("stopped")),
+                            elapsed: Duration::ZERO,
+                            limit: self.read_limit,
+                            stuck: false,
+                        });
                     }
                 }
-            });
+                break;
+            }
+
+            let expired: Vec<usize> = active
+                .iter()
+                .filter_map(|(&index, task)| (task.started.elapsed() >= self.read_limit).then_some(index))
+                .collect();
+            for index in expired {
+                if let Some(task) = active.remove(&index) {
+                    bytes[index] = Some(ReadOutcome {
+                        bytes: Err(std::io::Error::other("stuck")),
+                        elapsed: self.read_limit,
+                        limit: self.read_limit,
+                        stuck: true,
+                    });
+                    // The old reader may still be in the OS call. Drop its sender and give this slot a fresh thread.
+                    senders[task.reader] = spawn_reader(self.read_file.clone(), self.progress.cancel.clone(), tx.clone());
+                    free.push(task.reader);
+                }
+            }
+
+            while next < count && !free.is_empty() {
+                let index = next;
+                next += 1;
+                let reader = free.pop().expect("a free reader was checked");
+                let open = lock(&self.zips).get_mut(reader).and_then(Option::take);
+                let started = std::time::Instant::now();
+                active.insert(index, ActiveRead { reader, started });
+                senders[reader]
+                    .send(ReadTask { index, candidate: got[index].clone(), open })
+                    .expect("a live reader accepts its next file");
+            }
+
+            if active.is_empty() {
+                continue;
+            }
+            let until_deadline = active
+                .values()
+                .map(|task| self.read_limit.saturating_sub(task.started.elapsed()))
+                .min()
+                .unwrap_or_default();
+            // Poll briefly so Stop does not wait for a reader's deadline to wake this batch.
+            let wait = until_deadline.min(Duration::from_millis(10));
+            match rx.recv_timeout(wait) {
+                Ok((index, read, open)) => {
+                    let Some(task) = active.remove(&index) else {
+                        continue;
+                    };
+                    let elapsed = task.started.elapsed();
+                    if elapsed >= self.read_limit {
+                        bytes[index] = Some(ReadOutcome {
+                            bytes: Err(std::io::Error::other("stuck")),
+                            elapsed: self.read_limit,
+                            limit: self.read_limit,
+                            stuck: true,
+                        });
+                    } else {
+                        if let Some(slot) = lock(&self.zips).get_mut(task.reader) {
+                            *slot = open;
+                        }
+                        bytes[index] = Some(ReadOutcome { bytes: read, elapsed, limit: self.read_limit, stuck: false });
+                    }
+                    free.push(task.reader);
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    for (index, task) in active.drain() {
+                        bytes[index] = Some(ReadOutcome {
+                            bytes: Err(std::io::Error::other("not read")),
+                            elapsed: task.started.elapsed(),
+                            limit: self.read_limit,
+                            stuck: false,
+                        });
+                        free.push(task.reader);
+                    }
+                }
+            }
         }
+        drop(senders);
+        drop(tx);
+
         got.into_iter()
             .zip(bytes)
             .map(|(candidate, read)| {
-                let read = read.unwrap_or_else(|| Err(std::io::Error::other("not read")));
+                let read = read.unwrap_or_else(|| ReadOutcome {
+                    bytes: Err(std::io::Error::other("not read")),
+                    elapsed: Duration::ZERO,
+                    limit: self.read_limit,
+                    stuck: false,
+                });
                 (candidate, read)
             })
             .collect()
@@ -483,7 +644,7 @@ impl ScanRun {
             return None;
         }
         if let Some(bytes) = lock(&self.listed).held.remove(&index) {
-            return Some(bytes);
+            return Some(bytes.bytes);
         }
         let candidate = self.with(index, |file| Candidate {
             path: file.path.clone(),
@@ -596,6 +757,8 @@ impl ScanRun {
             generation: NEXT_SCAN_GENERATION.fetch_add(1, Ordering::Relaxed),
             progress: Arc::default(),
             readers: READERS,
+            read_limit: READ_LIMIT,
+            read_file: Arc::new(read_with),
             keeps_record: false,
             salt: String::new(),
             rx: Mutex::new(None),

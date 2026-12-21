@@ -72,6 +72,7 @@ const COMMANDS: &[&str] = &[
 fn main() {
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_ONE_CLOTR");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_SCAN_TIMES");
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_CODING_EDITORS");
     for watched in [
         "../tools/prepare-ui.js",
         "src/feature_gates.rs",
@@ -79,6 +80,7 @@ fn main() {
         "../../locales",
         "../../engine",
         "../../ai-apps.json",
+        "../../coding-editors.json",
         "../../terminal-apps.json",
         "../../../extension",
         "../../../tools/engine-bundle.js",
@@ -107,6 +109,7 @@ fn main() {
     let features = feature_gates::DesktopFeatures::new(
         std::env::var_os("CARGO_FEATURE_ONE_CLOTR").is_some(),
         std::env::var_os("CARGO_FEATURE_SCAN_TIMES").is_some(),
+        std::env::var_os("CARGO_FEATURE_CODING_EDITORS").is_some(),
     );
     if let Some(profile_dir) = std::env::var_os("OUT_DIR")
         .map(std::path::PathBuf::from)
@@ -117,9 +120,12 @@ fn main() {
         std::fs::write(
             &feature_record,
             format!(
-                "{{\"oneClotr\":{},\"scanTimes\":{}}}\n",
+                "{{\"oneClotr\":{},\"scanTimes\":{},\"codingEditors\":{},\"dkTestApp\":{}}}\n",
                 features.one_clotr_enabled(),
-                features.scan_times_enabled()
+                features.scan_times_enabled(),
+                features.coding_editors_enabled(),
+                // The editor-switch check needs this one: only a build with it reads the made-up home.
+                std::env::var_os("CARGO_FEATURE_DK_TEST_APP").is_some()
             ),
         )
         .expect("write the feature record next to the built app");
@@ -129,6 +135,7 @@ fn main() {
         .arg("../tools/prepare-ui.js")
         .env("CLOTR_ONE_CLOTR_ENABLED", features.one_clotr_enabled().to_string())
         .env("CLOTR_SCAN_TIMES_ENABLED", features.scan_times_enabled().to_string())
+        .env("CLOTR_CODING_EDITORS_ENABLED", features.coding_editors_enabled().to_string())
         .status();
     match prepared {
         Ok(s) if s.success() => {}
@@ -136,6 +143,7 @@ fn main() {
     }
     let mut commands = COMMANDS.to_vec();
     commands.extend_from_slice(features.one_clotr_commands());
+    commands.extend_from_slice(features.coding_editors_commands());
     let command_names: &'static [&'static str] = Box::leak(commands.into_boxed_slice());
     let manifest = tauri_build::AppManifest::new().commands(command_names);
     // Per-monitor v2 DPI awareness, declared the way Microsoft's high-DPI guide does it, at

@@ -84,6 +84,13 @@
     }
     $("main").scrollTop = 0;
     if (focus) $(`title-${name}`).focus({ preventScroll: true });
+    // The Coding editors card asks again each time, so it shows what's on disk now.
+    if (name === "protection" && FEATURES.codingEditors === true) globalThis.ClotrCodingEditors.refresh(call);
+    if (name === "home" && FEATURES.codingEditors === true) {
+      call("settings_hello")
+        .then(show)
+        .catch(() => {});
+    }
   }
 
   let savedTimer = null;
@@ -193,6 +200,14 @@
     on("history", (next) => show(next));
     if (FEATURES.oneClotr === true) {
       on("one-clotr-changed", () => globalThis.ClotrSettings.refreshOneClotr());
+    }
+    // Back to the front, maybe after setting an editor up by hand: the card asks again.
+    if (FEATURES.codingEditors === true) {
+      window.addEventListener("focus", () => {
+        if ($("screen-protection").classList.contains("on")) {
+          globalThis.ClotrCodingEditors.refresh(call, { focus: true });
+        }
+      });
     }
     // The tray flyout's "Open Clotr" and "Run a quick scan", with this window already open: the same go().
     on("go", (target) => go(target, { focus: true }));

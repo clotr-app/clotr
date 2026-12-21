@@ -256,7 +256,7 @@ class GuardSetupTest : BasePlatformTestCase() {
                 val tools = help.output.lineSequence().first { it.startsWith("Tools: ") }.removePrefix("Tools: ").split(", ")
                 assertEquals(
                     "Cline stays available in Guard but is hidden from the plugin",
-                    tools.filterNot { it == "cline" || it == "antigravity" },
+                    tools.filterNot { it == "cline" || it == "antigravity" }, // this plugin version doesn't offer Antigravity yet
                     GuardSetup.TOOLS,
                 )
                 assertFalse("Cline is hidden from the plugin picker", "cline" in GuardSetup.TOOLS)

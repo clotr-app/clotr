@@ -10,14 +10,15 @@
 <p>Free and open source under AGPL-3.0-or-later. <a href="https://github.com/clotr-app/clotr">Source and issues</a>.</p>
 ]]></description>
     <change-notes><![CDATA[<ul>
-<li>Engine 1.6.5 finds a password named in a plain sentence, like "Is Harbor159 a good password for my bank?". A product name asked about the same way stays quiet.</li>
-<li>More passwords and keys under a camelCase setting are found, in a sentence, in inline code, on a .env line and in XML. A value that only points at a secret, like authToken: /run/secrets/db_password, stays quiet now.</li>
-<li>A password under a dashed ref name or a dotted name in inline code is found, and a vault path under a ref name stays quiet.</li>
-<li>The code in a sign-in, verify or reset link is found, and a password in a link with a long scheme name or five or six words is covered whole.</li>
-<li>An AWS Secrets Manager password is found in XML, Go, Java, the CLI's --secret-string and get-secret-value's output.</li>
-<li>A login code in backticks or a code tag, and one 6-digit backup code after its label, are found. A sentence about the backup codes page that names an error stays quiet.</li>
-<li>With personal details on, more UK and Australian phone numbers are found after words like "ring me on".</li>
-<li>Known issues. A few short values under a camelCase setting that 0.1.3 warns on are quiet now, like apiKey: ~/sunshine, and an algorithm's or a product's name there can warn as a password, like passwordEncoder: Argon2.</li>
+<li>Typing stays responsive while Clotr checks an open file, and a file that only mentions a service-account key keeps its other findings.</li>
+<li>Engine 1.6.6 finds PuTTY and SSH2 private keys and a Stripe test secret key with nothing around it, like sk_test_ and 24 letters and digits.</li>
+<li>PagerDuty routing keys, Azure Search keys and Cosmos DB and Azure primary keys are found under their own names, like PAGERDUTY_ROUTING_KEY= or searchKey:.</li>
+<li>More passwords and keys under a camelCase setting are found, like clientSecret: "qRmVxKsJpWfTnYh". A name, a version or a path there stays quiet, and so does a Java class name.</li>
+<li>A password told in a sentence that ends in !, like "my password is Summer2024!", is covered with its !.</li>
+<li>A password told in a forgotten-password story is found when a time, a place or a person comes before "it was".</li>
+<li>A key wrapped over two or three lines is covered whole when the line above it ends in another key or an ID.</li>
+<li>An email setting under a bare "Password:" label is read as an email, and a short password after secret: is found again.</li>
+<li>Known issues. A password with spaces in it under a camelCase setting, like dbPassword = "amber falcon river", isn't found. A file with many camelCase settings takes up to about 2 times as long to check.</li>
 </ul>]]></change-notes>
     <depends>com.intellij.modules.platform</depends>
     <resource-bundle>messages.ClotrBundle</resource-bundle>

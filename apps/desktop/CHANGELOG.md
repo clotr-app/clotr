@@ -2,6 +2,22 @@
 
 What changed in each version of Clotr for Windows.
 
+## 1.6.6 (2026-12-21)
+
+Known issues: a very big config of camelCase settings, like 4,000 lines of `dbPassword` and `apiKey`, takes about 1.3 times as long to check as in 1.6.5, around 190 ms against 140 ms. A password with spaces under a camelCase setting, like `dbPassword = "amber falcon river"`, isn't found, and 1.6.5 missed it too. A link with `token=` in it, like a newsletter's unsubscribe link, brings up a warning as a password, as it did in 1.6.5. So can a name under a camelCase setting, like `passwordEncoder: Argon2` or `authToken=SENTRY-Staging-Token`, as in 1.6.5. New in 1.6.6, a YAML alias under one, like `dbPassword: *defaults`, warns too, and 1.6.5 is quiet on it.
+
+- Protection has a Coding editors card. One switch sets up Clotr Guard and the Clotr MCP server in the coding editors it finds, and the same switch takes them out. It needs Node.js 20 and Clotr Guard 0.1.6.
+- A file that can't be read within 20 seconds is marked not read, and the scan carries on.
+- PuTTY and SSH2 private keys are found and covered whole, and so is a Stripe test key with nothing around it, like `sk_test_` and 24 letters and digits.
+- PagerDuty routing keys, Azure Search keys and Cosmos DB and Azure primary keys are found under their own names, like `PAGERDUTY_ROUTING_KEY=` or `searchKey:`.
+- More passwords and keys under a camelCase setting are found, like `clientSecret: "qRmVxKsJpWfTnYh"` or `dbPassword: velvet-canyon-otter-drum`. A name, a reference, a version, a digest or a path there stays quiet, and so does a Java class name.
+- A password said in a sentence that ends in `!`, like `my password is Summer2024!`, is covered with its `!`.
+- A password told in a forgotten-password story is found when a time or a place comes before "it was", like `I forgot my password at work, it was orchid205`.
+- A key wrapped over two or three lines is covered whole when the line above it ends in another key or an ID.
+- Saved words glued straight onto each other are all found and covered, like a saved name right before a saved ID in a link.
+- An email setting under a bare `Password:` label, like `Email=sam@example.com`, is found as an email, not as the password.
+- A short password after `secret:`, like `apiKey: secret:Tiger`, and a licence key like `SYZ0033-OX8-TNF23` are found again, as in 1.6.4.
+
 ## 1.6.5 (2026-12-07)
 
 Known issues: a link with `token=` in it, like a newsletter's unsubscribe link, brings up a warning as a password, as it did in 1.6.4. A name under a camelCase setting can bring one up too, like `passwordEncoder: Argon2` or `authToken=SENTRY-Staging-Token`. A few short values 1.6.4 found are quiet now, like `apiKey: secret:Tiger`, `authToken: C:\abcd.efgh.ijkl` or a licence key in groups of different lengths, like `SYZ0033-OX8-TNF23`. 1.6.4's known issues about a number said with `nought` on its own and a plain number after a login code still hold.
