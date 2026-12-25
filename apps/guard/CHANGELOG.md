@@ -2,6 +2,45 @@
 
 What changed in each version of Clotr Guard and Clotr MCP, the MCP server that comes with it.
 
+## 0.1.7 (2026-12-27)
+
+After you update, run `clotr-guard setup claude` again. Updating doesn't change a hook you already have, and the first
+fix below is in the hook.
+
+Known issue: a search that only names a secret file still stops, like `grep -rn ".env" src`, and so does a wildcard
+after a `cd`, like `cd src && cat *.ts`. 0.1.6 stops both.
+
+Known issue: the newest Windsurf, now called Devin Desktop, may not load Guard's hooks. Its docs name other hook files
+than the ones setup writes, and I haven't tried it there yet.
+
+Known issue: on Windows, Claude Code's prompts and reads aren't checked while the `NODE_OPTIONS` variable names a script
+that's missing. 0.1.6 still checked them.
+
+- Claude Code's hook no longer has only a shell as its command. Another tool that read Claude Code's settings could
+  start that shell with your prompt as its input.
+- When a command names a path on another computer, like `//host/share`, Guard no longer looks there while it checks a
+  folder change, a listing, a write or Git. On Windows that lookup could hand the other computer your sign-in hash. A
+  read it can't see into there, like `gci //host/share | gc`, now stops. If your project itself is on a share, or on a
+  WSL path, Guard still looks on that share.
+- A command, or Claude Code's own Read, can open files that are only named like secrets, such as `.env.local.example`,
+  `secrets.ts` or `secrets.md`, and `.env.local.example` can be copied to `.env.local`. `secrets.json`, `secrets.yaml`
+  and `secrets.py` still stop.
+- Writing to `.env` runs, like `cat .env.example > .env`, and so does writing a code or settings file that only mentions
+  a secret's name. A command that reads `.env` still stops.
+- A long commit or pull request message that mentions `.env` goes through in PowerShell's `@'…'@` form and from a quoted
+  here-document.
+- Asking about a variable without printing it runs, like `env | grep -c '^AWS='`. When Guard stops a command, the message
+  says how to do that.
+- Cursor's commands are checked in your project's folder instead of Cursor's own, and Cline's `search_codebase` is
+  checked like its other searches.
+- A click on a page's "Password input", a broken `package.json` and a Claude Code search of one file type no longer stop
+  your assistant.
+- Committing a font is no longer stopped over its digits. Of the 610 fonts on a Windows PC, 0.1.6 refused 23 and 0.1.7
+  refuses none.
+- The engine is 1.6.7, up from 1.6.6. Rust code sets off far fewer false password warnings.
+
+What 0.1.6 stops and this version doesn't, and every other change, is in `apps/guard/docs/0.1.7-details.md` in the repo.
+
 ## 0.1.6 (2026-12-21)
 
 Known issue: in Claude Code, a background job's finish notice that quotes a test title after a key label, like

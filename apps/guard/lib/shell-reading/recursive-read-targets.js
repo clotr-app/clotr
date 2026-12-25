@@ -1,10 +1,10 @@
 "use strict";
 /* global require, module */
 
-const fs = require("fs");
 const path = require("path");
 const { lookupsSpent } = require("../check-budget.js");
 const { withUnescapedGlobs } = require("../path-forms/glob-matching.js");
+const { resolvedPath, statsAt } = require("../path-forms/windows-paths.js");
 
 const EMPTY_FILTERS = Object.freeze({ include: Object.freeze([]), exclude: Object.freeze([]) });
 // ---------- Option words ----------
@@ -238,16 +238,11 @@ function stdinIsFile(from, cwd, budget) {
   if (/(?:^|[\\/])(?:nul|con|aux|prn|com\d|lpt\d|conin|conout)(?:\.[^\\/]*)?:?$/i.test(from)) return false;
   if (!budget || lookupsSpent(budget)) return false;
   budget.lookups -= 1;
-  let stats;
   // Joined, not resolved: `..` after a link to a folder goes up from where the link points, as the shell
   // opens it.
-  const target = path.isAbsolute(from) ? from : `${path.resolve(cwd)}${path.sep}${from}`;
-  try {
-    stats = fs.statSync(target, { throwIfNoEntry: false });
-  } catch {
-    return false;
-  }
-  return stats !== undefined && (stats.isFile() || stats.isFIFO() || stats.isSocket());
+  const target = path.isAbsolute(from) ? from : `${resolvedPath(".", cwd)}${path.sep}${from}`;
+  const stats = statsAt(target, cwd);
+  return stats !== null && (stats.isFile() || stats.isFIFO() || stats.isSocket());
 }
 
 // The folders a recursive reader reads every file under, each with the reader's own filters. `glob` is what a
@@ -337,7 +332,8 @@ function rgFilters(parsed) {
   return filters;
 }
 
-// rg's own globs for a few common file types, as `rg --type-list` prints them.
+// rg's own globs for a few common file types, as `rg --type-list` prints them. Claude's Grep takes the same
+// types (see walkFilters in search-check.js).
 const RG_BUILTIN_TYPES = {
   js: ["*.cjs", "*.js", "*.jsx", "*.mjs", "*.vue"],
   ts: ["*.cts", "*.mts", "*.ts", "*.tsx"],
@@ -437,6 +433,7 @@ module.exports = {
   parseShellArgs,
   GREP_PARSE,
   RG_PARSE,
+  RG_BUILTIN_TYPES,
   stdinIsFile,
   recursiveReadTargets,
   copySources,

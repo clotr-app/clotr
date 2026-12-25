@@ -1,5 +1,5 @@
 "use strict";
-/* global require, module */
+/* global require, module, process */
 
 const fs = require("fs");
 const path = require("path");
@@ -10,6 +10,7 @@ const {
   globNamesSecretFolder,
   filterNamesSecret,
 } = require("../secret-paths/secret-name-matching.js");
+const { isPlainLookalike, ordinarilyNamed } = require("../secret-paths/secret-lookalikes.js");
 const { globMatchesPath, foldGlobText } = require("../path-forms/glob-matching.js");
 const {
   GIT_TIMEOUT_MS,
@@ -24,7 +25,7 @@ const {
 } = require("../limits-and-messages.js");
 const {
   isRemotePath,
-  isDirectoryTarget,
+  isDirectoryHere,
   remoteLocation,
   driveSharePaths,
   localDevicePaths,
@@ -35,6 +36,7 @@ const {
 } = require("../path-forms/windows-paths.js");
 const { readerShare } = require("../check-budget.js");
 const { networkMountOf, networkPathAnswers } = require("../path-forms/network-mounts.js");
+const { RG_BUILTIN_TYPES } = require("../shell-reading/recursive-read-targets.js");
 const {
   searchFiltersTooBig,
   bigSearchIncludes,
@@ -546,7 +548,8 @@ function secretSearchFile(tool, name, args, cwd, given = {}) {
     if (!networkPathAnswers(path.resolve(root), options.deadline)) return { unfinished: true };
     options = { ...options, networkLooked: path.resolve(root) };
   }
-  if (namedPathIsSecret(pathValue, cwd, filters, root)) return { file: pathValue };
+  const namedPath = isClaudesOwnGrep(tool, name) ? lookalikeAsOrdinary(pathValue, cwd) : pathValue;
+  if (namedPathIsSecret(namedPath, cwd, filters, root)) return { file: pathValue };
   // The hook's deadline holds across the filters, each of which may be looked up: a search given more than
   // can be checked in time is stopped as one that didn't finish.
   const named = includeNamesSecretFile(filters, cwd, root, late);
@@ -554,14 +557,36 @@ function secretSearchFile(tool, name, args, cwd, given = {}) {
   const reached = searchRoots(location, root, cwd, filters, late);
   if (reached.outcome) return reached.outcome;
   let { limited } = reached;
+  const filtersForWalk = walkFilters(tool, name, args, filters);
   const roots = reached.roots.flatMap((item) => [item, ...(windowsTidiedPaths(item, cwd) || [])]);
   for (const walked of roots) {
-    const found = findSecretInSearchTree(walked, filters, tool, toolName, args, { ...options, eventCwd: cwd });
+    const found = findSecretInSearchTree(walked, filtersForWalk, tool, toolName, args, { ...options, eventCwd: cwd });
     if (found.file || found.unfinished) return found;
     if (late()) return { unfinished: true };
     limited = limited || Boolean(found.limited);
   }
   return limited ? { limited: true } : null;
+}
+
+function isClaudesOwnGrep(tool, name) {
+  return tool === "claude" && String(name).toLowerCase() === "grep";
+}
+
+// Claude's own Grep can search a file that's only named like a secret one. Every other search keeps the name rule.
+function lookalikeAsOrdinary(pathValue, cwd) {
+  const isLookalike = typeof pathValue === "string" && pathValue && isPlainLookalike(pathValue, cwd);
+  return isLookalike ? ordinarilyNamed(pathValue) : pathValue;
+}
+
+// The filters a search's walk uses. Claude's Grep hands its `type` to ripgrep, so a search of one type reads
+// only that type's files. The path it's given keeps the plain filters, since ripgrep reads a file named to it
+// whatever its type. Only a type with known globs counts, with no glob beside it, whose mix with a type isn't
+// read here, and no config file, which can add to a type.
+function walkFilters(tool, name, args, filters) {
+  if (!isClaudesOwnGrep(tool, name)) return filters;
+  if (args.glob || process.env.RIPGREP_CONFIG_PATH) return filters;
+  const knownType = typeof args.type === "string" && Object.prototype.hasOwnProperty.call(RG_BUILTIN_TYPES, args.type);
+  return knownType ? { ...filters, include: RG_BUILTIN_TYPES[args.type] } : filters;
 }
 
 // ---------- Filters past the caps ----------
@@ -646,7 +671,7 @@ function* braceReadings(pattern) {
 // Whether the path a search is given names a secret file its filters pass, judged before any walk.
 function namedPathIsSecret(pathValue, cwd, filters, root) {
   if (typeof pathValue !== "string" || !pathValue) return false;
-  if (isDirectoryTarget(pathValue, cwd) || !patternNamesSecret(pathValue, cwd)) return false;
+  if (isDirectoryHere(pathValue, cwd) || !patternNamesSecret(pathValue, cwd)) return false;
   const relativePath = path.relative(cwd, path.resolve(cwd, pathValue)).replace(/\\/g, "/");
   return filePassesSearchFilters(relativePath, filters, root, path.resolve(cwd, pathValue));
 }

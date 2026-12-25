@@ -54,9 +54,12 @@ function guardCopy(name) {
   return { root, settingsHome, hooks: settings.hooks };
 }
 
-// Node and Guard's words in a hook: after the crash step's five words, or the hook's own command and args.
+// Node and Guard's words in a hook's line. After the crash step come the failed answer, its code, then these, each in
+// single quotes with one space between them.
 function guardWords(hook) {
-  return hook.command === "/bin/sh" ? hook.args.slice(5) : [hook.command, ...hook.args];
+  const quoted = hook.command.split("' clotr-guard ")[1];
+  const words = quoted.slice(1, -1).split("' '");
+  return words.slice(2).map((word) => word.replaceAll("'\\''", "'"));
 }
 
 function hookFor(hooks, event) {
@@ -92,7 +95,7 @@ let calls = 0;
 function runHook(copy, event, { env = {}, command, args } = {}) {
   const hook = hookFor(copy.hooks, event);
   calls += 1;
-  const run = spawnSync(command || hook.command, args || hook.args, {
+  const run = spawnSync(command || "/bin/sh", args || ["-c", hook.command], {
     input: JSON.stringify({ ...event, session_id: `${event.session_id}-${calls}` }),
     env: { PATH: process.env.PATH, HOME: copy.settingsHome, ...env },
     cwd: proj,
@@ -209,10 +212,10 @@ function goesAheadWithNote(run, name) {
   assert.match(reply.systemMessage, /clotr-guard remove claude/, name);
 }
 
-// The hook's command and args with the Node path it names swapped for `node`.
+// What runs the hook's line with the Node path it names swapped for `node`.
 function withNode(hook, node) {
   const named = guardWords(hook)[0];
-  return [hook.command, ...hook.args].map((word) => (word === named ? node : word));
+  return ["/bin/sh", "-c", hook.command.replace(` '${named}' `, ` '${node}' `)];
 }
 
 // A PATH holding only the folders that don't have a `node` in them.
@@ -245,7 +248,7 @@ test("Guard's script gone lets every hook go ahead with a note on how to set it 
 function runWithScriptGone(form, name) {
   const hook = hookFor(removedGuard.hooks, EVENTS[name]);
   calls += 1;
-  return spawnSync(hook.command, hook.args, {
+  return spawnSync("/bin/sh", ["-c", hook.command], {
     input: JSON.stringify({ ...EVENTS[name], session_id: `script-gone-${calls}` }),
     env: { PATH: [form.path, pathWithoutGuard].join(path.delimiter), HOME: removedGuard.settingsHome, ...form.env },
     cwd: form.cwd,
@@ -532,7 +535,7 @@ function pause(delay) {
 // subshells would keep its pipes open.
 function runAndEnd(copy, event, env, signal, delay, { command, args, endedOn = "close" } = {}) {
   const hook = hookFor(copy.hooks, event);
-  const child = spawn(command || hook.command, args || hook.args, {
+  const child = spawn(command || "/bin/sh", args || ["-c", hook.command], {
     env: { PATH: process.env.PATH, HOME: copy.settingsHome, ...env },
   });
   child.stdout.resume();
@@ -601,6 +604,11 @@ function withoutSystemSleep(flags, command, args) {
   return ["unshare", [...flags, "/bin/sh", "-c", HIDE_SLEEP, "hide-sleep", ...SLEEPS, "--", command, ...args]];
 }
 
+// The hook's line, run by `shell` with the same shell in the place of the /bin/sh it names.
+function lineUnder(shell, hook) {
+  return ["-c", hook.command.replace("exec /bin/sh ", `exec ${shell} `)];
+}
+
 // The shells a person's /bin/sh can be, each started as sh through a link.
 const SHELL_NAMES = ["dash", "bash", "zsh", "mksh", "yash", "busybox"];
 function shellsAsSh() {
@@ -649,7 +657,7 @@ test(
       for (const shell of noSleepShells) {
         const event = EVENTS["prompt-clean"];
         const hook = hookFor(timer.hooks, event);
-        const [command, args] = withoutSystemSleep(noSleepFlags, shell, hook.args);
+        const [command, args] = withoutSystemSleep(noSleepFlags, shell, lineUnder(shell, hook));
         const ended = await runAndEnd(timer, event, {}, "SIGTERM", 1500, { command, args, endedOn: "exit" });
         await pause(1000);
         const running = processesOf(timer);
@@ -671,7 +679,7 @@ test(
     for (const shell of noSleepShells) {
       for (const name of ["prompt-key", "prompt-clean"]) {
         const hook = hookFor(working.hooks, EVENTS[name]);
-        const [command, args] = withoutSystemSleep(noSleepFlags, shell, hook.args);
+        const [command, args] = withoutSystemSleep(noSleepFlags, shell, lineUnder(shell, hook));
         const { answer } = runHook(working, EVENTS[name], { command, args });
         if (answer !== WORKING_ANSWER[name]) answers.push(`${shell} ${name}: ${answer}`);
       }
@@ -749,13 +757,14 @@ test("setup reads back the hook it wrote, and an edited step isn't Guard's", { s
   const { hasManagedHook } = require("../apps/guard/lib/setup/hook-command-reader.js");
   for (const mode of ["prompt", "shell", "read", "tool"]) {
     const hook = hookCommand("claude", mode, "medium", false, { platform: "linux", node: process.execPath });
-    assert.equal(hook.command, "/bin/sh");
+    assert.match(hook.command, /^exec \/bin\/sh -c '/);
     assert.equal(hasManagedHook(hook, "claude", mode, proj), true, mode);
-    const edited = { ...hook, args: [hook.args[0], `${hook.args[1]}\necho extra`, ...hook.args.slice(2)] };
+    const edited = { ...hook, command: hook.command.replace("' clotr-guard ", "\necho extra' clotr-guard ") };
+    assert.notEqual(edited.command, hook.command);
     assert.equal(hasManagedHook(edited, "claude", mode, proj), false, mode);
   }
   const windows = hookCommand("claude", "prompt", "medium", false, { platform: "win32", node: process.execPath });
-  assert.match(windows.command, /\\System32\\cmd\.exe$/);
-  assert.deepEqual(windows.args.slice(3, 6), ["set", "NODE_OPTIONS=&", process.execPath]);
+  assert.equal(windows.command, process.execPath);
+  assert.deepEqual(windows.args.slice(1), ["hook", "claude", "--min-severity", "medium"]);
   assert.equal(hasManagedHook(windows, "claude", "prompt", proj), true);
 });

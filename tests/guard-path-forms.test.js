@@ -3947,14 +3947,14 @@ test("a search for an XML tag runs from a folder on another computer, with Windo
       ["Bash", 'findstr /c:"<w:t>" notes.xml', "allow"],
       ["PowerShell", "Select-String -Pattern '<w:t>' document.xml", "allow"],
       ["PowerShell", "findstr '<o:p>' document.xml", "allow"],
-      // A `<` outside quotes, or in a word that isn't the pattern, still reads a drive-relative file.
+      // A `<` before a secret name, outside quotes, or in a word that isn't the pattern is still stopped.
+      ["Bash", 'grep "<.env" notes.txt', "block"],
       ["Bash", "grep x < D:x", "block"],
       ["Bash", 'grep "<w:t>" document.xml < D:x', "block"],
       ["Bash", 'grep "<D:x>" document.xml < D:x', "block"],
       ["Bash", 'grep x "<D:x"', "block"],
       ["Bash", 'cat "<w:t>"', "block"],
       ["Bash", 'findstr "<w:t>" D:x', "block"],
-      ["Bash", 'grep "<.env" notes.txt', "block"],
     ];
     for (const [tool, command, expected] of cases) {
       assert.equal(shellAction(share, tool, command), expected, `${tool} ${command}`);
@@ -3969,6 +3969,7 @@ test("a search for an XML tag runs from a folder on another computer, with Windo
   // From a folder on this computer the same pattern runs, and `<` before a secret name is stopped.
   assert.equal(shellAction(process.cwd(), "Bash", 'grep "<w:t>" document.xml'), "allow");
   assert.equal(shellAction(process.cwd(), "Bash", 'grep "<.env" notes.txt'), "block");
+  assert.equal(shellAction(process.cwd(), "Bash", 'grep "<w:t>" .env'), "block");
 });
 
 test("a search's file argument behind a drive is still listed and judged, with Windows' rules forced", () => {

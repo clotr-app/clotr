@@ -91,10 +91,9 @@ for (const [label, name] of NAMES) {
     const node = `C:\\Users\\${name}\\node.exe`;
     const script = `C:\\Users\\${name}\\clotr-guard\\bin\\clotr-guard.js`;
     const hook = hookCommand("claude", "prompt", "medium", false, { platform: "win32", node, script });
-    // cmd.exe clears NODE_OPTIONS, then runs node with the paths as their own words.
-    assert.match(hook.command, /\\System32\\cmd\.exe$/);
-    assert.equal(hook.args[5], node);
-    assert.equal(hook.args[6], path.resolve(script));
+    // The hook runs node with the script as its own word.
+    assert.equal(hook.command, node);
+    assert.equal(hook.args[0], path.resolve(script));
   });
 
   test(

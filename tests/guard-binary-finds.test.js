@@ -147,6 +147,157 @@ test("a made-up SSN in a binary stops a personal-details commit only", () => {
   });
 });
 
+// ---------- Card numbers in a binary ----------
+
+// The stand-in font with runs of digits, some of which pass the card check, as glyph data does.
+const DIGIT_FONT = nulJoined(
+  FONT,
+  "40112&'4242424242424242",
+  "'&7 67676767676767",
+  "7'4111111111111111&'",
+  "5555555555554444",
+  "%&5105105105105100'",
+);
+
+test("a card number in a binary stops the commit when something shows it's a card", () => {
+  withRepo((repo) => {
+    const cards = {
+      "shop.sqlite": nulJoined("SQLite format 3", "card_number", "4242424242424242"),
+      "shop.db": nulJoined("SQLite format 3", randomBytes(2048, 11), "4242424242424242"),
+      "spaces.bin": SHAPES.afterNul("4242 4242 4242 4242"),
+      "dashes.bin": SHAPES.amongBytes("4242-4242-4242-4242"),
+      "amex.bin": SHAPES.afterNul("3782 822463 10005"),
+      "setting.bin": SHAPES.afterNul("card_number=4242424242424242"),
+      "among.bin": SHAPES.amongBytes("card_number=4242424242424242"),
+      "json.bin": SHAPES.afterNul('{"card":{"brand":"visa","number":"4242424242424242"}}'),
+      "camel.bin": SHAPES.afterNul('"customerCardNumber": "4242424242424242"'),
+      "upper.bin": SHAPES.afterNul("CREDITCARD 4242424242424242"),
+      "brand.bin": SHAPES.afterNul("Visa 4242424242424242"),
+      "short.bin": SHAPES.afterNul("cc_number=4242424242424242"),
+      "font.ttf": Buffer.concat([DIGIT_FONT, Buffer.from("card_number=4242424242424242\0")]),
+    };
+    for (const [name, bytes] of Object.entries(cards)) stage(repo, name, bytes);
+    const expected = Object.keys(cards).map((name) => `${name} credit_card`);
+    assert.deepEqual([...new Set(stagedIssues(repo))].sort(), expected.sort());
+  });
+});
+
+// A tar with one file in it, the way `tar -cf` writes one.
+function tarOf(name, text) {
+  const header = Buffer.alloc(512);
+  header.write(name, 0);
+  header.write("ustar\0", 257);
+  return Buffer.concat([header, Buffer.from(text), Buffer.alloc(1024)]);
+}
+
+test("a card number in a tar stops the commit however far its card word is", () => {
+  withRepo((repo) => {
+    const card = "4242424242424242";
+    stage(repo, "orders.tar", tarOf("orders.csv", `order,name,card\n1001,Sam,${card}\n`));
+    stage(repo, "note.tar", tarOf("note.txt", `card for the trip we take next summer to the coast ${card}\n`));
+    const expected = ["note.tar credit_card", "orders.tar credit_card"];
+    assert.deepEqual([...new Set(stagedIssues(repo))].sort(), expected);
+  });
+});
+
+// A ZIP with one file stored in it uncompressed, the way `zip -0` writes one.
+function zipOf(name, text) {
+  const header = Buffer.alloc(30);
+  header.write("PK\x03\x04", 0, "latin1");
+  header.writeUInt32LE(text.length, 18);
+  header.writeUInt32LE(text.length, 22);
+  header.writeUInt16LE(name.length, 26);
+  return Buffer.concat([header, Buffer.from(name), Buffer.from(text), Buffer.alloc(64)]);
+}
+
+test("a card number in a ZIP stops the commit when its heading is on the row above", () => {
+  withRepo((repo) => {
+    stage(repo, "orders.zip", zipOf("orders.csv", "order,name,card\n1001,Sam,4242424242424242\n"));
+    assert.deepEqual([...new Set(stagedIssues(repo))], ["orders.zip credit_card"]);
+  });
+});
+
+test("runs of digits in a font, or after a word that only looks like card, commit", () => {
+  withRepo((repo) => {
+    stage(repo, "fonts/Serif-Italic.ttf", DIGIT_FONT);
+    stage(repo, "lib/libwords.so", nulJoined(LIBRARY, "discard 4242424242424242", "cardinality=4242424242424242"));
+    assert.deepEqual(stagedIssues(repo), []);
+    assert.deepEqual(stagedIssues(repo, { includePersonalDetails: true }), []);
+  });
+});
+
+test("a card number in a data file stops the commit with its field's name a byte or more away", () => {
+  withRepo((repo) => {
+    const card = "4242424242424242";
+    const length = String.fromCharCode(card.length);
+    // A pickled dictionary: each string has its type and its length before it.
+    const pickle = `\x80\x04\x95\x2a\0\0\0\0\0\0\0}\x94\x8c\x0bcard_number\x94\x8c${length}${card}\x94s.`;
+    // BSON: the field's type and name, then the text's length in four bytes.
+    const bson = `\x2d\0\0\0\x02card_number\0\x11\0\0\0${card}\0\0`;
+    stage(repo, "customers.pkl", Buffer.from(pickle, "latin1"));
+    stage(repo, "customers.bson", Buffer.from(bson, "latin1"));
+    stage(repo, "export.dat", nulJoined(randomBytes(2048, 11), card));
+    const expected = ["customers.bson credit_card", "customers.pkl credit_card", "export.dat credit_card"];
+    assert.deepEqual([...new Set(stagedIssues(repo))].sort(), expected);
+  });
+});
+
+// The start of a Windows program: "MZ", then the place of its "PE" header.
+function windowsProgram(...parts) {
+  const header = Buffer.alloc(128);
+  header.write("MZ", 0);
+  header.writeUInt32LE(120, 60);
+  header.write("PE", 120);
+  return Buffer.concat([header, nulJoined(...parts)]);
+}
+
+test("runs of digits in every kind of font and program commit", () => {
+  withRepo((repo) => {
+    const starts = {
+      "a.otf": "OTTO",
+      "a.ttc": "ttcf",
+      "a.woff": "wOFF",
+      "a.woff2": "wOF2",
+      "a.wasm": "\0asm",
+      "a.dylib": "\xcf\xfa\xed\xfe",
+    };
+    for (const [name, start] of Object.entries(starts)) stage(repo, name, nulJoined(start, DIGIT_FONT.subarray(8)));
+    stage(repo, "a.dll", windowsProgram(DIGIT_FONT.subarray(8)));
+    assert.deepEqual(stagedIssues(repo), []);
+    // Two letters alone don't make a Windows program.
+    stage(repo, "notes.dat", nulJoined("MZ", randomBytes(2048, 11), "4242424242424242"));
+    assert.deepEqual([...new Set(stagedIssues(repo))], ["notes.dat credit_card"]);
+  });
+});
+
+// ---------- Names and messages in a library ----------
+
+test("a password after its setting name in a binary stops the commit, whatever it starts with", () => {
+  withRepo((repo) => {
+    const lines = ["db_password=Xk29vQpL7mRt", "db_password=:Xk29vQpL7mRt", "db_password: 0xk29vQpL7mRt"];
+    lines.forEach((line, index) => stage(repo, `password-${index}.bin`, SHAPES.afterNul(line)));
+    assert.deepEqual(
+      stagedIssues(repo),
+      lines.map((_, index) => `password-${index}.bin password`),
+    );
+  });
+});
+
+test("a library's C++ names and printf messages commit", () => {
+  withRepo((repo) => {
+    const names = nulJoined(
+      LIBRARY,
+      "OAuthTokenRequestBase::ProcessTokenRequest",
+      "TokenHelpers::GetAllLoggedInUserTokens",
+      "SplDeletePrinterKey::<lambda_4f1c02d97be83a605d2e>",
+    );
+    const messages = nulJoined(LIBRARY, "Version Token: 0x%x", "failed to open key: 0x%08lX", "Token: 0x%8lx%8lx");
+    stage(repo, "lib/libnames.so", names);
+    stage(repo, "lib/libmessages.so", messages);
+    assert.deepEqual(stagedIssues(repo), []);
+  });
+});
+
 // ---------- Speed ----------
 
 // A large native library's symbol table: many long names, none of them a key.

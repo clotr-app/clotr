@@ -7,7 +7,7 @@ const path = require("path");
 const { parseClotrIgnore, readClotrIgnore } = require("./clotrignore.js");
 const { MAX_GIT_DIFF_BUFFER, GIT_TIMEOUT_MS } = require("./limits-and-messages.js");
 const { pathInside } = require("./safe-file-writes.js");
-const { isRemotePath } = require("./path-forms/windows-paths.js");
+const { remoteLocation, statsAt, realPathAt, systemRealPath, resolvedPath } = require("./path-forms/windows-paths.js");
 const { execQuietGit } = require("./quiet-git.js");
 
 // Set once a Git call in this process ran out of time, so the hook can say so.
@@ -95,10 +95,10 @@ function foldersToAvoid(folders, lookups) {
 
 // The nearest folder at or above `folder` holding a `.git` folder or file, or null.
 function gitTopLevel(folder, lookups) {
-  let current = path.resolve(folder);
+  let current = resolvedPath(folder, process.cwd());
   for (;;) {
     if (lookups) lookups.count += 1;
-    if (fs.existsSync(path.join(current, ".git"))) return current;
+    if (statsAt(".git", current)) return current;
     const parent = path.dirname(current);
     if (parent === current) return null;
     current = parent;
@@ -119,7 +119,7 @@ const programsFound = new Map();
 // node_modules/.bin folder, or null. A program started by bare name is looked for in the folder it runs in
 // first on Windows, and a project can ship its own rg.exe or git.exe, so a check never starts one that way.
 function programOutside(name, folders, env = process.env, platform = process.platform) {
-  const realFolders = folders.filter(Boolean).map(realPathOr);
+  const realFolders = folders.filter(Boolean).map((folder) => realPathOr(folder));
   const key = [name, platform, env.PATH || "", os.homedir(), ...realFolders].join("\0");
   if (programsFound.has(key)) return programsFound.get(key);
   const found = findProgramOutside(name, realFolders, env, platform);
@@ -155,7 +155,7 @@ function programIn(name, folder, platform, lookups) {
 
 // Git's real path outside the project of `folders`, as programOutside finds it. Throws ENOENT without one.
 function gitOutside(folders, lookups = undefined) {
-  const realFolders = folders.filter(Boolean).map(realPathOr);
+  const realFolders = folders.filter(Boolean).map((folder) => realPathOr(folder));
   const git = findProgramOutside("git", realFolders, process.env, process.platform, lookups);
   if (git) return git;
   const error = new Error("git wasn't found on an absolute PATH entry outside the project");
@@ -166,11 +166,7 @@ function gitOutside(folders, lookups = undefined) {
 
 // A path with its links followed, or `fallback` (the path itself unless given) when it can't be.
 function realPathOr(target, fallback = target) {
-  try {
-    return fs.realpathSync(target);
-  } catch {
-    return fallback;
-  }
+  return realPathAt(target) ?? fallback;
 }
 
 // Runs Git and gives its output. Git comes from outside the project of `cwd` and the hook's folder (see
@@ -209,18 +205,43 @@ function gitRoot(cwd = process.cwd(), lookups = undefined) {
 }
 
 function clotrIgnoreFor(...directories) {
+  return clotrIgnoreOnce(directories, new Map());
+}
+
+// clotrIgnoreFor for a tool call that reads many files. `asked` keeps each repository's answer, a late Git's
+// too, so Git is asked once for each. It's a new Map for every tool call: kept longer, as in the MCP server, it
+// would miss an edit to .clotrignore or a new repository.
+function clotrIgnoreOnce(directories, asked) {
   for (const directory of directories) {
-    const found = repositoryIgnore(directory);
+    // Nothing is looked up in a folder on another computer (see isRemotePath).
+    if (!directory || remoteLocation(directory)) continue;
+    const start = repositoryStart(directory);
+    if (!asked.has(start)) asked.set(start, repositoryIgnore(start));
+    const found = asked.get(start);
     if (found) return found;
   }
   return { root: null, config: parseClotrIgnore("") };
+}
+
+// The folder to ask Git in for `directory`: the nearest one up from it that holds a `.git` folder or file, or a
+// `HEAD`, as a Git folder itself does, or else the drive's top. Git finds the same repository from both. A folder
+// whose links can't be followed, or lead to another computer, is asked in itself.
+function repositoryStart(directory) {
+  let current = systemRealPath(directory);
+  if (!current || remoteLocation(current)) return directory;
+  for (;;) {
+    const parent = path.dirname(current);
+    if (parent === current) return current;
+    if ([".git", "HEAD"].some((name) => statsAt(name, current))) return current;
+    current = parent;
+  }
 }
 
 // The .clotrignore of the repository `directory` is in, or null outside one. `lookups` (see executableOnPath) counts
 // the lookups made finding Git.
 function repositoryIgnore(directory, lookups) {
   // Git isn't started in a folder on another computer (see isRemotePath).
-  if (!directory || isRemotePath(directory)) return null;
+  if (!directory || remoteLocation(directory)) return null;
   try {
     const root = gitRoot(directory, lookups);
     return { root, config: readClotrIgnore(root) };
@@ -240,5 +261,6 @@ module.exports = {
   gitWasLate,
   gitRoot,
   clotrIgnoreFor,
+  clotrIgnoreOnce,
   repositoryIgnore,
 };

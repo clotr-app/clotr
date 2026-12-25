@@ -55,14 +55,123 @@ function onMountedVolume(value, cwd = process.cwd()) {
   return locationIs((location) => underRoot(VOLUME_PATH, location), value, cwd);
 }
 
-function isDirectoryTarget(value, cwd) {
-  if (typeof value !== "string" || !value || remoteLocation(value, cwd)) return false;
+// ---------- The project's own share ----------
+
+// A project can sit on a share itself, like `//host/share/app` or a WSL one. The assistant already works there, so
+// Guard looks on that share as it does here, and on no other. The project's folders are the ones the assistant
+// names (see projectFoldersOf), or the one Guard was started in. A command's own `cd` never adds one.
+let projectFolders = [];
+
+function withProjectFolders(folders, run) {
+  const before = projectFolders;
+  projectFolders = folders;
   try {
-    const absolutePath = path.isAbsolute(value) ? value : path.resolve(cwd, value);
-    const stats = fs.statSync(absolutePath, { throwIfNoEntry: false });
-    return Boolean(stats?.isDirectory());
+    return run();
+  } finally {
+    projectFolders = before;
+  }
+}
+
+// The computer and share a path is on, as `host/share`, or null for a path on no share or written as a device.
+function shareOf(value, cwd) {
+  const written = isRemotePath(value) ? value.replace(/^\s*['"]?/, "") : resolvedPath(value, cwd);
+  const slashed = written.replace(/\\/g, "/");
+  const root = /^\/net\//i.test(path.posix.normalize(slashed)) ? "/net/" : "//";
+  const tidied = root === "//" ? `/${path.posix.normalize(slashed)}` : path.posix.normalize(slashed);
+  if (root === "//" && !/^\/\/[^/]/.test(slashed)) return null;
+  const [host, share = ""] = tidied.slice(root.length).split("/");
+  if (!host || host === "?" || host === ".") return null;
+  // Under /net the first name is the computer, and everything below it is one mount away.
+  return (root === "//" ? `${root}${host}/${share}` : `${root}${host}`).toLowerCase();
+}
+
+// Whether a path is on another computer and off the project's own share, so Guard must not look at it.
+function unseenLocation(value, cwd = process.cwd()) {
+  if (!remoteLocation(value, cwd)) return false;
+  const share = shareOf(value, cwd);
+  if (share === null) return true;
+  const folders = projectFolders.length > 0 ? projectFolders : [process.cwd()];
+  return !folders.some((folder) => isRemotePath(folder) && shareOf(folder, folder) === share);
+}
+
+// ---------- Looking on disk ----------
+
+// Each lookup takes a path as typed and the folder it's named from, and asks unseenLocation before anything
+// else, so nothing on another computer is looked up. The shell and Git checks look on disk only through these.
+
+// A path resolved from `cwd`. A `//host/share` keeps both its slashes on macOS and Linux too, where
+// path.resolve leaves one, so the folder a `cd` moves to is still seen to be on another computer.
+function resolvedPath(value, cwd) {
+  const absolute = path.resolve(cwd, value);
+  const from = path.isAbsolute(value) ? value : cwd;
+  return from.startsWith("//") && /^\/(?!\/)/.test(absolute) ? `/${absolute}` : absolute;
+}
+
+// What's at a path, its links followed unless `follow` is false. Null when nothing is there, it can't be read,
+// or it's on another computer.
+function statsAt(value, cwd, { follow = true } = {}) {
+  if (typeof value !== "string" || !value || unseenLocation(value, cwd)) return null;
+  const absolute = path.isAbsolute(value) ? value : path.resolve(cwd, value);
+  try {
+    return (follow ? fs.statSync : fs.lstatSync)(absolute, { throwIfNoEntry: false }) ?? null;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+function isDirectoryTarget(value, cwd) {
+  return Boolean(statsAt(value, cwd)?.isDirectory());
+}
+
+// The same for a folder a recursive read or a search walks, which Guard judges by name on any share.
+function isDirectoryHere(value, cwd) {
+  return !remoteLocation(value, cwd) && isDirectoryTarget(value, cwd);
+}
+
+function isLinkTarget(value, cwd) {
+  return Boolean(statsAt(value, cwd, { follow: false })?.isSymbolicLink());
+}
+
+// What readdirSync gives for a folder, or null when it can't be read or is on another computer.
+function folderEntries(value, cwd, options = {}) {
+  if (unseenLocation(value, cwd)) return null;
+  try {
+    return fs.readdirSync(path.resolve(cwd, value), options);
+  } catch {
+    return null;
+  }
+}
+
+// A path with its links followed, or null when it can't be. One on another computer is given back as it is.
+function realPathAt(value, cwd = process.cwd()) {
+  if (unseenLocation(value, cwd)) return resolvedPath(value, cwd);
+  try {
+    return fs.realpathSync(path.resolve(cwd, value));
+  } catch {
+    return null;
+  }
+}
+
+// realPathAt for a path named from the hook's own folder, its links followed by the system, as they are for Git.
+// realpathSync and path.resolve take out a `..` before the link in front of it.
+function systemRealPath(value) {
+  if (unseenLocation(value)) return resolvedPath(value, process.cwd());
+  try {
+    return fs.realpathSync.native(value);
+  } catch {
+    return null;
+  }
+}
+
+// The text of a plain file of at most `most` bytes, or null for any other. A device or a pipe (`/dev/zero`, a
+// FIFO) isn't opened, since it can keep a read waiting.
+function readSmallFile(value, cwd, most) {
+  const stats = statsAt(value, cwd);
+  if (!stats || !stats.isFile() || stats.size > most) return null;
+  try {
+    return fs.readFileSync(path.resolve(cwd, value), "utf8");
+  } catch {
+    return null;
   }
 }
 
@@ -700,5 +809,15 @@ module.exports = {
   driveRelativePlace,
   driveRelativeFromRemote,
   onMountedVolume,
+  resolvedPath,
+  statsAt,
   isDirectoryTarget,
+  isDirectoryHere,
+  unseenLocation,
+  withProjectFolders,
+  isLinkTarget,
+  folderEntries,
+  realPathAt,
+  systemRealPath,
+  readSmallFile,
 };

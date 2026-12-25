@@ -3238,8 +3238,10 @@ test("hooks with two sets of options are left for the question, and Escape anywh
     fixture.setUpOld(["setup", "codex"]);
     const claudeFile = path.join(home, ".claude", "settings.json");
     const claude = JSON.parse(fs.readFileSync(claudeFile, "utf8"));
-    const preToolArgs = claude.hooks.PreToolUse[0].hooks[0].args;
-    preToolArgs[preToolArgs.length - 1] = "low";
+    // Windows keeps the hook's words in args, and Mac and Linux keep them all in the command line.
+    const preTool = claude.hooks.PreToolUse[0].hooks[0];
+    if (preTool.args) preTool.args[preTool.args.length - 1] = "low";
+    else preTool.command = preTool.command.replace(/'high'$/, "'low'");
     fs.writeFileSync(claudeFile, `${JSON.stringify(claude, null, 2)}\n`);
     const before = fs.readFileSync(claudeFile, "utf8");
     assert.equal(guard.managedHooks("claude", { home }).length, 2);

@@ -60,7 +60,7 @@ function secretFileMessage(location, boundary) {
   }
   if (boundary === "shell") {
     if (location === "the environment") {
-      return "Clotr stopped this shell command because it would print secret environment values. Read only the specific variable you need.";
+      return "Clotr stopped this shell command because it would print secret environment values. To see whether a variable is set, check for its name without printing its value, like `env | grep -c '^NAME='` in Bash or `Test-Path Env:NAME` in PowerShell.";
     }
     if (location === SHELL_SECRET_VARIABLE) {
       return "Clotr stopped this shell command because it would print an environment variable whose name looks like a secret. Read only variables that hold no secret.";
@@ -81,7 +81,7 @@ function secretFileMessage(location, boundary) {
       return "Clotr stopped this shell command because its check hit an internal error, so it couldn't tell whether the command reads a secret. Tell the person, who can check it by hand and run it themselves.";
     }
     const where = typeof location === "string" && location ? ` at ${JSON.stringify(location)}` : "";
-    return `Clotr stopped this shell command because it could read a secret file${where}. Work from the variable names or the example file instead.`;
+    return `Clotr stopped this shell command because it could read a secret file${where}. Work from the variable names or the example file instead. If you only need to know whether a variable is set, check the environment for its name without printing its value.`;
   }
   const where = typeof location === "string" && location ? ` at ${JSON.stringify(location)}` : "";
   return `Clotr stopped the read${where} because it can expose a secret file. Work from the variable names or the example file instead, and don't try another way to read it.`;
@@ -402,6 +402,7 @@ function validHookEvent(action, tool, event) {
       "read_resource",
       "grep",
       "search_files",
+      "search_codebase",
       "search_file_content",
       "grep_search",
       "read_many_files",

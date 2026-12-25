@@ -14,6 +14,9 @@ const CRASH_STEP_NAME = "clotr-guard";
 
 // A removed Guard or Node lets the command go ahead with this note.
 const GONE_ANSWER = JSON.stringify({ systemMessage: GUARD_GONE_MESSAGE });
+// The whole step sits in single quotes on the hook's line, where fish reads a backslash before a quote mark
+// its own way. So the note's apostrophes are written \u0027, which JSON reads back as an apostrophe.
+const GONE_ANSWER_UNQUOTED = GONE_ANSWER.replace(/'/g, "\\u0027");
 
 function singleQuoted(text) {
   return `'${text.replace(/'/g, "'\\''")}'`;
@@ -26,16 +29,20 @@ function singleQuoted(text) {
 // couldn't start. It never runs a node or clotr-guard found on PATH, which could be a project's own.
 // NODE_OPTIONS is cleared first. A preload there that prints to stdout would come before Guard's answer,
 // which Claude Code then can't read, or after its mark, which reads as a crash.
-const FIND_STEP = [
-  "unset NODE_OPTIONS",
-  "answer=$1 code=$2",
-  "shift 2",
-  `gone=${singleQuoted(GONE_ANSWER)}`,
-  'if [ ! -e "$1" ] || [ ! -e "$2" ]; then',
-  "  printf '%s\\n' \"$gone\"",
-  "  exit 0",
-  "fi",
-];
+function findStep(goneAnswer) {
+  return [
+    "unset NODE_OPTIONS",
+    "answer=$1 code=$2",
+    "shift 2",
+    `gone=${singleQuoted(goneAnswer)}`,
+    'if [ ! -e "$1" ] || [ ! -e "$2" ]; then',
+    "  printf '%s\\n' \"$gone\"",
+    "  exit 0",
+    "fi",
+  ];
+}
+
+const FIND_STEP = findStep(GONE_ANSWER_UNQUOTED);
 
 // ---------- Running Guard ----------
 
@@ -139,19 +146,30 @@ const OUTER_END = [") <&3 3<&- &", 'wait "$!"', 'exit "$?"'];
 
 const CRASH_STEP = [...OUTER_START, ...FIND_STEP, ...RUN_STEP, ...ANSWER_STEP, ...OUTER_END].join("\n");
 
-// ---------- The steps unreleased builds wrote ----------
+// ---------- The older steps ----------
 
 // Setup still reads them as Guard's, so it replaces or removes those hooks.
+// Guard 0.1.5 and 0.1.6 wrote this one, with the note's apostrophes as they are.
+const OLDER_FIND_STEP = findStep(GONE_ANSWER);
+const QUOTED_NOTE_CRASH_STEP = [...OUTER_START, ...OLDER_FIND_STEP, ...RUN_STEP, ...ANSWER_STEP, ...OUTER_END].join(
+  "\n",
+);
+
+// Unreleased builds wrote the rest.
 const SYSTEM_SLEEP_CRASH_STEP = [
   ...OUTER_START,
-  ...FIND_STEP,
+  ...OLDER_FIND_STEP,
   ...SYSTEM_SLEEP_RUN_STEP,
   ...ANSWER_STEP,
   ...OUTER_END,
 ].join("\n");
-const PATH_SLEEP_CRASH_STEP = [...OUTER_START, ...FIND_STEP, ...PATH_SLEEP_RUN_STEP, ...ANSWER_STEP, ...OUTER_END].join(
-  "\n",
-);
+const PATH_SLEEP_CRASH_STEP = [
+  ...OUTER_START,
+  ...OLDER_FIND_STEP,
+  ...PATH_SLEEP_RUN_STEP,
+  ...ANSWER_STEP,
+  ...OUTER_END,
+].join("\n");
 
 // Some also ran the node or clotr-guard on PATH once the ones the step named were gone.
 const PATH_FALLBACK_FIND_STEP = [
@@ -200,16 +218,22 @@ const PATH_FALLBACK_CRASH_STEP = [
   ...OUTER_END,
 ].join("\n");
 
-// The hook's args that run Guard's words through the step, with the failed answer `failed`.
+// The words sh gets to run Guard's words through the step, with the failed answer `failed`.
 function withCrashStep(words, failed) {
   return ["-c", CRASH_STEP, CRASH_STEP_NAME, failed.stdout || "", String(failed.code || 0), ...words];
 }
 
-// Guard's own words (Node first) in a hook's args written by withCrashStep, or null for any other args.
+// Guard's own words (Node first) in the words withCrashStep wrote, or null for any other words.
 function wordsInsideCrashStep(args) {
   if (!Array.isArray(args) || args.length < 6) return null;
   if (args[0] !== "-c" || args[2] !== CRASH_STEP_NAME) return null;
-  const steps = [CRASH_STEP, SYSTEM_SLEEP_CRASH_STEP, PATH_SLEEP_CRASH_STEP, PATH_FALLBACK_CRASH_STEP];
+  const steps = [
+    CRASH_STEP,
+    QUOTED_NOTE_CRASH_STEP,
+    SYSTEM_SLEEP_CRASH_STEP,
+    PATH_SLEEP_CRASH_STEP,
+    PATH_FALLBACK_CRASH_STEP,
+  ];
   if (!steps.includes(args[1])) return null;
   if (typeof args[3] !== "string" || args[3].length > 4096) return null;
   if (args[4] !== "0" && args[4] !== "2") return null;
@@ -218,6 +242,8 @@ function wordsInsideCrashStep(args) {
 
 module.exports = {
   CRASH_STEP,
+  CRASH_STEP_NAME,
+  QUOTED_NOTE_CRASH_STEP,
   SYSTEM_SLEEP_CRASH_STEP,
   PATH_SLEEP_CRASH_STEP,
   PATH_FALLBACK_CRASH_STEP,

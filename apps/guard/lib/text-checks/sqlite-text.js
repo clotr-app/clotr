@@ -8,12 +8,16 @@ const SQLITE_HEADER = "SQLite format 3\0";
 // A table's leaf page holds its rows.
 const TABLE_LEAF_PAGE = 0x0d;
 
+function isSqlite(bytes) {
+  return bytes.subarray(0, 16).toString("latin1") === SQLITE_HEADER;
+}
+
 // The text in a SQLite database's table rows, a column a line, or undefined when the bytes aren't SQLite.
 // An app's settings table keeps a key's name in one column and the key in the next, with nothing between,
 // so the bytes read as text run the two together and the engine can't see the key.
 // A row that spills onto overflow pages is read only as far as its first page.
 function sqliteText(bytes) {
-  if (bytes.length < 100 || bytes.subarray(0, 16).toString("latin1") !== SQLITE_HEADER) return undefined;
+  if (bytes.length < 100 || !isSqlite(bytes)) return undefined;
   const pageSize = bytes.readUInt16BE(16) === 1 ? 65536 : bytes.readUInt16BE(16);
   if (pageSize < 512) return undefined;
   // A damaged file's cells can overlap, so the types and text read are capped by the file's size.
@@ -92,6 +96,7 @@ function readVarint(bytes, at) {
 }
 
 module.exports = {
+  isSqlite,
   sqliteText,
   readVarint,
 };

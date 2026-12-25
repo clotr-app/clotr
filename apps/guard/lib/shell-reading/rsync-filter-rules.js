@@ -1,8 +1,8 @@
 "use strict";
 /* global require, module */
 
-const fs = require("fs");
 const path = require("path");
+const { readSmallFile } = require("../path-forms/windows-paths.js");
 
 // ---------- Copy exclusions ----------
 
@@ -134,7 +134,7 @@ function rulesOf(flag, given, cwd) {
     const rule = filterRule(given);
     return rule ? [rule] : null;
   }
-  const lines = linesOfSmallFile(path.resolve(cwd, given));
+  const lines = linesOfSmallFile(given, cwd);
   if (!lines) return [];
   const plainKind = flag === "--exclude-from" ? "-" : "+";
   const rules = [];
@@ -155,19 +155,11 @@ function filterRule(text) {
   return { kind, pattern: rule[2] };
 }
 
-// The rule lines of a small rsync list file, or null when it isn't there or is too big to read here. rsync
-// ends a line at a CR, an LF or both.
-function linesOfSmallFile(file) {
-  try {
-    const stats = fs.statSync(file);
-    if (!stats.isFile() || stats.size > RSYNC_FROM_MAX) return null;
-    return fs
-      .readFileSync(file, "utf8")
-      .split(/\r\n|\r|\n/)
-      .filter((line) => line && !/^[#;]/.test(line));
-  } catch {
-    return null;
-  }
+// The rule lines of a small rsync list file, or null when it isn't there, is too big to read here or is on
+// another computer. rsync ends a line at a CR, an LF or both.
+function linesOfSmallFile(file, cwd) {
+  const text = readSmallFile(file, cwd, RSYNC_FROM_MAX);
+  return text === null ? null : text.split(/\r\n|\r|\n/).filter((line) => line && !/^[#;]/.test(line));
 }
 
 module.exports = {

@@ -235,19 +235,23 @@ test("the writer puts only options from its one list on a hook, in the list's or
   }
 });
 
+// The hook with one more word at its end: in its args on Windows, and quoted on its line on a Mac or Linux PC.
+function withWord(hook, word) {
+  if (hook.args) return { ...hook, args: [...hook.args, word] };
+  return { ...hook, command: `${hook.command} '${word}'` };
+}
+
 test("a hook with an option the writer doesn't write stays the person's", () => {
   const cwd = path.join(os.tmpdir(), "made-up-project");
   const { node, script } = MADE_UP_PATHS[POSIX ? "posix" : "win32"];
   const platform = POSIX ? "linux" : "win32";
   const options = { platform, node, script, unattended: true };
   const written = hookCommand("claude", "read", "medium", true, options);
-  const edited = JSON.parse(JSON.stringify(written));
-  edited.args.push("--made-up-option");
+  const edited = withWord(written, "--made-up-option");
   assert.equal(hasManagedHook(edited, "claude", "read", cwd, false), false);
   // --unattended goes only on the read, shell and tool hooks, never on the prompt hook.
   const prompt = hookCommand("claude", "prompt", "medium", false, options);
-  const promptWithFlag = JSON.parse(JSON.stringify(prompt));
-  promptWithFlag.args.push("--unattended");
+  const promptWithFlag = withWord(prompt, "--unattended");
   assert.equal(hasManagedHook(promptWithFlag, "claude", "prompt", cwd, false), false);
 });
 

@@ -20,6 +20,7 @@ const {
   GLOB_STAR,
   GLOB_GLOBSTAR,
 } = require("../path-forms/glob-matching.js");
+const { isDirectoryTarget, realPathAt, unseenLocation, resolvedPath } = require("../path-forms/windows-paths.js");
 const { gitFolder, commitStatus, stagedStatus, SECRET_SPECS } = require("./commit-status.js");
 
 // Words Git can be given as written, without expanding a variable, glob or shell expression.
@@ -73,8 +74,8 @@ function gitSteps(text, cwd, dialect, budget) {
     const [name, ...values] = words.map((word) => word.value);
     if (name === "cd" && values.length === 1 && !values[0].startsWith("-")) {
       if (!andThen || (process.env.CDPATH && !path.isAbsolute(values[0]) && !values[0].startsWith("."))) break;
-      currentFolder = path.resolve(currentFolder, values[0]);
-      if (!fs.statSync(currentFolder, { throwIfNoEntry: false })?.isDirectory()) break;
+      currentFolder = resolvedPath(values[0], currentFolder);
+      if (!isDirectoryTarget(currentFolder, cwd)) break;
       continue;
     }
     if (name === "echo" && words.every((word) => LITERAL_WORD.test(raw(word)))) continue;
@@ -82,8 +83,8 @@ function gitSteps(text, cwd, dialect, budget) {
     let at = 0;
     let folder = currentFolder;
     while (values[at] === "-C" && at + 1 < values.length) {
-      folder = path.resolve(folder, values[at + 1]);
-      if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return steps;
+      folder = resolvedPath(values[at + 1], folder);
+      if (!isDirectoryTarget(folder, cwd)) return steps;
       at += 2;
     }
     while (values[at] === "--no-pager" || values[at] === "--paginate") at += 1;
@@ -218,7 +219,7 @@ function commitSecret(steps, context) {
 }
 
 function pathspecs(paths, folder, root) {
-  const prefix = path.relative(root, fs.realpathSync(folder)).split(path.sep).join("/");
+  const prefix = path.relative(root, realPathAt(folder)).split(path.sep).join("/");
   return paths.map((word) => {
     const long = /^:\(([^)]*)\)(.*)$/.exec(word);
     const short = !long && /^:(\/|!|\^)(.*)$/.exec(word);
@@ -229,6 +230,7 @@ function pathspecs(paths, folder, root) {
     }
     const from = flags.includes("top") ? "" : prefix;
     if (!raw || raw === ":" || raw.includes("\\")) throw new Error("Unsupported Git pathspec");
+    if (unseenLocation(raw, folder)) throw new Error("Pathspec leaves the repository");
     const relative = path.isAbsolute(raw)
       ? path.relative(root, raw).split(path.sep).join("/")
       : path.posix.normalize(`${from ? `${from}/` : ""}${raw}`);

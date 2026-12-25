@@ -4,7 +4,7 @@
 const path = require("path");
 const { SHELL_FOLDER_TOO_BIG } = require("../limits-and-messages.js");
 const { walkSpent, ShellCheckTooLong, checkShellDeadline, stopIfSpent } = require("../check-budget.js");
-const { trimEndOf, localDevicePaths, remoteLocation, isDirectoryTarget } = require("../path-forms/windows-paths.js");
+const { trimEndOf, localDevicePaths, remoteLocation, isDirectoryHere } = require("../path-forms/windows-paths.js");
 const { drivePathsOf, secretByName } = require("../secret-paths/secret-path-check.js");
 const { broadShellGlob, expandShellGlob, expandFolderGlob } = require("../path-forms/glob-expansion.js");
 const {
@@ -204,7 +204,7 @@ function secretInWalkedFolders(folders, target, { expands, glob, name, cwd, budg
     for (const directory of opened) {
       if (!budget.directories.has(directory)) {
         budget.lookups -= 1;
-        budget.directories.set(directory, isDirectoryTarget(directory, cwd));
+        budget.directories.set(directory, isDirectoryHere(directory, cwd));
       }
     }
     // A credentials folder named through something the shell replaces (`$HOME/.kube`) and not found here is

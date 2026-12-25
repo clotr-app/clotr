@@ -146,9 +146,9 @@ test("a clean check says Nothing found. in a terminal and stays silent when pipe
   assert.equal(run(["check"], "A clean prompt").stdout, "");
 });
 
-test("Guard 0.1.6 and the engine carry keywords, Guard's own folder and homepage, and the MCP registry name", () => {
+test("Guard 0.1.7 and the engine carry keywords, Guard's own folder and homepage, and the MCP registry name", () => {
   const guard = guardPackage();
-  assert.equal(guard.version, "0.1.6");
+  assert.equal(guard.version, "0.1.7");
   assert.deepEqual(guard.keywords, [
     "secrets",
     "credentials",
@@ -261,8 +261,8 @@ test("the Claude Code plugin registers the same prompt hook setup writes, throug
   assert.equal(handler.timeout, written[0].hooks[0].timeout);
   // The plugin uses npx because it doesn't have a stable local script path; its action and options match setup's
   // direct command and args form.
-  // Setup's hook wraps Node in a crash step on macOS and Linux and in cmd.exe on Windows, so its words are
-  // read the way setup reads its own hooks back.
+  // Setup's hook wraps Node in a crash step on macOS and Linux, so its words are read the way setup reads its
+  // own hooks back.
   const [command] = written[0].hooks;
   const words = hookCommandWords(command, os.tmpdir(), "claude");
   assert.ok(words, JSON.stringify(command));

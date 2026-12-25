@@ -267,9 +267,12 @@ function ripgrepIgnoreFileAbove(folder) {
   }
 }
 
+// Cline's searches, which run ripgrep.
+const CLINE_SEARCHES = new Set(["search_files", "search_codebase"]);
+
 function searchFileIsReachable(tool, toolName, args, root, relativePath, deadline, listing) {
   const claudeGrep = tool === "claude" && toolName === "grep";
-  const usesRipgrep = claudeGrep || (tool === "cline" && toolName === "search_files");
+  const usesRipgrep = claudeGrep || (tool === "cline" && CLINE_SEARCHES.has(toolName));
   if (usesRipgrep) {
     // The walk only asks about a file that passes the caller's globs, and a ripgrep --glob that matches a
     // file overrides every ignore and hidden-file rule, so a git-ignored .env under `--glob '*'` is searched

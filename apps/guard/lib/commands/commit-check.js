@@ -19,7 +19,13 @@ const { gitOutside, runGit, gitRoot } = require("../git-repository.js");
 const { spawnQuietGit } = require("../quiet-git.js");
 const { isSecretPath } = require("../secret-paths/secret-path-check.js");
 const { isInternalAddress, isPersonalDetail, checkBy, CheckUnfinished } = require("../text-checks/check-text.js");
-const { countsInBinary, piecesWorthChecking, lineIndexAt } = require("../text-checks/binary-finds.js");
+const {
+  countsInBinary,
+  isFontOrProgram,
+  cardsWithCardWord,
+  piecesWorthChecking,
+  lineIndexAt,
+} = require("../text-checks/binary-finds.js");
 
 // What a staged file Git calls binary gets when it can't be read in full.
 const STAGED_FILE_UNREADABLE =
@@ -91,6 +97,7 @@ function checkStaged({ cwd = process.cwd(), includePersonalDetails = false } = {
     }
     let added = [];
     let notText = false;
+    let anyCard = false;
     if (binary) {
       const staged = newLinesOfStagedText(root, file);
       if (staged.unreadable) {
@@ -98,7 +105,7 @@ function checkStaged({ cwd = process.cwd(), includePersonalDetails = false } = {
         continue;
       }
       if (staged.unread) notes.push({ file, line: 0, kind: "staged_file_partial", masked: STAGED_FILE_PARTIAL });
-      ({ added, partial } = staged);
+      ({ added, partial, anyCard } = staged);
       // A file that isn't text has its lines numbered 0, and only its pieces worth checking are checked.
       notText = !staged.isText;
       if (notText) added = piecesWorthChecking(added.map((entry) => entry.text)).map((text) => ({ line: 0, text }));
@@ -149,7 +156,7 @@ function checkStaged({ cwd = process.cwd(), includePersonalDetails = false } = {
     if (!added.length) continue;
     // A file that isn't text is checked after the text files. Its reading is often a few short words, and an
     // engine whose first run is that short does its warm-up on the next run instead, about 100 ms more.
-    if (binary) later.push({ file, added, partial, notText });
+    if (binary) later.push({ file, added, partial, notText, anyCard });
     else checkAdded({ file, added, partial }, found);
   }
   for (const staged of later) checkAdded(staged, found);
@@ -159,14 +166,16 @@ function checkStaged({ cwd = process.cwd(), includePersonalDetails = false } = {
 // One engine run over a staged file's added lines, as they sit in the file, each finding mapped back
 // to its line by offset. A run per line cost about six milliseconds each, minutes on a large file.
 // Its issues and notes go into `found`'s lists.
-function checkAdded({ file, added, partial, notText = false }, { ignore, includePersonalDetails, issues, notes }) {
+function checkAdded(staged, { ignore, includePersonalDetails, issues, notes }) {
+  const { file, added, partial, notText = false, anyCard = false } = staged;
   const starts = [];
   let offset = 0;
   for (const entry of added) {
     starts.push(offset);
     offset += entry.text.length + 1;
   }
-  const result = checkAddedText(added.map((entry) => entry.text).join("\n"), {
+  const text = added.map((entry) => entry.text).join("\n");
+  const result = checkAddedText(text, {
     ignoreSalt: ignore.valid ? ignore.salt : null,
     ignoreFingerprints: ignore.valid ? [...ignore.fingerprints] : [],
   });
@@ -184,10 +193,12 @@ function checkAdded({ file, added, partial, notText = false }, { ignore, include
   // A file that isn't text can be read twice, as check reads it and by its printable runs, so the same find
   // on its line 0 is reported once.
   const reported = new Set();
+  const namedCards = notText ? cardsWithCardWord(text, result.findings) : new Set();
   for (const finding of result.findings) {
     if (SEVERITIES.indexOf(finding.severity) < SEVERITIES.indexOf("medium")) continue;
     if (!includePersonalDetails && isPersonalDetail(finding.kind)) continue;
-    if (notText && !countsInPiece(finding, added, starts)) continue;
+    const isNamedCard = namedCards.has(text.slice(finding.start, finding.end));
+    if (notText && !isNamedCard && !countsInPiece(finding, added, starts, anyCard)) continue;
     const issue = { file, line: lineAt(added, starts, finding.start), kind: finding.kind, masked: finding.masked };
     const key = `${issue.line}\0${issue.kind}\0${issue.masked}`;
     if (issue.line === 0 && reported.has(key)) continue;
@@ -222,6 +233,9 @@ function newLinesOfStagedText(root, file) {
     isText: reading.isText,
     partial: staged.partial && reading.isText,
     unread: staged.partial && !reading.isText,
+    // Only a font or a program is full of digits that pass for a card. In any other file a card number counts with no
+    // card word beside it.
+    anyCard: !isFontOrProgram(staged.bytes),
   };
   if (!reading.lines.length) return result;
   // A file new in this commit isn't in the last one, so Git fails that read and every line counts as added.
@@ -320,11 +334,11 @@ function lineAt(added, starts, position) {
 }
 
 // Whether a find in a file that isn't text counts, judged on the piece of the reading it's in.
-function countsInPiece(finding, pieces, starts) {
+function countsInPiece(finding, pieces, starts, anyCard) {
   if (finding.start < 0) return false;
   const index = lineIndexAt(starts, finding.start);
   const start = finding.start - starts[index];
-  return countsInBinary(finding.kind, pieces[index].text, start, finding.end - starts[index]);
+  return countsInBinary(finding.kind, pieces[index].text, start, finding.end - starts[index], anyCard);
 }
 
 function commitCheck(options = {}) {

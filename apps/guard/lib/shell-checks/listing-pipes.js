@@ -1,12 +1,19 @@
 "use strict";
 /* global require, module, process, Buffer */
 
-const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { commandName, commandStart, shellRedirection } = require("../shell-reading/nested-commands.js");
-const { findReads, namesFed } = require("./xargs-find-and-copies.js");
+const { findReads, namesFed, unseenFilesBeside } = require("./xargs-find-and-copies.js");
 const { isSecretFile } = require("../secret-files.js");
+const {
+  folderEntries,
+  isDirectoryTarget,
+  readSmallFile,
+  unseenLocation,
+  resolvedPath,
+  statsAt,
+} = require("../path-forms/windows-paths.js");
 
 // A listing piped into a reader: `ls -a | grep env$ | xargs cat`, `tree -fi | xargs cat`, PowerShell's
 // `ls -R | gc`, and a listing saved to a file and read back. Guard lists the folder itself, runs the names
@@ -22,12 +29,38 @@ const SAVED_LISTING_MAX_BYTES = 256 * 1024;
 // Folders a walk skips: Git's own files and installed packages, which are big and hold no project secrets.
 const WALK_SKIPPED = new Set([".git", "node_modules"]);
 
+// ---------- Folders on another computer ----------
+
+// The wildcards for the folders the pipe being read lists that Guard may not look at (see unseenLocation). No name
+// in them is known, so no filter can tell what's left: the reader is given every one, whatever the steps between
+// keep. Null outside a pipe. Set by namesThroughPipe.
+let unseenPlaces = null;
+
+// The names a listing of an unseen place gives: none inside a pipe, which notes the place, or its wildcard.
+function unseenNames(wildcard) {
+  if (!unseenPlaces) return [wildcard];
+  unseenPlaces.add(wildcard);
+  return [];
+}
+
+// The wildcard for all a listing of `folder` gives. One already a wildcard (`//host/share/*.md`) says it itself.
+function allIn(folder) {
+  const part = folder.slice(Math.max(folder.lastIndexOf("/"), folder.lastIndexOf("\\")) + 1);
+  return /[*?]/.test(part) ? folder : pathIn(folder, "*");
+}
+
+// Whether a name a pipe hands on is the wildcard for a folder on another computer.
+function isUnseenPlace(name, cwd) {
+  return /[*?]/.test(name) && unseenLocation(name, cwd);
+}
+
 // ---------- Walking a folder ----------
 
 // The files and folders under `folder`, as paths joined to it, or null past the deadline. Past the limit,
 // only the secret-looking files right inside `folder` (see secretNamesInside). `maxDepth` stops the walk that many
 // folders down, as PowerShell's -Depth does.
 function walkedNames(folder, cwd, deadline, maxDepth = Infinity) {
+  if (unseenLocation(folder, cwd)) return unseenNames(allIn(folder));
   return listedOnce(["walk", folder, cwd, maxDepth], () => walkedNamesNow(folder, cwd, deadline, maxDepth));
 }
 
@@ -36,13 +69,7 @@ function walkedNamesNow(folder, cwd, deadline, maxDepth) {
   const pending = [{ current: folder, depth: 0 }];
   while (pending.length) {
     const { current, depth } = pending.pop();
-    let entries;
-    try {
-      entries = fs.readdirSync(path.resolve(cwd, current), { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
+    for (const entry of folderEntries(current, cwd, { withFileTypes: true }) || []) {
       const joined = current === "." && folder !== "." ? entry.name : joinName(current, entry.name);
       names.push(joined);
       const goesDown = entry.isDirectory() && !WALK_SKIPPED.has(entry.name) && depth < maxDepth;
@@ -58,12 +85,8 @@ function walkedNamesNow(folder, cwd, deadline, maxDepth) {
 // to it. A big project (a `.venv`, a build folder) still hands its top secrets to the reader this way,
 // without a deeper walk.
 function secretNamesInside(folder, cwd) {
-  let entries;
-  try {
-    entries = fs.readdirSync(path.resolve(cwd, folder), { withFileTypes: true });
-  } catch {
-    return null;
-  }
+  const entries = folderEntries(folder, cwd, { withFileTypes: true });
+  if (!entries) return null;
   const secrets = entries.filter((entry) => !entry.isDirectory() && looksSecret(entry.name));
   return secrets.map((entry) => joinName(folder, entry.name));
 }
@@ -91,30 +114,24 @@ function joinName(folder, name) {
   return folder.endsWith("/") || folder.endsWith("\\") ? folder + name : `${folder}/${name}`;
 }
 
+// A name in `folder` as a command run where `folder` is named from would write it.
+function pathIn(folder, name) {
+  return folder === "." ? name : joinName(folder, name);
+}
+
 // The names right inside `folder`, or null when it can't be read. Dot names only with `all`. Past the
 // walk's limit, only the names that look secret, as a walk gives (see walkedNames).
 function folderNames(folder, cwd, all) {
+  if (unseenLocation(folder, cwd)) return unseenNames(allIn(folder));
   const names = listedOnce(["folder", folder, cwd], () => folderNamesNow(folder, cwd));
   if (!names) return null;
   return all ? names : names.filter((name) => !name.startsWith("."));
 }
 
 function folderNamesNow(folder, cwd) {
-  let names;
-  try {
-    names = fs.readdirSync(path.resolve(cwd, folder));
-  } catch {
-    return null;
-  }
+  const names = folderEntries(folder, cwd);
+  if (!names) return null;
   return names.length > LISTING_MAX_NAMES ? names.filter(looksSecret) : names;
-}
-
-function isFolder(folder, cwd) {
-  try {
-    return fs.statSync(path.resolve(cwd, folder)).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 // ---------- Saved listings ----------
@@ -145,28 +162,22 @@ function isNamedDevice(file, dialect) {
 // Whether a listing written to `file` stays there to read back: not `/dev/null` or another device.
 function isPlainFileOrMissing(file, cwd, dialect) {
   if (isNamedDevice(file, dialect)) return false;
-  try {
-    return fs.statSync(path.resolve(cwd, file)).isFile();
-  } catch {
-    return true;
-  }
+  const stats = statsAt(file, cwd);
+  return !stats || stats.isFile();
 }
 
 // The names a saved listing holds: what an earlier command in the line wrote there, or else its lines on
-// disk. Null when it's missing or too big. An earlier command's names are listed only once read back.
+// disk. Null when it's missing or too big. A list on another computer isn't opened, so it could name any file
+// there. An earlier command's names are listed only once read back.
 function savedNames(file, saved, cwd, dialect) {
   if (isNamedDevice(file, dialect)) return null;
-  const absolute = path.resolve(cwd, file);
+  const absolute = resolvedPath(file, cwd);
   if (saved && saved.has(absolute)) return saved.get(absolute)();
-  try {
-    // Only a plain file: a device or a pipe (`/dev/zero`, a FIFO) can keep a read waiting.
-    const stats = fs.statSync(absolute);
-    if (!stats.isFile() || stats.size > SAVED_LISTING_MAX_BYTES) return null;
-    const lines = fs.readFileSync(absolute, "utf8").split(/\r?\n/);
-    return lines.map((line) => line.trim()).filter(Boolean);
-  } catch {
-    return null;
-  }
+  if (unseenLocation(file, cwd)) return unseenNames(unseenFilesBeside(file));
+  const text = readSmallFile(file, cwd, SAVED_LISTING_MAX_BYTES);
+  if (text === null) return null;
+  const lines = text.split(/\r?\n/);
+  return lines.map((line) => line.trim()).filter(Boolean);
 }
 
 // ---------- Words ----------
@@ -424,20 +435,24 @@ function childItemValueRead(given, name, value) {
   return true;
 }
 
-// A path that isn't a folder is taken as a name filter on the listing of the current folder.
+// A path that isn't a folder is taken as a name filter on the folders given, or on the current folder when there are
+// none. One on another computer may be a folder. Guard can't see what's there, so the current folder is listed too.
 function childItemWalk(given, cwd, deadline) {
+  const isFolder = (value) => isDirectoryTarget(value, cwd) || unseenLocation(value, cwd);
   const literal = given.paths.filter((value) => typeof value !== "string");
-  if (literal.some((value) => !isFolder(value.literal, cwd))) return null;
+  if (literal.some((value) => !isFolder(value.literal))) return null;
   const paths = given.paths.map((value) => (typeof value === "string" ? value : value.literal));
-  const folders = paths.filter((value) => isFolder(value, cwd));
-  const include = given.include.concat(paths.filter((value) => !isFolder(value, cwd)));
+  const folders = new Set(paths.filter((value) => isFolder(value)));
+  const files = paths.filter((value) => !isFolder(value));
+  const elsewhere = [...folders].some((folder) => unseenLocation(folder, cwd));
+  if (!folders.size || (files.length && elsewhere)) folders.add(".");
   const names = [];
-  for (const folder of folders.length ? folders : ["."]) {
+  for (const folder of folders) {
     const found = childItemFolder(folder, given, cwd, deadline);
     if (!found) return null;
     names.push(...found);
   }
-  const kept = include.map(nameGlob);
+  const kept = given.include.concat(files).map(nameGlob);
   const left = given.exclude.map(nameGlob);
   return names.filter((name) => {
     const base = path.basename(name);
@@ -453,7 +468,7 @@ function childItemFolder(folder, given, cwd, deadline) {
   const all = given.hidden || process.platform === "win32";
   const found = folderNames(folder, cwd, all);
   if (!found) return null;
-  return folder === "." ? found : found.map((name) => joinName(folder, name));
+  return found.map((name) => pathIn(folder, name));
 }
 
 // A wildcard (`*`, `?`) on a file's name, case folded as PowerShell matches unless `folded` is false.
@@ -1375,6 +1390,7 @@ function globbedNames(word, cwd) {
   const folder = cut < 0 ? "." : word.slice(0, cut + 1);
   const part = word.slice(cut + 1);
   if (/[*?]/.test(folder)) return [word];
+  if (unseenLocation(word, cwd)) return unseenNames(word);
   const glob = nameGlob(part, false);
   const listed = folderNames(folder, cwd, part.startsWith(".")) || [];
   const matched = listed.filter((name) => glob.test(name));
@@ -1406,9 +1422,16 @@ function namesThroughPipe(stages, dialect, context) {
   const line = context.filterTime;
   if (line && !LISTINGS_BY_LINE.has(line)) LISTINGS_BY_LINE.set(line, new Map());
   lineListings = line ? LISTINGS_BY_LINE.get(line) : null;
+  // A saved listing read back is a pipe inside this one, with its own places.
+  const outerPlaces = unseenPlaces;
+  unseenPlaces = new Set();
   try {
-    return namesThroughPipeNow(stages, dialect, context);
+    const names = namesThroughPipeNow(stages, dialect, context);
+    if (!unseenPlaces.size) return names;
+    if (outerPlaces) for (const place of unseenPlaces) outerPlaces.add(place);
+    return [...(names || []), ...unseenPlaces];
   } finally {
+    unseenPlaces = outerPlaces;
     lineListings = null;
   }
 }
@@ -1417,7 +1440,9 @@ function namesThroughPipeNow(stages, dialect, context) {
   const names = namesListed(stages[0], dialect, context);
   if (!names) return null;
   const order = listedOrder(stages[0], dialect, context.powershell);
-  const folders = new Set(order === "folders-first" ? names.filter((name) => isFolder(name, context.cwd)) : []);
+  const folders = new Set(
+    order === "folders-first" ? names.filter((name) => isDirectoryTarget(name, context.cwd)) : [],
+  );
   let listing = { names, order, folders };
   const source = context.powershell ? commandParts(stages[0], dialect) : null;
   const budget = filterBudget(context.filterTime);
@@ -1505,10 +1530,10 @@ function forListingVariable(command) {
   return { variable: words[1].value, span: listed };
 }
 
-// A loop body's words with each `$f` or `${f}` given one name.
-function bodyWithName(words, variable, name) {
+// A loop body's words with each `$f` or `${f}` given one name, as the word `given`.
+function bodyWithName(words, variable, given) {
   const pattern = new RegExp(`^\\$(?:${variable}|\\{${variable}\\})$`);
-  return words.map((word) => (pattern.test(word.value) ? { ...word, value: name, quoted: true } : word));
+  return words.map((word) => (pattern.test(word.value) ? { ...word, value: given.value, quoted: given.quoted } : word));
 }
 
 // The saved listing a pipe's last command makes, as `{ file, names }`, where `names()` lists them: it writes
@@ -1527,11 +1552,12 @@ function listingSaved(stages, dialect, context) {
     const printed = namesThroughPipe(listed, dialect, context);
     return printed || namesThroughPipe(listed, dialect, { ...context, powershell: true });
   }
-  return { file: path.resolve(context.cwd, file), names };
+  return { file: resolvedPath(file, context.cwd), names };
 }
 
 module.exports = {
   namesThroughPipe,
+  isUnseenPlace,
   powershellPipeNames,
   savedNames,
   whileReadVariable,

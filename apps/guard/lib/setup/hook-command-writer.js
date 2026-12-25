@@ -9,7 +9,7 @@ const { pathInside } = require("../safe-file-writes.js");
 const { isPackageBinFolder } = require("../git-repository.js");
 const { minSeverity } = require("../text-checks/check-text.js");
 const { failedHookOutput } = require("../hooks/hook-output.js");
-const { withCrashStep } = require("./hook-crash-step.js");
+const { withCrashStep, CRASH_STEP, CRASH_STEP_NAME } = require("./hook-crash-step.js");
 
 // ---------- The Git hook ----------
 
@@ -109,7 +109,7 @@ function hookCommand(tool, mode = "prompt", minimum = "medium", includePersonalD
   const cli = path.resolve(options.script || GUARD_SCRIPT);
   const args = [cli, ...hookArgs(tool, mode, minimum, { includePersonalDetails, unattended: options.unattended })];
   const powershellCommand = `& ${[node, ...args].map(powershellQuote).join(" ")}`;
-  if (tool === "claude") return claudeHook(node, args, platform, mode, options);
+  if (tool === "claude") return claudeHook([node, ...args], platform, mode, options);
   if (tool === "antigravity") return antigravityHook([node, ...args], platform, options);
   const posixCommand = platform === "win32" ? [node, ...args].map(shellQuote).join(" ") : ownHookLine([node, ...args]);
   if (tool === "cursor") return { command: platform === "win32" ? powershellCommand : posixCommand };
@@ -140,41 +140,41 @@ function hookCommand(tool, mode = "prompt", minimum = "medium", includePersonalD
 
 // Claude Code's hook. On macOS and Linux it runs through the crash step, so a Guard that crashes
 // before it can answer still stops the prompt or shell command, and asks about the read or tool call.
-// Windows has no sh to run it, so the hook there runs Node through cmd.exe, which clears NODE_OPTIONS.
-function claudeHook(node, args, platform, mode, options) {
-  if (platform === "win32") return windowsClaudeHook(node, args, options.env || process.env);
+// Windows has no sh to run it, so the hook there names node.exe itself.
+// A tool that reads Claude Code's settings may run `command` and drop `args`. If `command` were only a shell,
+// that shell would read the event on stdin, prompt and all, as commands to run. So it never is.
+function claudeHook(words, platform, mode, options) {
+  if (platform === "win32") {
+    const [node, ...args] = words;
+    return { type: "command", command: node, args, timeout: HOOK_TIMEOUT_SECONDS };
+  }
   const unattended = mode !== "prompt" && options.unattended;
   const failed = failedHookOutput("claude", hookAction(mode), { unattended });
   return {
     type: "command",
-    command: "/bin/sh",
-    args: withCrashStep([node, ...args], failed),
+    command: crashStepLine(withCrashStep(words, failed)),
     timeout: HOOK_TIMEOUT_SECONDS,
   };
 }
 
-// ---------- Claude Code's own hook on Windows ----------
+// The line up to the crash step's own words. The person's shell reads it first, and `exec` puts the step's sh in
+// that shell's place. Without it, a timeout would end the shell and leave the step and Guard running.
+const CRASH_LINE_START = `exec /bin/sh -c ${shellQuote(CRASH_STEP)} ${CRASH_STEP_NAME} `;
 
-// cmd.exe's words before Node's: `set NODE_OPTIONS=` with nothing after it removes the variable, so a Node
-// preload that prints to stdout can't spoil Guard's answer. /s keeps the rest of the line as it is.
+// The line that runs withCrashStep's words, each one after the step in quotes.
+function crashStepLine(shWords) {
+  const [, , , ...stepWords] = shWords;
+  return `${CRASH_LINE_START}${stepWords.map(shellQuote).join(" ")}`;
+}
+
+// The words Guard 0.1.5 and 0.1.6 gave cmd.exe before Node's on Windows, to clear NODE_OPTIONS. Setup no longer
+// writes them, and still reads that hook as Guard's.
 const WINDOWS_CLEAR = ["/d", "/s", "/c", "set", "NODE_OPTIONS=&"];
-// Characters cmd.exe reads as its own in a word Node passes without quotes. A path with one of them keeps
-// the plain node.exe hook, which runs as 0.1.4's did.
-const CMD_SPECIAL = /["%^&|<>!,;=\r\n]/;
 
 // cmd.exe named by its full path, since a bare cmd.exe is looked up in the project folder first.
 function windowsShell(env) {
   const systemRoot = env.SystemRoot || env.SYSTEMROOT || env.windir || "C:\\Windows";
   return path.win32.join(systemRoot, "System32", "cmd.exe");
-}
-
-function windowsClaudeHook(node, args, env) {
-  const words = [node, ...args];
-  if (words.some((word) => CMD_SPECIAL.test(word))) {
-    return { type: "command", command: node, args, timeout: HOOK_TIMEOUT_SECONDS };
-  }
-  const command = windowsShell(env);
-  return { type: "command", command, args: [...WINDOWS_CLEAR, ...words], timeout: HOOK_TIMEOUT_SECONDS };
 }
 
 // ---------- Antigravity's own hook ----------
@@ -185,7 +185,7 @@ function windowsClaudeHook(node, args, env) {
 // \"C:\...\node.exe\", which isn't a command, and the hook exits 1, which Antigravity takes as allow. So the line
 // has no quote mark at all, and runs the same whichever way Antigravity passes it. Spaces and the other marks
 // cmd.exe reads as its own (see windowsLineWord) are kept out of its paths with the 8.3 short names.
-// `set NODE_OPTIONS=&` clears a Node preload that could print before Guard's answer, as Claude Code's does.
+// `set NODE_OPTIONS=&` clears a Node preload that could print before Guard's answer.
 const ANTIGRAVITY_WINDOWS_START = "set NODE_OPTIONS=& ";
 // A mark cmd.exe reads as its own in a line with no quotes, which a short name can't help: none of these goes in.
 const CMD_OWN_MARKS = /["%^&|<>!\r\n]/;
@@ -547,6 +547,8 @@ module.exports = {
   OWN_HOOK_START,
   OWN_HOOK_SCRIPT,
   OWN_HOOK_END,
+  CRASH_LINE_START,
+  crashStepLine,
   WINDOWS_CLEAR,
   ANTIGRAVITY_WINDOWS_START,
   CMD_OWN_MARKS,

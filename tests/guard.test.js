@@ -29,26 +29,14 @@ if (fs.existsSync(ENGINE_PATH)) {
 }
 const { check, findingsFromDetections } = require("../apps/guard/lib/text-checks/engine-loader.js");
 const { promptHash } = require("../apps/guard/lib/text-checks/check-text.js");
-const { wordsInsideCrashStep } = require("../apps/guard/lib/setup/hook-crash-step.js");
 
-// cmd.exe's words before Node's in a Windows Claude Code hook, written out here and not taken from Guard's code, so a
-// hook that stops clearing NODE_OPTIONS fails the test below instead of passing through claudeHookWords.
-const WINDOWS_NODE_OPTIONS_CLEAR = ["/d", "/s", "/c", "set", "NODE_OPTIONS=&"];
-
-// Node and Guard's words in a Claude Code hook: inside the crash step on macOS and Linux, after cmd.exe's exact
-// NODE_OPTIONS prefix on Windows, and the hook's own otherwise.
+// Node and Guard's words in a Claude Code hook: its command and args on Windows, and on macOS and Linux the quoted
+// words of its line after the crash step, its failed answer and that answer's code.
 function claudeHookWords(hook) {
-  const inside = wordsInsideCrashStep(hook.args);
-  if (inside) return inside;
-  const prefix = WINDOWS_NODE_OPTIONS_CLEAR.length;
-  if (
-    path.win32.basename(hook.command || "").toLowerCase() === "cmd.exe" &&
-    Array.isArray(hook.args) &&
-    hook.args.slice(0, prefix).join("\n") === WINDOWS_NODE_OPTIONS_CLEAR.join("\n")
-  ) {
-    return hook.args.slice(prefix);
-  }
-  return [hook.command, ...hook.args];
+  if (Array.isArray(hook.args)) return [hook.command, ...hook.args];
+  const quoted = hook.command.split("' clotr-guard ")[1];
+  const words = quoted.slice(1, -1).split("' '");
+  return words.slice(2).map((word) => word.replaceAll("'\\''", "'"));
 }
 const {
   parseClotrIgnore,
@@ -82,6 +70,7 @@ const {
   parseHookCommand,
 } = require("../apps/guard/bin/clotr-guard.js");
 const { fallbackWords, ownHookWords } = require("../apps/guard/lib/setup/hook-command-reader.js");
+const { hookCwdOf } = require("../apps/guard/lib/hooks/shell-check-process.js");
 
 const AWS_KEY = "AKIA4HPQ7XZ2R6TWLJ3N";
 const CARD_NUMBER = "4111 1111 1111 1111";
@@ -104,7 +93,7 @@ function packGuard(tempRoot) {
   const packageRoot = path.resolve(__dirname, "../apps/guard");
   const result = npmRun(["pack", "--pack-destination", tempRoot], packageRoot, tempRoot);
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  const tarball = path.join(tempRoot, "clotr-guard-0.1.6.tgz");
+  const tarball = path.join(tempRoot, "clotr-guard-0.1.7.tgz");
   assert.equal(fs.existsSync(tarball), true, `${result.stdout}\n${result.stderr}`);
   return tarball;
 }
@@ -133,7 +122,7 @@ function initGit(cwd) {
 // A hook's words, whichever form setup wrote: the crash step's, a command with args, one command line, or
 // the line that falls back to the clotr-guard on PATH.
 function hookWords(hook) {
-  if (Array.isArray(hook?.args)) return claudeHookWords(hook);
+  if (Array.isArray(hook?.args) || hook?.command?.startsWith("exec /bin/sh ")) return claudeHookWords(hook);
   const source = hook?.command || hook?.commandWindows || hook?.powershell || "";
   return ownHookWords(source) || parseHookCommand(source) || fallbackWords(source);
 }
@@ -1002,6 +991,155 @@ test("Gemini CLI and Cline read hooks resolve workspace-relative paths", () => {
       else assert.equal(secretOutput.cancel, true);
       assert.doesNotMatch(secret.stdout, new RegExp(AWS_KEY));
     }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// `proj` holds two secret files, `other` none, and `hooks` stands in for the folder an assistant starts Guard in.
+function clineAndCursorFolders() {
+  const dir = tempDir();
+  const folders = { dir };
+  for (const name of ["proj", "other", "clean", "hooks"]) {
+    folders[name] = path.join(dir, name);
+    fs.mkdirSync(folders[name]);
+  }
+  fs.mkdirSync(path.join(folders.proj, "src"));
+  fs.writeFileSync(path.join(folders.proj, "src", "index.js"), "const token = 1;\n");
+  fs.writeFileSync(path.join(folders.proj, ".env"), "DB_HOST=localhost\n");
+  fs.writeFileSync(path.join(folders.proj, "credentials.json"), '{"user":"example"}\n');
+  fs.writeFileSync(path.join(folders.other, "index.js"), "const token = 1;\n");
+  fs.mkdirSync(path.join(folders.clean, "src"));
+  fs.writeFileSync(path.join(folders.clean, "src", "a.py"), "# TODO: token\n");
+  return folders;
+}
+
+// Cline sends each value of a tool call as text, a list as the JSON for it.
+function clineRead(folder, toolName, input) {
+  const parameters = {};
+  for (const [key, value] of Object.entries(input)) {
+    parameters[key] = typeof value === "string" ? value : JSON.stringify(value);
+  }
+  const event = { workspaceRoots: [folder], hookName: "PreToolUse", preToolUse: { toolName, parameters } };
+  return inspectRead("cline", event, { cwd: hookCwdOf(event, folder) });
+}
+
+function readWith(tool, folder, toolName, input) {
+  return inspectRead(tool, { tool_name: toolName, tool_input: input }, { cwd: folder });
+}
+
+// Cursor's shell hook as it runs: started in `hookFolder`, with an empty `cwd` and the project in `workspace_roots`,
+// which on Windows is written `/c:/proj`.
+function cursorShell(folder, command, hookFolder) {
+  const root = process.platform === "win32" ? `/${folder.replace(/\\/g, "/")}` : folder;
+  const env = { ...process.env, CLOTR_GUARD_DATA_DIR: path.join(path.dirname(folder), "state") };
+  delete env.CURSOR_PROJECT_DIR;
+  const child = spawnSync(
+    process.execPath,
+    [path.join(__dirname, "../apps/guard/bin/clotr-guard.js"), "shell", "cursor"],
+    {
+      cwd: hookFolder,
+      input: JSON.stringify({ command, cwd: "", workspace_roots: [root] }),
+      encoding: "utf8",
+      env,
+      windowsHide: true,
+    },
+  );
+  assert.equal(child.status, 0, child.stderr);
+  return JSON.parse(child.stdout).permission;
+}
+
+test("Cline and Cursor calls that reach a secret file are stopped", () => {
+  const { dir, proj, other, hooks } = clineAndCursorFolders();
+  try {
+    const env = path.join(proj, ".env");
+    assert.equal(clineRead(proj, "read_files", { files: [{ path: ".env" }] }).action, "block");
+    assert.equal(clineRead(other, "read_file", { path: env }).action, "block");
+    assert.equal(clineRead(proj, "search_files", { path: ".", regex: "token" }).action, "block");
+    assert.equal(readWith("claude", other, "mcp__x__read_files", { path: proj }).action, "block", "a folder");
+    assert.equal(cursorShell(proj, "cat .env", hooks), "deny");
+    fs.writeFileSync(path.join(hooks, "secrets.pyi"), "");
+    assert.equal(cursorShell(proj, "grep -rn token .", hooks), "deny");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Cline and Cursor calls that reach no secret file go through", () => {
+  const { dir, proj, other, clean, hooks } = clineAndCursorFolders();
+  try {
+    assert.equal(clineRead(proj, "read_file", { path: "src/index.js" }).action, "allow");
+    assert.equal(clineRead(other, "read_files", { files: [{ path: "index.js" }] }).action, "allow");
+    assert.equal(clineRead(other, "search_files", { path: ".", regex: "token" }).action, "allow");
+    assert.equal(clineRead(other, "search_codebase", { queries: ["token"] }).action, "allow");
+    assert.equal(cursorShell(clean, "cat src/a.py", hooks), "allow");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Cline's read_files is checked as a search of the project, whatever shape its list has", () => {
+  const { dir, proj, other, clean } = clineAndCursorFolders();
+  try {
+    fs.writeFileSync(path.join(other, "id_rsa"), "");
+    const lists = [
+      { files: ["id_rsa", "index.js"] },
+      { files: [{ path: "index.js" }, { path: "id_rsa" }] },
+      { files: '["id_rsa","index.js"]' },
+      { files: "id_rsa, index.js" },
+      // A list sent on its own arrives with its places as the keys.
+      { 0: "id_rsa", 1: "index.js" },
+      { 0: "index.js", 1: "id_rsa" },
+      {},
+    ];
+    for (const input of lists) {
+      assert.equal(clineRead(other, "read_files", input).action, "block", JSON.stringify(input));
+    }
+    assert.equal(readWith("claude", proj, "mcp__x__read_files", { paths: ["**/*.json"] }).action, "block");
+    assert.equal(clineRead(clean, "read_files", { files: ["src/a.py"] }).action, "allow");
+    assert.equal(clineRead(clean, "read_files", { 0: "src/a.py", 1: "README.md" }).action, "allow");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Cline's search_codebase is checked as a search of the whole project", () => {
+  const { dir, proj, other } = clineAndCursorFolders();
+  try {
+    assert.equal(clineRead(proj, "search_codebase", { queries: ["token"] }).action, "block");
+    // ripgrep passes over hidden files here, so a project whose only secret file is .env stays quiet.
+    fs.writeFileSync(path.join(other, ".env"), "DB_HOST=localhost\n");
+    assert.equal(clineRead(other, "search_codebase", { queries: ["token"] }).action, "allow");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a hook's folder comes from its cwd, then its workspaces, then Cursor's project folder", () => {
+  const folderOf = (event, { env = {}, platform = "linux" } = {}) => hookCwdOf(event, "/hook", { env, platform });
+  const windows = { platform: "win32" };
+  const cursorEnv = { env: { CURSOR_PROJECT_DIR: "/env" } };
+  assert.equal(folderOf({ cwd: "", workspace_roots: ["/c:/proj"] }, windows), "c:/proj");
+  assert.equal(folderOf({ cwd: "", workspace_roots: ["/C:/proj"] }, windows), "C:/proj");
+  assert.equal(folderOf({ cwd: "", workspace_roots: ["/c:/proj"] }), "/c:/proj", "a real folder name off Windows");
+  assert.equal(folderOf({ cwd: "", workspace_roots: ["/work"] }), "/work");
+  assert.equal(folderOf({ cwd: "", workspace_roots: ["/work"] }, cursorEnv), "/work");
+  assert.equal(folderOf({ cwd: "", workspace_roots: [] }, cursorEnv), "/env");
+  assert.equal(folderOf({ cwd: "" }, cursorEnv), "/env");
+  assert.equal(folderOf({ cwd: "", workspace_roots: [] }), "/hook");
+  assert.equal(folderOf({ workspaceRoots: ["/work"] }, cursorEnv), "/work");
+  assert.equal(folderOf({ workspacePaths: ["/work"] }, cursorEnv), "/work");
+  assert.equal(folderOf({ cwd: "/given", workspace_roots: ["/work"] }, cursorEnv), "/given");
+  assert.equal(folderOf({ tool_input: { cwd: "/given" }, workspace_roots: ["/work"] }, cursorEnv), "/given");
+});
+
+test("Cursor's shell hook looks in the project, not the folder the hook was started in", () => {
+  const { dir, proj, clean, hooks } = clineAndCursorFolders();
+  try {
+    assert.equal(cursorShell(proj, "grep -rn token .", hooks), "deny", "a clean hook folder");
+    fs.mkdirSync(path.join(hooks, "extensions"));
+    fs.writeFileSync(path.join(hooks, "extensions", "secrets.pyi"), "");
+    assert.equal(cursorShell(clean, "grep -rn TODO .", hooks), "allow");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -1918,13 +2056,12 @@ test("hooks use the node command when Node is on PATH", () => {
 });
 
 test(
-  "Windows Claude hooks clear NODE_OPTIONS through cmd.exe before Node starts",
+  "Windows Claude hooks name this PC's node.exe, with Guard's words as args",
   { skip: process.platform !== "win32" },
   () => {
     const hook = mergeHook({}, "claude").hooks.UserPromptSubmit[0].hooks[0];
-    assert.equal(path.win32.basename(hook.command).toLowerCase(), "cmd.exe");
-    assert.deepEqual(hook.args.slice(0, WINDOWS_NODE_OPTIONS_CLEAR.length), WINDOWS_NODE_OPTIONS_CLEAR);
-    assert.equal(hook.args[WINDOWS_NODE_OPTIONS_CLEAR.length], path.resolve(process.execPath));
+    assert.equal(hook.command, path.resolve(process.execPath));
+    assert.deepEqual(hook.args.slice(1), ["hook", "claude", "--min-severity", "medium"]);
   },
 );
 
@@ -2915,7 +3052,7 @@ test("the Guard package reads nothing from outside its own folder, so a packed c
   }
   assert.deepEqual(outside, []);
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(pkg.version, "0.1.6");
+  assert.equal(pkg.version, "0.1.7");
   assert.equal(pkg.bin["clotr-mcp"], "bin/clotr-mcp.js");
   assert.ok(pkg.files?.includes("dist"), "the engine bundle must ship in the package");
 });
@@ -2927,7 +3064,7 @@ test("Guard prints its package version beside the engine version from the bundle
   const engineVersion = header[1].split(".").slice(0, 3).join(".");
   const version = spawnSync(process.execPath, [script, "--version"], { encoding: "utf8" });
   assert.equal(version.status, 0, version.stderr);
-  assert.equal(version.stdout.trim(), `clotr-guard 0.1.6, engine ${engineVersion}`);
+  assert.equal(version.stdout.trim(), `clotr-guard 0.1.7, engine ${engineVersion}`);
 });
 
 test("the Guard npm package declares its public pages and includes the license", () => {

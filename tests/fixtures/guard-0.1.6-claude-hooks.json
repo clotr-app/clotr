@@ -1,0 +1,150 @@
+{
+  "linux": {
+    "prompt": {
+      "type": "command",
+      "command": "/bin/sh",
+      "args": [
+        "-c",
+        "trap 'exit 130' INT\ntrap 'exit 143' TERM\ntrap 'exit 129' HUP\nexec 3<&0\n(\nunset NODE_OPTIONS\nanswer=$1 code=$2\nshift 2\ngone='{\"systemMessage\":\"Clotr Guard was removed or can'\\''t find Node.js, so this wasn'\\''t checked. To check again, install it and run clotr-guard setup claude. To take the check out, run npx clotr-guard remove claude.\"}'\nif [ ! -e \"$1\" ] || [ ! -e \"$2\" ]; then\n  printf '%s\\n' \"$gone\"\n  exit 0\nfi\nhook=$$\nmark='clotr-guard answered'\nsep='clotr-guard exit'\nexec 5>&2 2>/dev/null\nresult=$( exec 5>&-; { errors=$( exec 3<&0\n    { CLOTR_GUARD_ANSWER_MARK=1; export CLOTR_GUARD_ANSWER_MARK; exec \"$@\" 2>&1 1>&4 4>&- <&3 3<&-; } &\n    guard=$!\n    ( while kill -0 \"$hook\" && kill -0 \"$guard\"; do command -p sleep 0.1 || command -p sleep 1 || exec \"$1\" -e 'const [hook, guard] = process.argv.slice(1).map(Number);\nfunction alive(id) { try { process.kill(id, 0); return true; } catch (error) { return error.code === `EPERM`; } }\nsetInterval(() => {\n  if (!alive(guard)) process.exit();\n  if (alive(hook)) return;\n  try { process.kill(guard, `SIGKILL`); } catch {}\n  process.exit();\n}, 100);' \"$hook\" \"$guard\"; done\n      kill -0 \"$hook\" || kill -9 \"$guard\" ) </dev/null >/dev/null 2>&1 3<&- 4>&- &\n    watcher=$!\n    wait \"$guard\"\n    status=$?\n    kill \"$watcher\"\n    exit \"$status\" )\n  printf '\\n%s %s\\n.%s' \"$sep\" \"$?\" \"$errors\"; } 4>&1 )\nexec 2>&5 5>&-\noutput=${result%%\"\n$sep \"*}\nrest=${result#*\"\n$sep \"}\nstatus=${rest%%\"\n\"*}\nerrors=${rest#*\"\n.\"}\n[ -z \"$errors\" ] || printf '%s\\n' \"$errors\" >&2\nbody=${output%\"$mark\n\"}\ncase $output in *\"$mark\n\") answered=1 ;; *) answered= ;; esac\ncase $body in \"\" | *\"\n\") ;; *) answered= ;; esac\nif [ \"$status\" = 2 ]; then\n  printf '%s' \"$body\"\n  exit 2\nfi\nif [ \"$status\" = 0 ] && [ -n \"$answered\" ]; then\n  printf '%s' \"$body\"\n  exit 0\nfi\nprintf '%s\\n' \"$answer\"\nexit \"$code\"\n) <&3 3<&- &\nwait \"$!\"\nexit \"$?\"",
+        "clotr-guard",
+        "{\"decision\":\"block\",\"reason\":\"Clotr hit an error and couldn't check this prompt, so it was stopped. Try again. If it keeps happening, run clotr-guard setup claude again.\",\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"suppressOriginalPrompt\":true}}",
+        "0",
+        "/home/made-up/.nvm/versions/node/v22.11.0/bin/node",
+        "/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js",
+        "hook",
+        "claude",
+        "--min-severity",
+        "medium"
+      ],
+      "timeout": 15
+    },
+    "read": {
+      "type": "command",
+      "command": "/bin/sh",
+      "args": [
+        "-c",
+        "trap 'exit 130' INT\ntrap 'exit 143' TERM\ntrap 'exit 129' HUP\nexec 3<&0\n(\nunset NODE_OPTIONS\nanswer=$1 code=$2\nshift 2\ngone='{\"systemMessage\":\"Clotr Guard was removed or can'\\''t find Node.js, so this wasn'\\''t checked. To check again, install it and run clotr-guard setup claude. To take the check out, run npx clotr-guard remove claude.\"}'\nif [ ! -e \"$1\" ] || [ ! -e \"$2\" ]; then\n  printf '%s\\n' \"$gone\"\n  exit 0\nfi\nhook=$$\nmark='clotr-guard answered'\nsep='clotr-guard exit'\nexec 5>&2 2>/dev/null\nresult=$( exec 5>&-; { errors=$( exec 3<&0\n    { CLOTR_GUARD_ANSWER_MARK=1; export CLOTR_GUARD_ANSWER_MARK; exec \"$@\" 2>&1 1>&4 4>&- <&3 3<&-; } &\n    guard=$!\n    ( while kill -0 \"$hook\" && kill -0 \"$guard\"; do command -p sleep 0.1 || command -p sleep 1 || exec \"$1\" -e 'const [hook, guard] = process.argv.slice(1).map(Number);\nfunction alive(id) { try { process.kill(id, 0); return true; } catch (error) { return error.code === `EPERM`; } }\nsetInterval(() => {\n  if (!alive(guard)) process.exit();\n  if (alive(hook)) return;\n  try { process.kill(guard, `SIGKILL`); } catch {}\n  process.exit();\n}, 100);' \"$hook\" \"$guard\"; done\n      kill -0 \"$hook\" || kill -9 \"$guard\" ) </dev/null >/dev/null 2>&1 3<&- 4>&- &\n    watcher=$!\n    wait \"$guard\"\n    status=$?\n    kill \"$watcher\"\n    exit \"$status\" )\n  printf '\\n%s %s\\n.%s' \"$sep\" \"$?\" \"$errors\"; } 4>&1 )\nexec 2>&5 5>&-\noutput=${result%%\"\n$sep \"*}\nrest=${result#*\"\n$sep \"}\nstatus=${rest%%\"\n\"*}\nerrors=${rest#*\"\n.\"}\n[ -z \"$errors\" ] || printf '%s\\n' \"$errors\" >&2\nbody=${output%\"$mark\n\"}\ncase $output in *\"$mark\n\") answered=1 ;; *) answered= ;; esac\ncase $body in \"\" | *\"\n\") ;; *) answered= ;; esac\nif [ \"$status\" = 2 ]; then\n  printf '%s' \"$body\"\n  exit 2\nfi\nif [ \"$status\" = 0 ] && [ -n \"$answered\" ]; then\n  printf '%s' \"$body\"\n  exit 0\nfi\nprintf '%s\\n' \"$answer\"\nexit \"$code\"\n) <&3 3<&- &\nwait \"$!\"\nexit \"$?\"",
+        "clotr-guard",
+        "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Clotr hit an error and couldn't check the requested file, so it's asking first. Allow the read only if you want the assistant to see it.\"}}",
+        "0",
+        "/home/made-up/.nvm/versions/node/v22.11.0/bin/node",
+        "/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js",
+        "read",
+        "claude",
+        "--min-severity",
+        "medium"
+      ],
+      "timeout": 15
+    },
+    "shell": {
+      "type": "command",
+      "command": "/bin/sh",
+      "args": [
+        "-c",
+        "trap 'exit 130' INT\ntrap 'exit 143' TERM\ntrap 'exit 129' HUP\nexec 3<&0\n(\nunset NODE_OPTIONS\nanswer=$1 code=$2\nshift 2\ngone='{\"systemMessage\":\"Clotr Guard was removed or can'\\''t find Node.js, so this wasn'\\''t checked. To check again, install it and run clotr-guard setup claude. To take the check out, run npx clotr-guard remove claude.\"}'\nif [ ! -e \"$1\" ] || [ ! -e \"$2\" ]; then\n  printf '%s\\n' \"$gone\"\n  exit 0\nfi\nhook=$$\nmark='clotr-guard answered'\nsep='clotr-guard exit'\nexec 5>&2 2>/dev/null\nresult=$( exec 5>&-; { errors=$( exec 3<&0\n    { CLOTR_GUARD_ANSWER_MARK=1; export CLOTR_GUARD_ANSWER_MARK; exec \"$@\" 2>&1 1>&4 4>&- <&3 3<&-; } &\n    guard=$!\n    ( while kill -0 \"$hook\" && kill -0 \"$guard\"; do command -p sleep 0.1 || command -p sleep 1 || exec \"$1\" -e 'const [hook, guard] = process.argv.slice(1).map(Number);\nfunction alive(id) { try { process.kill(id, 0); return true; } catch (error) { return error.code === `EPERM`; } }\nsetInterval(() => {\n  if (!alive(guard)) process.exit();\n  if (alive(hook)) return;\n  try { process.kill(guard, `SIGKILL`); } catch {}\n  process.exit();\n}, 100);' \"$hook\" \"$guard\"; done\n      kill -0 \"$hook\" || kill -9 \"$guard\" ) </dev/null >/dev/null 2>&1 3<&- 4>&- &\n    watcher=$!\n    wait \"$guard\"\n    status=$?\n    kill \"$watcher\"\n    exit \"$status\" )\n  printf '\\n%s %s\\n.%s' \"$sep\" \"$?\" \"$errors\"; } 4>&1 )\nexec 2>&5 5>&-\noutput=${result%%\"\n$sep \"*}\nrest=${result#*\"\n$sep \"}\nstatus=${rest%%\"\n\"*}\nerrors=${rest#*\"\n.\"}\n[ -z \"$errors\" ] || printf '%s\\n' \"$errors\" >&2\nbody=${output%\"$mark\n\"}\ncase $output in *\"$mark\n\") answered=1 ;; *) answered= ;; esac\ncase $body in \"\" | *\"\n\") ;; *) answered= ;; esac\nif [ \"$status\" = 2 ]; then\n  printf '%s' \"$body\"\n  exit 2\nfi\nif [ \"$status\" = 0 ] && [ -n \"$answered\" ]; then\n  printf '%s' \"$body\"\n  exit 0\nfi\nprintf '%s\\n' \"$answer\"\nexit \"$code\"\n) <&3 3<&- &\nwait \"$!\"\nexit \"$?\"",
+        "clotr-guard",
+        "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Clotr stopped this shell command because its check hit an internal error, so it couldn't tell whether the command reads a secret. Tell the person, who can check it by hand and run it themselves.\"}}",
+        "0",
+        "/home/made-up/.nvm/versions/node/v22.11.0/bin/node",
+        "/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js",
+        "shell",
+        "claude",
+        "--min-severity",
+        "medium"
+      ],
+      "timeout": 15
+    },
+    "tool": {
+      "type": "command",
+      "command": "/bin/sh",
+      "args": [
+        "-c",
+        "trap 'exit 130' INT\ntrap 'exit 143' TERM\ntrap 'exit 129' HUP\nexec 3<&0\n(\nunset NODE_OPTIONS\nanswer=$1 code=$2\nshift 2\ngone='{\"systemMessage\":\"Clotr Guard was removed or can'\\''t find Node.js, so this wasn'\\''t checked. To check again, install it and run clotr-guard setup claude. To take the check out, run npx clotr-guard remove claude.\"}'\nif [ ! -e \"$1\" ] || [ ! -e \"$2\" ]; then\n  printf '%s\\n' \"$gone\"\n  exit 0\nfi\nhook=$$\nmark='clotr-guard answered'\nsep='clotr-guard exit'\nexec 5>&2 2>/dev/null\nresult=$( exec 5>&-; { errors=$( exec 3<&0\n    { CLOTR_GUARD_ANSWER_MARK=1; export CLOTR_GUARD_ANSWER_MARK; exec \"$@\" 2>&1 1>&4 4>&- <&3 3<&-; } &\n    guard=$!\n    ( while kill -0 \"$hook\" && kill -0 \"$guard\"; do command -p sleep 0.1 || command -p sleep 1 || exec \"$1\" -e 'const [hook, guard] = process.argv.slice(1).map(Number);\nfunction alive(id) { try { process.kill(id, 0); return true; } catch (error) { return error.code === `EPERM`; } }\nsetInterval(() => {\n  if (!alive(guard)) process.exit();\n  if (alive(hook)) return;\n  try { process.kill(guard, `SIGKILL`); } catch {}\n  process.exit();\n}, 100);' \"$hook\" \"$guard\"; done\n      kill -0 \"$hook\" || kill -9 \"$guard\" ) </dev/null >/dev/null 2>&1 3<&- 4>&- &\n    watcher=$!\n    wait \"$guard\"\n    status=$?\n    kill \"$watcher\"\n    exit \"$status\" )\n  printf '\\n%s %s\\n.%s' \"$sep\" \"$?\" \"$errors\"; } 4>&1 )\nexec 2>&5 5>&-\noutput=${result%%\"\n$sep \"*}\nrest=${result#*\"\n$sep \"}\nstatus=${rest%%\"\n\"*}\nerrors=${rest#*\"\n.\"}\n[ -z \"$errors\" ] || printf '%s\\n' \"$errors\" >&2\nbody=${output%\"$mark\n\"}\ncase $output in *\"$mark\n\") answered=1 ;; *) answered= ;; esac\ncase $body in \"\" | *\"\n\") ;; *) answered= ;; esac\nif [ \"$status\" = 2 ]; then\n  printf '%s' \"$body\"\n  exit 2\nfi\nif [ \"$status\" = 0 ] && [ -n \"$answered\" ]; then\n  printf '%s' \"$body\"\n  exit 0\nfi\nprintf '%s\\n' \"$answer\"\nexit \"$code\"\n) <&3 3<&- &\nwait \"$!\"\nexit \"$?\"",
+        "clotr-guard",
+        "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Clotr hit an error and couldn't check these tool arguments, so it's asking first. Allow the call only if you want the assistant to send it.\"}}",
+        "0",
+        "/home/made-up/.nvm/versions/node/v22.11.0/bin/node",
+        "/home/made-up/.nvm/versions/node/v22.11.0/lib/node_modules/clotr-guard/bin/clotr-guard.js",
+        "tool",
+        "claude",
+        "--min-severity",
+        "medium"
+      ],
+      "timeout": 15
+    }
+  },
+  "win32": {
+    "prompt": {
+      "type": "command",
+      "command": "C:\\Windows\\System32\\cmd.exe",
+      "args": [
+        "/d",
+        "/s",
+        "/c",
+        "set",
+        "NODE_OPTIONS=&",
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js",
+        "hook",
+        "claude",
+        "--min-severity",
+        "medium"
+      ],
+      "timeout": 15
+    },
+    "read": {
+      "type": "command",
+      "command": "C:\\Windows\\System32\\cmd.exe",
+      "args": [
+        "/d",
+        "/s",
+        "/c",
+        "set",
+        "NODE_OPTIONS=&",
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js",
+        "read",
+        "claude",
+        "--min-severity",
+        "medium"
+      ],
+      "timeout": 15
+    },
+    "shell": {
+      "type": "command",
+      "command": "C:\\Windows\\System32\\cmd.exe",
+      "args": [
+        "/d",
+        "/s",
+        "/c",
+        "set",
+        "NODE_OPTIONS=&",
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js",
+        "shell",
+        "claude",
+        "--min-severity",
+        "medium"
+      ],
+      "timeout": 15
+    },
+    "tool": {
+      "type": "command",
+      "command": "C:\\Windows\\System32\\cmd.exe",
+      "args": [
+        "/d",
+        "/s",
+        "/c",
+        "set",
+        "NODE_OPTIONS=&",
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\made-up\\AppData\\Roaming\\npm\\node_modules\\clotr-guard\\bin\\clotr-guard.js",
+        "tool",
+        "claude",
+        "--min-severity",
+        "medium"
+      ],
+      "timeout": 15
+    }
+  }
+}

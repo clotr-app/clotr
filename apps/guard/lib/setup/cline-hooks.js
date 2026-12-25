@@ -172,7 +172,7 @@ function clinePortableHookInfo(source, name) {
   return { script: GUARD_COMMAND, minimum: metadata.minimum, includePersonalDetails: metadata.includePersonalDetails };
 }
 
-function clineLegacyHookInfo(source, name, backup, cwd) {
+function clineLegacyHookInfo(source, name, backup, project) {
   const start =
     '#!/usr/bin/env node\nconst {spawnSync}=require("node:child_process");const input=require("node:fs").readFileSync(0,"utf8");';
   const outputStart = source.indexOf("const out=spawnSync(", start.length);
@@ -201,7 +201,7 @@ function clineLegacyHookInfo(source, name, backup, cwd) {
     !Array.isArray(args) ||
     args.length < 5 ||
     args.length > 6 ||
-    !isGuardScriptPath(args[0], cwd) ||
+    !isGuardScriptPath(args[0], project) ||
     args[1] !== action ||
     args[2] !== "cline" ||
     args[3] !== "--min-severity" ||
@@ -218,7 +218,7 @@ function clineHookInfo(source, name, backup, cwd = process.cwd(), project = fals
   const portable = clinePortableHookInfo(source, name);
   if (portable) return portable;
   const marker = /^#!\/bin\/sh\n# clotr-guard-hook:v1:([A-Za-z0-9+/=]+)\n/.exec(source);
-  if (!marker) return clineLegacyHookInfo(source, name, backup, cwd);
+  if (!marker) return clineLegacyHookInfo(source, name, backup, project ? cwd : null);
   let metadata;
   try {
     metadata = JSON.parse(Buffer.from(marker[1], "base64").toString("utf8"));
@@ -245,7 +245,7 @@ function clineHookInfo(source, name, backup, cwd = process.cwd(), project = fals
     !SEVERITIES.includes(metadata.minimum) ||
     !path.isAbsolute(metadata.node) ||
     !/^node(?:\.exe)?$/i.test(path.basename(metadata.node)) ||
-    !isGuardScriptPath(metadata.script, cwd)
+    !isGuardScriptPath(metadata.script, project ? cwd : null)
   ) {
     return null;
   }
@@ -263,6 +263,7 @@ function clineHookInfo(source, name, backup, cwd = process.cwd(), project = fals
     script: metadata.script,
     minimum: metadata.minimum,
     includePersonalDetails: metadata.includePersonalDetails,
+    todaysShape: source === written[0],
   };
 }
 

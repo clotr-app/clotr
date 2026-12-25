@@ -3,9 +3,11 @@
 
 const fs = require("fs");
 const path = require("path");
+const { isDeepStrictEqual } = require("util");
 const { readConfigFile, assertNoSymlinkComponents } = require("../safe-file-writes.js");
 const { minSeverity } = require("../text-checks/check-text.js");
 const { userHome, toolSettingsPath, hookEventsKey } = require("./assistant-settings-paths.js");
+const { hookCommand } = require("./hook-command-writer.js");
 const { hookCommandWords, hasManagedHook, hookFlagsChosen } = require("./hook-command-reader.js");
 const { gitHookScript, gitHookPaths } = require("./git-hook-setup.js");
 const { clineHookInfo } = require("./cline-hooks.js");
@@ -15,12 +17,13 @@ const { parseSettings } = require("./settings-file-reader.js");
 
 // The Guard scripts that Clotr's hooks for one tool run, each with the options it was set up with. An editor
 // that carries its own copy of Guard reads this to set the hooks up again when an update moves that copy.
-// With `withNode`, each entry also names the node its hook runs, for `clotr-guard status`.
+// With `withNode`, each entry also names the node its hook runs and says whether setup would write the hook that
+// same way today, for `clotr-guard status`.
 function managedHooks(tool, { project = false, cwd = process.cwd(), home = userHome(), withNode = false } = {}) {
   const found = new Map();
-  function add(script, minimum = "medium", includePersonalDetails = false, node = null) {
+  function add(script, minimum = "medium", includePersonalDetails = false, node = null, todaysShape = false) {
     const entry = { script, minimum: minSeverity(minimum), includePersonalDetails };
-    if (withNode) entry.node = node;
+    if (withNode) Object.assign(entry, { node, todaysShape });
     found.set(JSON.stringify(entry), entry);
   }
   try {
@@ -48,7 +51,7 @@ function managedHooks(tool, { project = false, cwd = process.cwd(), home = userH
           continue;
         }
         const info = clineHookInfo(current.content, name, backup, cwd, project);
-        if (info) add(info.script, info.minimum, info.includePersonalDetails, info.node ?? null);
+        if (info) add(info.script, info.minimum, info.includePersonalDetails, info.node ?? null, info.todaysShape);
       }
     } else {
       function visit(value) {
@@ -60,7 +63,14 @@ function managedHooks(tool, { project = false, cwd = process.cwd(), home = userH
         for (const mode of ["prompt", "read", "shell", "tool"]) {
           if (!hasManagedHook(value, tool, mode, cwd, project)) continue;
           const words = hookCommandWords(value, cwd, tool, project);
-          add(words[1], words[5], hookFlagsChosen(words).includePersonalDetails, words[0]);
+          const { includePersonalDetails } = hookFlagsChosen(words);
+          add(
+            words[1],
+            words[5],
+            includePersonalDetails,
+            words[0],
+            withNode && isTodaysShape(value, tool, mode, words),
+          );
           return;
         }
         Object.values(value).forEach(visit);
@@ -76,6 +86,17 @@ function managedHooks(tool, { project = false, cwd = process.cwd(), home = userH
     // A settings file that isn't JSON, or a folder that isn't a repository, has no Clotr hooks to list.
   }
   return [...found.values()];
+}
+
+// Whether setup would write this hook the same way today, for the node, Guard and options its words name. Only for
+// the person's own settings, where a hook names both paths.
+function isTodaysShape(hook, tool, mode, words) {
+  // Antigravity's hook has had one shape, and its Windows line holds short folder names that need a lookup.
+  if (tool === "antigravity") return true;
+  const [node, script] = words;
+  const { includePersonalDetails, unattended } = hookFlagsChosen(words);
+  const today = hookCommand(tool, mode, words[5], includePersonalDetails, { node, script, unattended });
+  return isDeepStrictEqual(hook, today);
 }
 
 function previewManagedHooks(settings, tool, cwd = process.cwd(), project = false) {

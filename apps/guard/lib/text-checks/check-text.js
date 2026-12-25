@@ -245,13 +245,16 @@ function inspectText(
 
 class CheckUnfinished extends Error {}
 
+// The engine is loaded with createRequire, since a plain require in a worker's source reads the project's
+// package.json first and fails when it's broken (see SHELL_CHECK_SOURCE).
 const CHECK_WORKER_SOURCE = `"use strict";
 const { workerData } = require("worker_threads");
+const { createRequire } = require("module");
 const { engine, text, options, port, done } = workerData;
 try {
   let reply;
   try {
-    reply = { result: require(engine).check(text, options) };
+    reply = { result: createRequire(engine)(engine).check(text, options) };
   } catch {
     reply = { failed: true };
   }
