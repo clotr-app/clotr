@@ -31,6 +31,37 @@ const assert = require("node:assert/strict");
     }
   });
 
+  test("a setting that names what its secret is for is read, and so is one that ends like a message", () => {
+    const random = "q7Rm2VxKs9JpWfTn3YhB";
+    for (const name of [
+      "WEBHOOK_SECRET_CANCEL_SUBSCRIPTION",
+      "API_KEY_CANCEL_SERVICE",
+      "webhookSecretCancelOrder",
+      "SECRET_OK_SERVICE",
+      "TOKEN_INVALID_ORDERS",
+    ]) {
+      assert.deepEqual(passwords(`${name}=${random}`), [random], name);
+    }
+    for (const name of [
+      "WEBHOOK_SECRET_CANCEL",
+      "API_KEY_CANCEL",
+      "API_KEY_OK",
+      "TOKEN_INVALID",
+      "webhookSecretCancel",
+    ]) {
+      assert.deepEqual(passwords(`${name}=${random}`), [random], name);
+    }
+    // A dash or an underscore splits a random key into short runs.
+    const split = `${random.slice(0, 5)}_${random.slice(5, 11)}-${random.slice(11)}`;
+    assert.deepEqual(passwords(`WEBHOOK_SECRET_CANCEL=${split}`), [split]);
+    for (const [name, value] of [
+      ["password_invalid=", "Velvet-Kayak-22"],
+      ["PASSWORD_CANCEL=", "Maple-Stop-4"],
+    ]) {
+      assert.deepEqual(passwords(name + value), [value], name);
+    }
+  });
+
   test("the word password typed as a password is found", () => {
     assert.deepEqual(passwords("my password is password"), ["password"]);
     assert.deepEqual(passwords("DB_PASSWORD=Password"), ["Password"]);
@@ -2493,6 +2524,92 @@ const assert = require("node:assert/strict");
       "ssh://deploy@build.example.com:/srv/app/node_modules/@acme/ui",
     ]) {
       assert.deepEqual(matchesOf(text, "connection_string"), [], text);
+    }
+  });
+
+  // ---------- A web link's port isn't a password ----------
+
+  test("a login whose password starts with digits is still found, whole", () => {
+    for (const link of [
+      "postgres://admin:2024/summer@db.wibblecorp.io:5432/app",
+      "postgres://first.last:2024/x9Kq@db.wibblecorp.io/app",
+      "https://user:12345678@files.wibblecorp.io/",
+      "https://sam:4410@files.wibblecorp.io/",
+      "https://first.last:4410@files.wibblecorp.io/",
+      "http://admin:2024/Maple7@files.wibblecorp.io/",
+      "https://first.last:202412/x9Kq@files.wibblecorp.io/",
+      "https://first.last+ops:2024/x9Kq@files.wibblecorp.io/",
+      "ftp://sam:4410/maple@ftp.wibblecorp.io",
+    ]) {
+      assert.deepEqual(matchesOf(link, "connection_string"), [link], link);
+    }
+  });
+
+  test("a web login on this machine, or with a bracketed user name, is still found, whole", () => {
+    for (const link of [
+      "https://deploy:Maple7!river@example.com/",
+      "https://first.last:Maple7!river@files.wibblecorp.io/",
+      "https://first.last:2026'Maple!@files.wibblecorp.io/",
+      "http://admin:Maple7!river@localhost:8080/",
+      "http://admin:Maple7!river@[::1]:8080/",
+      "https://[team]:Maple7!river@files.wibblecorp.io/",
+      "redis://:Fr0g!pond77@cache.wibblecorp.io:6379",
+    ]) {
+      assert.deepEqual(matchesOf(link, "connection_string"), [link], link);
+    }
+  });
+
+  test("a web link with a port, then an @ later on, isn't a login", () => {
+    for (const text of [
+      "GET http://localhost:5173/@vite/client 404",
+      "http://localhost:5173/@fs/C:/work/app/node_modules/vite/dist/client/env.mjs",
+      "http://127.0.0.1:5173/@react-refresh",
+      "HTTP://LOCALHOST:5173/@vite/client",
+      "http://my_app.example.com:3000/@vite/client",
+      "http://localhost:3000#/users/@me",
+      '"resolved": "http://localhost:4873/@babel/core/-/core-7.24.0.tgz"',
+      '"resolved": "https://nexus.example.com:8081/repository/npm/@babel/core/-/core-7.24.0.tgz"',
+      "at App (http://localhost:5173/node_modules/.vite/deps/@mui_material.js?v=1a2b3c4d:5123:17)",
+      "http://athens.example.com:3000/github.com/gin-gonic/gin/@v/list",
+    ]) {
+      assert.deepEqual(detect(text), [], text);
+    }
+  });
+
+  test("a link to an IPv6 address isn't a login", () => {
+    for (const text of [
+      "http://[::1]:5173/@vite/client",
+      "http://[2001:db8::7]/@vite/client",
+      "http://[fe80::1%25eth0]:8080/@vite/client",
+    ]) {
+      assert.deepEqual(detect(text), [], text);
+    }
+  });
+
+  test("an email after a web link's port is only an email", () => {
+    for (const [text, email] of [
+      ["http://localhost:8080?email=bob@example.com", "bob@example.com"],
+      ['{"homepage":"http://localhost:3000","author":"me@example.com"}', "me@example.com"],
+      ['"{\\"homepage\\":\\"http://localhost:3000\\",\\"author\\":\\"me@example.com\\"}"', "me@example.com"],
+    ]) {
+      assert.deepEqual(matchesOf(text, "connection_string"), [], text);
+      assert.deepEqual(matchesOf(text, "email"), [email], text);
+    }
+  });
+
+  test("a login in a web link's query is found on its own", () => {
+    const login = "https://bob:Maple7!river@files.wibblecorp.io/";
+    const link = `http://localhost:3000/login?next=${login}`;
+    assert.deepEqual(matchesOf(link, "connection_string"), [login]);
+  });
+
+  // Known losses. A real login writes the "/" in its password as %2F, so these are rare.
+  test("a web login that reads like a host and its port isn't found", () => {
+    for (const link of [
+      "https://first.last:2024/x9Kq@files.wibblecorp.io",
+      "http://localhost:8080/?u=bob:Maple7!river@x",
+    ]) {
+      assert.deepEqual(matchesOf(link, "connection_string"), [], link);
     }
   });
 

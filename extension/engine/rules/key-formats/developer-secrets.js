@@ -150,10 +150,27 @@
     return passwordStart + at;
   }
 
+  // A user name is read up to its first colon, so in http://[::1]:5173/@vite/client it's "[", the start of
+  // the address.
+  const IPV6_START = /^\[[\da-f]{0,4}$/i;
+  const IPV6_REST = /^[\da-f:.]+(?:%[\w.-]+)?\]/i;
+  // http://localhost:5173/@vite/client is a host, its port and a path. The host is localhost, or a name or
+  // address with a dot. A path, a query, a fragment or the link's closing quote comes right after the port.
+  // A letter or digit after the quote makes it part of a password: jane.smith:2026'Summer!@files.example.org.
+  const WEB_SCHEMES = new Set(["http", "https"]);
+  const WEB_HOST = /^(?:localhost|[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+)$/iu;
+  const WEB_PORT = /^\d{1,5}(?:[/?#]|\\?["'](?![\p{L}\p{N}]))/u;
+
+  function isWebHostAndPort(scheme, user, password) {
+    return WEB_SCHEMES.has(scheme) && WEB_PORT.test(password) && WEB_HOST.test(user);
+  }
+
   // Whether the part between the colon and the "@" is a password at all.
   function isLogin(scheme, user, password) {
     // With an "@" in the user name, "https://me@host:8080/a@b" is a host and port, not a password.
     if (user.includes("@") && /^\d{1,5}(?:\/|$)/.test(password)) return false;
+    if (IPV6_START.test(user) && IPV6_REST.test(password)) return false;
+    if (isWebHostAndPort(scheme, user, password)) return false;
     if (FIRST_SCHEMES.has(scheme)) return true;
     // Past the first schemes, a port or a path can sit there instead. "svn://host:3690/trunk@1234" is
     // a revision, "ssh://deploy@host:/srv/@acme/ui" a folder, "git+ssh://git@host:acme/app.git@v1" a tag.
@@ -286,6 +303,8 @@
   // (host.docker.internal, redis.default.svc.cluster.local).
   const PLATFORM_HOST =
     /^(?:(?:host|gateway|kubernetes)\.docker\.internal|.*\.cluster\.local|(?:\w+\.)?settings\.local)$/i;
+  // An extension's storage area and Python's threading.local. Spelled out, since nas.storage.local is a host.
+  const CODE_STORAGE = /^(?:(?:chrome|browser)\.storage|threading)\.local$/i;
   const CODE_LINE = /(?:^|\n)\s*(?:import|from|using|package|namespace|@import|#include)\s[^\n]*$/;
   const REVERSE_DNS_START = /^(?:com|org|net|io|dev|co|me|uk|de|kotlinx|kotlin|java|javax|android|androidx|jakarta)$/i;
   const MEMBER_OWNER =
@@ -299,8 +318,20 @@
     return /(?:[(!]|\b(?:return|if|typeof))\s*$/.test(before);
   }
 
+  // A settings file, like .env.local, .env.development.local or .env.internal. Its dot starts the file name,
+  // where the dot in *.env.acme.corp goes on with a host. A longer name that doesn't end in .local is a
+  // domain, as in a cookie's Domain=.env.acme.corp.
+  const ENV_FILE_NAME = /^env\.(?:[a-z\d-]+|.+\.local)$/i;
+  const BEFORE_FILE_NAME = /[\s"'`“‘/\\([{=:,;|!+-]/;
+
+  function isEnvFile(text, at, name) {
+    if (text[at - 1] !== "." || !ENV_FILE_NAME.test(name)) return false;
+    return at === 1 || BEFORE_FILE_NAME.test(text[at - 2]);
+  }
+
   function isCodeHostname(text, at, host) {
-    if (PLATFORM_HOST.test(host)) return true;
+    if (PLATFORM_HOST.test(host) || CODE_STORAGE.test(host)) return true;
+    if (isEnvFile(text, at, host)) return true;
     const labels = host.split(".");
     // camelCase or a capitalised last part, as in Microsoft.AspNetCore.Internal.
     if (labels.some((part) => /[a-z][A-Z]/.test(part))) return true;

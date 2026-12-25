@@ -270,12 +270,124 @@
     return !(tail && /\d{5}/.test(tail[0]));
   }
 
-  // "park" or "view" alone isn't a street: it needs a front, a tail or an address phrase before it.
+  function textBefore(text, match) {
+    return text.slice(Math.max(0, match.index - 40), match.index);
+  }
+
+  // A front, a town and postcode after it, or an address phrase before it.
+  function writtenAsAnAddress(text, match) {
+    if (match.groups.front) return true;
+    if (addressTail(text.slice(match.index + match[0].length))) return true;
+    return ADDRESS_PHRASE_EN.test(textBefore(text, match));
+  }
+
+  // "park" or "view" alone isn't a street.
   function everydaySuffixAlone(text, match) {
     if (!AMBIGUOUS_SUFFIX.has(match.groups.suf.toLowerCase().replace(/\.$/, ""))) return false;
-    if (match.groups.front) return false;
-    if (addressTail(text.slice(match.index + match[0].length))) return false;
-    return !ADDRESS_PHRASE_EN.test(text.slice(Math.max(0, match.index - 40), match.index));
+    return !writtenAsAnAddress(text, match);
+  }
+
+  // ── Not a street: everyday phrases ─────────────────
+  // "one easy way", "8 inch square" and "At 6 we drive" end like a street. Each check below is a proof that the
+  // words are a phrase. Without one they stay an address, so a word missing from a list only costs a warning.
+
+  const EVERYDAY_ENDINGS = new Set(
+    "way place drive square circle close court circuit loop trail gardens parade".split(" "),
+  );
+  const LENGTH = /^(?:inch|inches|foot|feet|cm|mm|meters?|metres?|px|pixels?)$/;
+  // The unit each ending goes with. Small letters, since "12 Wheel Drive" is a street, but people do write "500 GB".
+  const MEASURE_BEFORE = {
+    square: LENGTH,
+    circle: LENGTH,
+    drive: /^[kmgt]b$/i,
+    circuit: /^(?:amps?|volts?)$/,
+    place: /^degrees?[^\S\n]+[FC]\.?$/, // "350 degrees F. Place the dough"
+  };
+  const DRIVEN_WHEELS = /^(?:[2468]|two|four|six|eight)$/i;
+  const ONE = /^one(?:[^\S\n]+and)?$/i; // "the one and only way"
+  const SPELLED_OUT = new RegExp(`^(?:${NUM_WORDS})$`, "i");
+  const DESCRIBING_WORDS = new Set(
+    "easy simple quick fast cheap good great nice better only possible common useful reliable".split(" "),
+  );
+  // The endings those words go with, and the kinds of each: "one easy way", "one main loop", "one external drive".
+  const KINDS_OF = {
+    way: new Set(),
+    place: new Set(),
+    loop: new Set(["main", "event", "inner", "outer"]),
+    drive: new Set(["external", "internal", "backup"]),
+  };
+  // The end of the sentence, or a small word that carries it on. "in", "at" and a comma can lead to a town. The
+  // engine also reads ". It works" as "  It works" (second-readings.js), so two spaces and a new sentence count.
+  const SENTENCE_ENDS = String.raw`\s*$|[.!?](?:\s|$)| {2}\p{Lu}[\p{L}'’]*(?:[^\S\n]+\p{Ll}|[.!?])`;
+  const SMALL_WORDS = "to|for|of|that|which|is|was|and|together|with";
+  const SENTENCE_GOES_ON = new RegExp(String.raw`^(?:${SENTENCE_ENDS}|[^\S\n]+(?:${SMALL_WORDS})(?![\w'’-]))`, "u");
+  // Small letters: Justice is a town in Illinois.
+  const COURT_NEWS = /^[^\S\n]+(?:rulings?|decisions?|cases?|justices|opinions?)(?![\w'’-])/;
+  // Labels ADDRESS_PHRASE_EN doesn't have. A list of its own, so "park" and "view" find what they did.
+  const ADDRESS_LABEL = new RegExp(
+    String.raw`(?:address(?:\s+is)?|\b(?:ship|deliver|send)\s+to|\bmy\s+(?:place|house)\s+is|\bI\s+live\s+on|` +
+      String.raw`\b(?:home|work|office)["'\s]*:)\W*$`,
+    "i",
+  );
+
+  // "8 inch square", "500 GB drive", "4 wheel drive".
+  function isMeasure({ num, name }, ending) {
+    if (name === "wheel") return ending === "drive" && DRIVEN_WHEELS.test(num);
+    const measure = MEASURE_BEFORE[ending.toLowerCase()];
+    return measure !== undefined && measure.test(name);
+  }
+
+  // "At 6 we drive", "At 9 they close". A time has two digits at most.
+  function isSomeoneDriving({ num, name }, ending) {
+    if (!/^(?:drive|close)$/.test(ending) || /\d{3}|\d[a-z]/i.test(num)) return false;
+    return /^(?:I|we|you|he|she|it|they)$/.test(name);
+  }
+
+  // "one easy way to learn", "one main loop.". Only with these words: "one oak court." can be someone's home.
+  function isOneThing({ num }, ending, words, after) {
+    const kinds = KINDS_OF[ending];
+    if (!kinds || !ONE.test(num)) return false;
+    return words.every((word) => DESCRIBING_WORDS.has(word) || kinds.has(word)) && SENTENCE_GOES_ON.test(after);
+  }
+
+  // "Two changes close together".
+  function isCloseTogether({ num, name }, ending, after) {
+    if (!SPELLED_OUT.test(num) || /\p{Lu}/u.test(name)) return false;
+    return ending === "close" && /^[^\S\n]+together\b/.test(after);
+  }
+
+  // "top 10 best place".
+  function isTopList(words, before) {
+    if (!/(?<![\w-])top[^\S\n]+$/i.test(before)) return false;
+    return words.every((word) => word === "best" || DESCRIBING_WORDS.has(word));
+  }
+
+  // "2021 Supreme Court ruling". A year alone proves nothing: "1800 Supreme Court" can be a house.
+  function isCourtNews(ending, words, after) {
+    return /^supreme$/i.test(lastItem(words)) && /^court$/i.test(ending) && COURT_NEWS.test(after);
+  }
+
+  function everydayPhrase(text, match, words) {
+    const { groups } = match;
+    if (!match[0].endsWith(groups.suf)) return false; // a direction or a unit comes after it
+    const ending = groups.suf.replace(/\.$/, "");
+    if (!EVERYDAY_ENDINGS.has(ending.toLowerCase())) return false;
+    const before = textBefore(text, match);
+    const after = text.slice(match.index + match[0].length - (groups.suf.length - ending.length));
+    const phrase =
+      isMeasure(groups, ending) ||
+      isSomeoneDriving(groups, ending) ||
+      isOneThing(groups, ending, words, after) ||
+      isCloseTogether(groups, ending, after) ||
+      isTopList(words, before) ||
+      isCourtNews(ending, words, after);
+    return phrase && !writtenAsAnAddress(text, match) && !ADDRESS_LABEL.test(before);
+  }
+
+  // How far away a street is: "2 blocks down 5th Avenue", "5 doors down Elm Street". Small letters, and
+  // never the last word: "12 Doors Mill Road" and "12 blocks road" are streets.
+  function distanceToStreet(words) {
+    return words.slice(0, -1).some((word) => /^(?:blocks|doors)$/.test(word));
   }
 
   // ── Postcodes on their own, Quebec streets ─────────
@@ -324,17 +436,24 @@
   function usStreets(text, withTail) {
     STREET_RE.lastIndex = 0;
     let match;
+    // Pick up again from the next number: "…5 minutes. 42 Oak Street", "5 doors down 12 Elm Street".
+    function resumeAfterNumber() {
+      STREET_RE.lastIndex = match.index + (match.groups.front || "").length + match.groups.num.length;
+    }
     while ((match = STREET_RE.exec(text))) {
       const { words, sentenceEnd } = streetWords(match);
       if (sentenceEnd) {
-        // Pick up again from the next number: "…5 minutes. 42 Oak Street".
-        STREET_RE.lastIndex = match.index + (match.groups.front || "").length + match.groups.num.length;
+        resumeAfterNumber();
         continue;
       }
       if (words.some((word) => NOT_A_STREET.has(word.toLowerCase()))) continue;
       if (yearNotHouseNumber(text, match)) continue;
       if (doctorNotDrive(text, match)) continue;
       if (everydaySuffixAlone(text, match)) continue;
+      if (distanceToStreet(words) || everydayPhrase(text, match, words)) {
+        resumeAfterNumber();
+        continue;
+      }
       withTail(match.index, match.index + match[0].length);
     }
   }

@@ -1043,3 +1043,444 @@ const path = require("node:path");
     }
   });
 }
+
+// ---------- Ranges, links, times, codes and barcodes that look like a phone or a card ----------
+// "a 500-1000 word essay", a job link's ID, a log's time zone, a Windows error code and a barcode all hold the digits
+// of a phone or a card. The real ones beside them, in the same shapes, are still found. All values are made up.
+{
+  require("../load-engine.js")("rules", "detect");
+  const { assertWorkLinear: assertLinear } = require("../work.js");
+
+  const detect = (text) => Object.fromEntries(globalThis.Clotr.detect(text).map((r) => [r.id, r.matches]));
+  function expectQuiet(messages) {
+    const loud = messages.map((m) => [m, detect(m)]).filter(([, found]) => Object.keys(found).length);
+    assert.deepEqual(
+      loud.map(([m, found]) => `${JSON.stringify(found)} <- ${m}`),
+      [],
+    );
+  }
+  // Each case is [text, value], and the value has to be inside something found as that kind.
+  function expectFound(kind, cases) {
+    const missed = cases.filter(([text, value]) => !(detect(text)[kind] || []).some((match) => match.includes(value)));
+    assert.deepEqual(missed, []);
+  }
+
+  test("a local number beside a name, a phone word or a count that isn't its own is still a phone", () => {
+    expectFound("phone_number", [
+      ["Mom 555-5636", "555-5636"],
+      ["Dentist: 555-0142", "555-0142"],
+      ["555-0142 is my cell", "555-0142"],
+      ["Pizza place: 555 5636", "555 5636"],
+      ["the office line, 555-0199, is open till 5", "555-0199"],
+      ["Jake (555-0142) is picking up the kids", "(555-0142"],
+      ["John Smith, 42 Maple Street, 555-0142", "555-0142"],
+      ["Llame al 555-0134", "555-0134"],
+      ["Bizum al 555 0178", "555 0178"],
+      ["call 555-5636", "555-5636"],
+      ["call me at 555-0136", "555-0136"],
+      ["call me at 500-1000", "500-1000"],
+      ["my number is 555 2004", "555 2004"],
+      ["text 555 2019", "555 2019"],
+      ["3 people, 555-0142", "555-0142"],
+      ["555.0142 is the front desk", "555.0142"],
+      ["my cell is 212-555-1900", "212-555-1900"],
+      ["415-555-0136", "415-555-0136"],
+      ["415 555 0136", "415 555 0136"],
+      ["(415) 555-0136", "(415) 555-0136"],
+      ["415*555*0136", "415*555*0136"],
+      ["Dentist 415-555-1000, open 900-1700", "415-555-1000"],
+      ["see https://example.com or 415-555-0134", "415-555-0134"],
+      ["tel:+14155550134", "+14155550134"],
+      ["tel:4155550134", "4155550134"],
+      ["2024-03-01 10:00:00 INFO callback number 415-555-0134", "415-555-0134"],
+      ["12:22:33 call +44 20 7946 0958", "+44 20 7946 0958"],
+      ["phone -2146551234", "2146551234"],
+      ["Phone: 2147483699", "2147483699"],
+      ["Mom -2145559876", "2145559876"],
+      ["Row 978 4155550136", "4155550136"],
+      ["978-555-0136", "978-555-0136"],
+      ["9785550136", "9785550136"],
+      ["ISBN 978-3497404934, call 415-555-0136", "415-555-0136"],
+      ["0044 20 7946 0958", "0044 20 7946 0958"],
+      ["call 0044207946958", "0044207946958"],
+      ["555-0136 pages me", "555-0136"],
+      ["555*0136", "555*0136"],
+      ["555/0142 or 555/0143", "555/0142"],
+      ["Questions? 555-5636 Visitors welcome!", "555-5636"],
+    ]);
+  });
+
+  test("a local number that ends like a range, a time or a year is still a phone", () => {
+    expectFound("phone_number", [
+      ["I called 480-2500 twice and nobody picked up", "480-2500"],
+      ["I called the pharmacy 640-2200", "640-2200"],
+      ["I called the dentist (480-2500) and nobody answered", "480-2500"],
+      ["I called the vet, 480-2500, but it just rings", "480-2500"],
+      ["How do I block 480-2500 from calling me", "480-2500"],
+      ["el cel de mi hermano es 640-2200", "640-2200"],
+      ["Voicemail: 480-2500", "480-2500"],
+      ["Reservations: 480-2500", "480-2500"],
+      ["Message 480-2500 if you're late", "480-2500"],
+      ["480-2500 is a scam caller", "480-2500"],
+      ["my number is 555 2004", "555 2004"],
+      ["txt 555 2019", "555 2019"],
+      ["250-3400", "250-3400"],
+      ["555 2004", "555 2004"],
+      ["Office: 480-2500", "480-2500"],
+      ['{"name":"Jane Smith","homePhone":"480-2500"}', "480-2500"],
+    ]);
+  });
+
+  test("a local number stays a phone beside something that only looks like proof", () => {
+    expectFound("phone_number", [
+      ["480-2500 pages me every night", "480-2500"],
+      ["555-5636 Visitors welcome", "555-5636"],
+      ["Give 480-2500 to people at work", "480-2500"],
+      ["After hours 630-2200", "630-2200"],
+      ["After office hours, 630-2200", "630-2200"],
+      ["Outside our usual business hours 830-2100", "830-2100"],
+      ["Mon-Fri 480-2500", "480-2500"],
+      ["Office hours 480-2500", "480-2500"],
+      ["Open SAT 480-2500", "480-2500"],
+      ["She moved to the U.S. 480-2500", "480-2500"],
+      ["Jane at IEEE 480-2500", "480-2500"],
+      ["(480) 2500", "(480) 2500"],
+      ["call 555 * 5636", "555 * 5636"],
+      ["my cell is 555/5636", "555/5636"],
+      ["Fax 480/2500", "480/2500"],
+      ["Mom 555/0142", "555/0142"],
+      ["name,phone\nJane,480/2500", "480/2500"],
+      ["name\tcell\nJane\t480 2500", "480 2500"],
+      ["Our U.S. office 480-2004", "480-2004"],
+      ["Bike $300 480-2500", "480-2500"],
+      ["The clinic is 480-2136 people say it's good", "480-2136"],
+      ["Jane (Mon-Fri), 830-1700", "830-1700"],
+      ["480/2500 or 415-555-0136", "415-555-0136"],
+      ["text me at 480-2500 words fail me", "480-2500"],
+      ["415 * 555 * 0136", "415 * 555 * 0136"],
+    ]);
+    expectFound("us_ssn", [
+      ["ssn 219 * 09 * 9999", "219 * 09 * 9999"],
+      ["219 * 09 * 9999 is my social", "219 * 09 * 9999"],
+      ["219*09*9999", "219*09*9999"],
+    ]);
+  });
+
+  test("a phone in a link that says it's one, or right after a link, is still found", () => {
+    expectFound("phone_number", [
+      ["https://wa.me/14155550134", "14155550134"],
+      ["https://api.whatsapp.com/send?phone=14155550134", "14155550134"],
+      ["https://example.com/contact?phone=4155550134", "4155550134"],
+      ["https://example.com/signup?tel=415-555-0134", "415-555-0134"],
+      ["https://example.com/call/4155550134", "4155550134"],
+      ["https://example.com/u?name=sam&mobile=4155550134", "4155550134"],
+      ["site,https://example.com/shop,4155550134", "4155550134"],
+      ["[our shop](https://example.com/shop) 4155550134", "4155550134"],
+      ["https://example.com/phones/4155550134", "4155550134"],
+      ["https://example.com/dial/4155550134", "4155550134"],
+      ["Phone: https://example.com/dial/4155550134", "4155550134"],
+      ["https://example.com/v10.2026/phone/415-555-0134", "415-555-0134"],
+      ["https://example.com/u?userPhone=4155550134", "4155550134"],
+      ["https://signal.me/#p/+14155550134", "+14155550134"],
+    ]);
+  });
+
+  test("a phone after a log's time, an error code's minus or an ISBN is still found", () => {
+    expectFound("phone_number", [
+      ["2024-03-01 10:00:00.590 415-555-0134", "415-555-0134"],
+      ["12:22:33,415-555-0136", "415-555-0136"],
+      ["12:22:33,4155550136", "4155550136"],
+      ["12:22:33,555-0136", "555-0136"],
+      ["03/01/2024 12:22:33,555-0136", "555-0136"],
+      ["-2147551234", "2147551234"],
+      ["ISBN 3497404933, 415-555-0136", "415-555-0136"],
+      ["the ISBN is missing, 4155550136", "4155550136"],
+    ]);
+  });
+
+  test("a 00 number in pieces, under a phone header or near a phone word is still a phone", () => {
+    expectFound("phone_number", [
+      ["Jane,0044 7700 900123,34", "0044 7700 900123"],
+      ["0044207946 0958", "0044207946 0958"],
+      ["name,phone,age\nJane,00447700900123,34", "00447700900123"],
+      ["name,cellular,age\nJane,00447700900123,34", "00447700900123"],
+      ["name\tMobile number\tage\nJane\t00447700900123\t34\nSam\t00447700900124\t35", "00447700900124"],
+      ["name,cell_phone,notes\nJane,00447700900123,phone her\nSam,00447700900124,12", "00447700900124"],
+      ['name,phone,age\n"Smith, Jane",00447700900123,34', "00447700900123"],
+      ["Phones: 00447700900123, 00447700900124", "00447700900123"],
+      ["00447700900123,34 is my mobile", "00447700900123"],
+    ]);
+  });
+
+  test("a 00 number that doesn't fill a cell of a table is still a phone", () => {
+    expectFound("phone_number", [
+      ["I sent it to 00447700900123, 34 minutes ago", "00447700900123"],
+      ["Jane, 00447700900123, 34", "00447700900123"],
+      ["Reach Jane 00447700900123,34 Oak Street", "00447700900123"],
+      ["Jane's is 00447700900123, +447700900124 is mine", "00447700900123"],
+      ["Jane's is 00447700900123, 00447700900124 is mine", "00447700900123"],
+      ["0044207946095 8", "0044207946095 8"],
+    ]);
+  });
+
+  // Every row counts: the first one sits close enough to the heading to be found without reading the column.
+  const PEOPLE = ["Jane Smith", "Sam Jones", "Ana Lopez", "Kim Lee", "Raj Patel", "Tom Reed"];
+  const RANGE_LIKE = ["250-3400", "340-1200", "480-2500", "220-1700", "760-4300", "930-5500"];
+  const abroad = (i) => `004477009001${20 + i}`;
+  const table = (heading, row) => [heading, ...PEOPLE.map(row)].join("\n");
+  function expectEveryRow(tables) {
+    const missed = tables.flatMap(([text, phones]) => {
+      const found = (detect(text).phone_number || []).join(" ");
+      return phones.filter((phone) => !found.includes(phone)).map((phone) => `${phone} <- ${text.split("\n")[0]}`);
+    });
+    assert.deepEqual(missed, []);
+  }
+
+  test("a 00 number is found in every row under a phone heading with a number in it", () => {
+    const one = PEOPLE.map((_, i) => abroad(i));
+    const two = PEOPLE.map((_, i) => abroad(i + 10));
+    expectEveryRow([
+      [table("Name,Phone 1,Phone 2", (name, i) => `${name},${one[i]},${two[i]}`), one],
+      [table("Name,Phone 1 - Value,Phone 2 - Value", (name, i) => `${name},${one[i]},${two[i]}`), one],
+      [table("phone_1,address", (_, i) => `${one[i]},${i + 1} Oak Street`), one],
+      [table("phone1,phone2", (_, i) => `${one[i]},${two[i]}`), one],
+      [table("Name\tMobile 1\tMobile 2", (name, i) => `${name}\t${one[i]}\t${two[i]}`), one],
+      [table("name        phone           age", (name, i) => `${name.padEnd(12)}${one[i]}  ${30 + i}`), one],
+      [table("name,customer phone (E164),age", (name, i) => `${name},${one[i]},${30 + i}`), one],
+    ]);
+  });
+
+  test("a 00 number is found in every row under a WhatsApp heading", () => {
+    const headings = ["name,WhatsApp,year", "name,WhatsAppNumber,year", "name,userWhatsApp,year", "name,homeTel,year"];
+    const phones = PEOPLE.map((_, i) => abroad(i));
+    expectEveryRow(headings.map((heading) => [table(heading, (name, i) => `${name},${phones[i]},2026`), phones]));
+  });
+
+  test("a local number that ends like a range is found in every row of a table", () => {
+    const local = (heading, mark) => [
+      table(heading, (name, i) => [name, RANGE_LIKE[i], "Reno"].join(mark)),
+      RANGE_LIKE,
+    ];
+    expectEveryRow([
+      local("name,phone,city", ","),
+      local("name\tcell\tcity", "\t"),
+      local("name;reach;city", ";"),
+      local("| name | phone | city |", " | "),
+    ]);
+  });
+
+  test("a foreign phone right after an ID that starts with 00 is found whole", () => {
+    expectFound("phone_number", [
+      ["0071420093,+44 7700 900123", "+44 7700 900123"],
+      ["0071420093,+447700900123", "+447700900123"],
+      ["0041234567,+34 612 345 678", "+34 612 345 678"],
+      ["Customer 0071420093, +44 7700 900123", "+44 7700 900123"],
+      ["0071420093 +44 7700 900123", "+44 7700 900123"],
+      ["0071420093\t+44 7700 900123", "+44 7700 900123"],
+      ["0071420093,34,+44 7700 900123", "+44 7700 900123"],
+      ["0071420093,0071420094,+44 7700 900123", "+44 7700 900123"],
+      ["0071420093,07700 900123", "07700 900123"],
+      ["00447700900123,+447700900124", "+447700900124"],
+      ["Phones: 00447700900123, +447700900124", "00447700900123"],
+      ["Phones: 00447700900123, +447700900124", "+447700900124"],
+      ["0044+7700+900123", "0044+7700+900123"],
+    ]);
+    const rows = (heading, phone) => [
+      table(heading, (_, i) => `007142009${i},${phone(i)}`),
+      PEOPLE.map((_, i) => phone(i)),
+    ];
+    expectEveryRow([
+      rows("id,phone", (i) => `+44 7700 90012${i}`),
+      rows("id,phone", (i) => `+4477009001${20 + i}`),
+      rows("id,phone", (i) => `07700 90012${i}`),
+      rows("id,reach", (i) => `+44 7700 90012${i}`),
+    ]);
+  });
+
+  test("a phone in a table too long for one look is still found past the header", () => {
+    const row = (i) => `Jane Smith,0044770090${String(1000 + i)},34\n`;
+    const text = "name,phone,age\n" + Array.from({ length: 2500 }, (_, i) => row(i)).join("");
+    const found = detect(text).phone_number.join(" ");
+    for (const i of [0, 1200, 2499]) assert.ok(found.includes(`0044770090${1000 + i}`), `row ${i}`);
+  });
+
+  test("a card with 13 digits is still found by its card word, or when it isn't a barcode", () => {
+    expectFound("credit_card", [
+      ["card 4222222222222", "4222222222222"],
+      ["my card is 4222222222222", "4222222222222"],
+      ["4222222222222", "4222222222222"],
+      ["4111 1111 1111 1111", "4111 1111 1111 1111"],
+      ["4111111111111111", "4111111111111111"],
+      ["6759 6498 2643 8453", "6759 6498 2643 8453"],
+      ["visa 4005259658909", "4005259658909"],
+      ["4005259658909 is my card", "4005259658909"],
+    ]);
+  });
+
+  test("a sum, a fraction, a table's cells or a citation isn't a phone", () => {
+    expectQuiet([
+      "I got 780/1000",
+      "Score: 850 / 1000",
+      "const FIVE_MIN = 300 * 1000;",
+      "const KB = 256 * 1024;",
+      "size = 512*1024",
+      "325 * 12 * 1500",
+      "780 | 1000",
+      "week\tsteps\n200\t3000\n300\t4000",
+      "347 U.S. 483 (1954)",
+      "500 F.2d 432 (1974)",
+    ]);
+  });
+
+  test("a range of money or of something counted isn't a phone", () => {
+    expectQuiet([
+      "$500-1000",
+      "Laptops from $899-1299",
+      "500-1000 €",
+      "Budget: 800-1200 dollars",
+      "Write a 500-1000 word essay on climate change.",
+      "companies with 500-1000 employees",
+      "501-1000 employees",
+      "500-1000 mg",
+      "take 500-1000 mg twice a day",
+      "about 250-1000 pages",
+      "The hall fits 200-1000 people",
+      "Entre 500-1000 palabras",
+    ]);
+  });
+
+  test("opening hours after a range of days or the word hours aren't a phone", () => {
+    expectQuiet([
+      "Office hours are Mon-Fri 900-1700",
+      "Mon-Fri 900-1700",
+      "Monday to Friday: 830-1730",
+      "Office hours 900-1700",
+      "Our store hours are 900-2100",
+      "Hours: 700-2200",
+    ]);
+  });
+
+  test("a number after the name of a scale or a standard isn't a phone", () => {
+    expectQuiet([
+      "ISO 200-6400",
+      "ISO 216 2007",
+      "SAT range 900-1600",
+      "font-weight: 300 1000",
+      "347 U.S. 483 1954",
+      "IEEE 754 2019",
+      "IEEE 754-2019",
+    ]);
+  });
+
+  test("a phone in a web link is found when its label says it's one", () => {
+    expectFound("phone_number", [
+      ["Phone: https://example.org/p/4155550136", "4155550136"],
+      ["[Phone](https://example.org/4155550136)", "4155550136"],
+      ["https://example.org/call/4155550136", "4155550136"],
+    ]);
+  });
+
+  test("a log's time and zone aren't a phone", () => {
+    expectQuiet([
+      "2022-06-20 12:22:33.385260+00",
+      "2023-12-06 02:51:55.590 +0530 INFO Server started",
+      "[16/Jan/2026:17:39:52.311 -0500] GET /",
+      "12:22:33.385260-05",
+      "2022/06/20 12:22:33.385 +0000",
+      "20-06-2022 12:22:33.385 +0530",
+      "2022-06-20T12:22:33.385 -05 done",
+      "20.06.2022 12:22:33.385 +05:30",
+    ]);
+  });
+
+  test("an error code, a largest number and an ISBN aren't a phone", () => {
+    expectQuiet([
+      '"HResult": -2146233088',
+      "Run-time error '-2147467259 (80004005)'",
+      "#define INT_MIN -2147483648",
+      "The largest int is 2147483647.",
+      "exit code -2146232797",
+      "ISBN-13: 978-3497404934",
+      "ISBN-10 : 3423143568",
+      "ISBN-10: 3497404933",
+      "Err.Number = -2147217900",
+      "ISBN 3-497-40493-3",
+    ]);
+    assert.deepEqual(detect("ISBN 978-3497404934, call 415-555-0136"), { phone_number: ["415-555-0136"] });
+  });
+
+  test("an item code that starts with 00 isn't a phone", () => {
+    expectQuiet([
+      "CK-12,Cola 12 pack,0049000028904,6.99",
+      "item_id,qty\n0071420093,12",
+      "00483921,40,22.50",
+      "sku\tname\n0049000028904\t12 pack",
+      "sku,phone_model\n0049000028904,12",
+    ]);
+    assert.deepEqual(detect("0071420093,415-555-0136"), { phone_number: ["415-555-0136"] });
+  });
+
+  test("a list of codes doesn't turn into phones after one that starts 000", () => {
+    expectQuiet([
+      "Orders 0001234567, 0071420093, 0071420094",
+      "Can you check orders 0001234567, 0071420093?",
+      "Compare these barcodes: 0001234567, 0049000028904",
+      "id, sku, qty\n0001234567, 0049000028904, 4",
+      "SELECT * FROM t WHERE id IN (0001234567,0071420093,0071420094)",
+      "Orders 0001-234567, 0071-420093",
+      "Accounts 0001 234 567, 0071 420 093",
+      "id,ref\n0001-234567,0071-420093",
+      "Codes 0087.467.400, 0009.131.096, 0078.233.944",
+    ]);
+  });
+
+  test("a heading with a phone word in it doesn't turn a 00 number into a phone", () => {
+    expectQuiet([
+      "Please contact these accounts:\n0071420093\n0071420094",
+      "Which of these customers need a phone call?\n0071420093",
+      "Can you look up these phone case barcodes?\n0049000028904",
+      "Headphones\n0049000028904",
+      "SMS campaign IDs\n0071420093",
+      "Item,Number\nCola,0049000028904",
+      "Name,Contact\nCola,0049000028904",
+      "id,name,address,postcode,country,notes,mobile\n0071420093,,,,,,0049000028904",
+    ]);
+    // The item code in front is close to the heading, so it's reported. The one after it isn't.
+    assert.deepEqual(detect("SKU,Number\n0071420093,0049000028904"), { phone_number: ["0071420093"] });
+  });
+
+  test("a barcode isn't a card", () => {
+    expectQuiet([
+      "Barcode: 4005259658909",
+      "Barcode: 4013030961063",
+      "Barcode: 4717193460875",
+      "Barcode: 4805429949918",
+      "Barcode: 4895573100426",
+      "Barcode: 4902527691920",
+      "Barcode: 5007091900696",
+      "Barcode: 5609894104242",
+      "Barcode: 5701167817863",
+      "sku,ean\nA1,4005259658909,12",
+    ]);
+  });
+
+  test("the code, range, table and barcode checks stay linear on a long paste", () => {
+    const find = (id) => globalThis.Clotr.PATTERNS.find((p) => p.id === id).find;
+    const scan = (text) => find("phone_number")(text).length + find("credit_card")(text).length;
+    const units = [
+      "error -2146233088 ",
+      "12:22:33.385 +0530 ",
+      "ISBN 978-3497404934 ",
+      "item,0049000028904,6.99\n",
+      "4005259658909 ",
+      'phone 1,"0049000028904\n',
+      "0071420093,+44 7700 900123,",
+      "0071420093,0071420094,",
+      "phone,0071420093,34,",
+      "500-1000 words, ",
+      "300 * 1000 ",
+      "250\t1000\n",
+    ];
+    assertLinear(scan, (unit, kb) => unit.repeat(Math.ceil((kb * 1024) / unit.length)), units, 40);
+  });
+}

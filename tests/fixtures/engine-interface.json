@@ -170,22 +170,12 @@
     },
     "readByApps": [
       "PATTERNS",
-      "msg",
       "detect",
       "DETECT_WINDOW_CHARS",
       "DETECT_WINDOW_OVERLAP",
       "redact",
-      "generalForms",
-      "fingerprint",
       "mask",
-      "responseOf",
-      "splitOwnIds",
-      "noticeWords",
-      "Backup",
-      "commandTrick",
-      "askSomeoneNoteForScamSigns",
-      "askSomeoneNoteForCommand",
-      "askSomeoneNoteForShare"
+      "splitOwnIds"
     ],
     "rule": [
       "id",

@@ -2321,6 +2321,119 @@ test("street addresses, however they're written", () => {
   expectNothing("a 3 bedroom place near the lake");
 });
 
+// Endings that are everyday words too (way, place, drive, court) next to a small-letter name or a spelled-out number.
+test("a real street is still found when its words also read as an everyday phrase", () => {
+  const streets = [
+    ["I live at one oak street", "one oak street"],
+    ["ship it to five elm street", "five elm street"],
+    ["my address is ten maple drive", "ten maple drive"],
+    ["the party is at nine elm street tonight", "nine elm street"],
+    ["One Microsoft Way, Redmond, WA 98052", "One Microsoft Way, Redmond, WA 98052"],
+    ["One Infinite Loop, Cupertino, CA 95014", "One Infinite Loop, Cupertino, CA 95014"],
+    ["Twelve Oak Street was where I grew up", "Twelve Oak Street"],
+    ["One Oak Drive", "One Oak Drive"],
+    ["one oak drive", "one oak drive"],
+    ["meet at one oak court tonight", "one oak court"],
+    ["we moved from five elm court to the coast", "five elm court"],
+    ["send it to 42 oak street", "42 oak street"],
+    ["42 oak drive", "42 oak drive"],
+    ["42 Oak Street, Springfield, IL 62704", "42 Oak Street, Springfield, IL 62704"],
+    ["123 Main St", "123 Main St"],
+    ["12 Block Island Road", "12 Block Island Road"],
+    ["12 Blocks Road", "12 Blocks Road"],
+    ["12 blocks road", "12 blocks road"],
+    ["12 Doors Mill Road", "12 Doors Mill Road"],
+    ["15 Boot Lane", "15 Boot Lane"],
+    ["1234 E Boot Road, West Chester, PA 19380", "1234 E Boot Road, West Chester, PA 19380"],
+    ["510 Wheel Road, Bel Air, MD 21015", "510 Wheel Road, Bel Air, MD 21015"],
+    ["88 Wheel Road", "88 Wheel Road"],
+    ["9 Foot Hill Road", "9 Foot Hill Road"],
+    ["12 Event Drive", "12 Event Drive"],
+    ["12 Wheel Drive", "12 Wheel Drive"],
+    ["12 wheel drive", "12 wheel drive"],
+    ["one twenty three main street apt 4", "one twenty three main street apt 4"],
+    ["twenty two oak drive", "twenty two oak drive"],
+    ["1600 Google Way, Mountain View, CA 94043", "1600 Google Way, Mountain View, CA 94043"],
+    ["12 Maple Drive", "12 Maple Drive"],
+    ["12 Kings Court", "12 Kings Court"],
+    ["418 Maple Dr. Springfield", "418 Maple Dr."],
+    ["15 maple way", "15 maple way"],
+    ["my new place is 15 maple court", "15 maple court"],
+    ["12 event place", "12 event place"],
+    ["418 best way", "418 best way"],
+    ["1316 F Place NE", "1316 F Place NE"],
+    ["1800 Supreme Court, Springfield, IL 62704", "1800 Supreme Court, Springfield, IL 62704"],
+  ];
+  for (const [text, street] of streets) expectOnly(text, "street_address", street);
+});
+
+test("a street that reads as an everyday phrase is still found with a town, a state or a sentence after it", () => {
+  const streets = [
+    ["27 foot hills drive columbus oh", "27 foot hills drive"],
+    ["418 best way boston ma", "418 best way"],
+    ["one oak drive tulsa ok", "one oak drive"],
+    ["one easy way, columbus, oh", "one easy way"],
+    ["one easy way\ncolumbus, oh", "one easy way"],
+    ["12 event place boise id", "12 event place"],
+    ["my order went to 27 foot hills drive, columbus, oh and it never came", "27 foot hills drive"],
+    ["12 Supreme Court, LaGrange, OH is my old address", "12 Supreme Court"],
+    ["27 foot hills drive, boston ma is where i live", "27 foot hills drive"],
+    ["send the plumber to one oak court in Tucson, AZ", "one oak court"],
+    ["two pine way (rear), springfield, il", "two pine way"],
+    ["12 Supreme Court McKeesport PA", "12 Supreme Court"],
+    ["12 supreme court justice il", "12 supreme court"],
+  ];
+  for (const [text, street] of streets) expectOnly(text, "street_address", street);
+});
+
+test("an address phrase or a label keeps a street that reads as an everyday phrase", () => {
+  const streets = [
+    ["my address: 12 external drive", "12 external drive"],
+    ["home: 77 internal circle", "77 internal circle"],
+    ["address: 10 best way", "10 best way"],
+    ["Address: 5 main court", "5 main court"],
+    ["ship to: 12 external drive", "12 external drive"],
+    ["deliver to one oak drive", "one oak drive"],
+    ["home address: one oak drive", "one oak drive"],
+    ["I live on 221 good place", "221 good place"],
+    ["my place is one oak court", "one oak court"],
+    ["address: one easy way", "one easy way"],
+    ["my mailing address is one good place", "one good place"],
+    ['{"address": "one easy way"}', "one easy way"],
+    ["home: 10 foot circle", "10 foot circle"],
+    ["work: one simple way", "one simple way"],
+    ["office: 8 inch square", "8 inch square"],
+    ["ship to 10 foot circle", "10 foot circle"],
+    ["deliver to one easy way", "one easy way"],
+    ["send to 12 foot square", "12 foot square"],
+    ["my place is one easy way", "one easy way"],
+    ["my house is 10 foot circle", "10 foot circle"],
+    ["I live on one easy way", "one easy way"],
+    ["I live at one easy way", "one easy way"],
+    ["one easy way apt 4", "one easy way apt 4"],
+    ["10 foot circle, Springfield, IL 62704", "10 foot circle, Springfield, IL 62704"],
+  ];
+  for (const [text, street] of streets) expectOnly(text, "street_address", street);
+});
+
+test("a real street right after an everyday phrase or a distance is still covered", () => {
+  const streets = [
+    ["At 6 we drive to 42 Oak Street", "42 Oak Street"],
+    ["one easy way to 42 Oak Drive", "42 Oak Drive"],
+    ["the new one is 42 oak drive", "42 oak drive"],
+    ["At 6 we left 42 oak drive", "42 oak drive"],
+    ["It's 2 blocks past 42 Oak Street", "42 Oak Street"],
+    ["5 doors down 12 Elm Street", "12 Elm Street"],
+  ];
+  for (const [text, street] of streets) {
+    const found = detect(text).street_address || [];
+    assert.ok(
+      found.some((address) => address.endsWith(street)),
+      `"${text}" → ${JSON.stringify(found)}`,
+    );
+  }
+});
+
 // "Dr." before a capitalised name is a doctor, not Drive.
 test("a doctor's title isn't a street: 'at 3 with Dr. Okafor', 'a las 4 con el Dr. Ramírez'", () => {
   expectNone("My appointment is at 3 with Dr. Okafor about my thyroid nodule. What questions should I ask?");
@@ -2380,6 +2493,37 @@ test("dates of birth, digits or words", () => {
   expectNothing("I was born in Ohio");
   expectNothing("my birthday is coming up soon");
   expectNothing("born 13/45/1948");
+});
+
+test("a birth date someone alive could have is found in any calendar", () => {
+  // The oldest age the rule keeps, counted from today so this test doesn't expire.
+  const oldestYear = new Date().getFullYear() - 120;
+  for (const [text, date] of [
+    [`born 3/14/${oldestYear}`, `3/14/${oldestYear}`],
+    ["born March 14, 1929", "March 14, 1929"],
+    ["date of birth: 12 May 1989", "12 May 1989"],
+    ["born 1 June 2020", "1 June 2020"],
+    ["born March 14", "March 14"],
+    ["DOB 3/14/48", "3/14/48"],
+    // Hijri and Persian years.
+    ["DOB: 15/08/1405", "15/08/1405"],
+    ["Date of birth: 1405/08/15", "1405/08/15"],
+    ["date of birth 1365/05/12", "1365/05/12"],
+    ["DOB: 1370/02/15", "1370/02/15"],
+  ]) {
+    expectOnly(text, "date_of_birth", date);
+  }
+});
+
+test("a birth date from more than 120 years ago is history, not a personal detail", () => {
+  expectNothing("Abraham Lincoln was born February 12, 1809 in Kentucky");
+  expectNothing("Mozart was born 27 January 1756 in Salzburg");
+  expectNothing("The country was born July 4, 1776");
+  expectNothing("was born on June 14, 1811");
+  expectNothing("My great-great-grandfather Patrick was born 12 March 1854 in Cork");
+  expectNothing("Cervantes nació el 29 de septiembre de 1547");
+  expectNothing("DOB: 1854-03-12");
+  expectNothing(`born 3/14/${new Date().getFullYear() - 121}`);
 });
 
 test("UK, Indian and Australian IDs: NHS, NI, Aadhaar, TFN, Medicare (checksum-validated)", () => {

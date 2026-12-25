@@ -6,8 +6,9 @@
     LICENSE_WORDS,
     label,
     numberAfter,
-    idAt,
+    idNumberAt,
     idAfter,
+    idOrYearAfter,
     AU_MEDICARE_LABELS,
     auMedicareValid,
     spanishPassports,
@@ -32,7 +33,7 @@
   function licensesAfterDL(text) {
     const found = [];
     for (const match of text.matchAll(SHORT_LICENSE_LABEL)) {
-      const id = idAt(text, match.index + match[0].length);
+      const id = idNumberAt(text, match.index + match[0].length);
       if (!id) continue;
       const bare = /^DL\.?\s*$/.test(match[0]); // no "#", ":", "no." or "is" after it
       if (!bare || LICENSE_SHAPE.test(id.replace(/-/g, ""))) found.push(id);
@@ -101,7 +102,7 @@
   // ── Medical record numbers ────────────────────────
   // Reads medical record and patient numbers after their label, and UK NHS numbers (10 digits, with a mod
   // 11 check). When "MRN" has letters right after it, like "MRNWQ3FY8P394VH6U", that's the start of a code,
-  // not a label, though "MRN00123456" still counts.
+  // not a label, though "MRN00123456" still counts. A record number can be as short as a year ("MRN 2023").
 
   const MEDICAL_RECORD = String.raw`medical\s+record(?:\s+(?:number|no\.?|#))?`;
   const PATIENT_NUMBER = String.raw`patient\s+(?:id|number|no\.?|#)`;
@@ -119,7 +120,11 @@
   }
 
   function findMedicalRecords(text) {
-    return [...idAfter(MRN_LABELS, text), ...numberAfter(NHS_LABELS, text, nhsValid), ...spanishMedicalRecords(text)];
+    return [
+      ...idOrYearAfter(MRN_LABELS, text),
+      ...numberAfter(NHS_LABELS, text, nhsValid),
+      ...spanishMedicalRecords(text),
+    ];
   }
 
   globalThis.ClotrInternal = {

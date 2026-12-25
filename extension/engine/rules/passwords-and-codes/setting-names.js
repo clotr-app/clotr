@@ -303,8 +303,8 @@
   // A `role` with rows in NAME_OVERRIDES gets the first fitting row's kind instead.
   // Whether a NAME_OVERRIDES row answers for this name: its role, its shape and, on a value row, the value.
   function overrideFits(row, role, readAs, value) {
-    const roles = Array.isArray(row.role) ? row.role : [row.role];
-    if (!roles.includes(role) || !row.shape.test(readAs)) return false;
+    const forRole = row.role === role || (Array.isArray(row.role) && row.role.includes(role));
+    if (!forRole || !row.shape.test(readAs)) return false;
     if (!row.valueMatches) return true;
     if (value == null) return false;
     return row.valueMatches instanceof RegExp ? row.valueMatches.test(value) : row.valueMatches(value, readAs);

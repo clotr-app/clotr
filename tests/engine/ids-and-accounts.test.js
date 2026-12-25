@@ -1608,3 +1608,205 @@ const crypto = require("node:crypto");
     assert.deepEqual(ids(table(",", "r. č.", RC.map(broken))), []);
   });
 }
+
+// ---------- Years, help lines, money and other sites' account IDs ----------
+{
+  require("../load-engine.js")("rules", "detect");
+
+  function detect(text) {
+    return Object.fromEntries(globalThis.Clotr.detect(text).map((r) => [r.id, r.matches]));
+  }
+
+  // Each case is [line, kind, the values found].
+  function expectFound(cases) {
+    const wrong = [];
+    for (const [line, kind, ...values] of cases) {
+      const found = detect(line);
+      if (JSON.stringify(found[kind]) !== JSON.stringify(values)) {
+        wrong.push(`${JSON.stringify(line)} → ${JSON.stringify(found)}`);
+      }
+    }
+    assert.deepEqual(wrong, [], "these should still be found");
+  }
+
+  test("New Zealand health numbers count on their own, beside a health word and under a column or key", () => {
+    const row = "Sam,ZZZ0016,seen by the night team and sent home with a follow-up in two weeks";
+    expectFound([
+      ["NHI: ZZZ0016", "national_id", "ZZZ0016"],
+      ["my NHI number is ZZZ0016", "national_id", "ZZZ0016"],
+      ["patient ZZZ0016 was seen today", "national_id", "ZZZ0016"],
+      ["National Health Index ZZZ0016", "national_id", "ZZZ0016"],
+      ["ZZZ0016 was moved to another hospital", "national_id", "ZZZ0016"],
+      ["ZZZ0016", "national_id", "ZZZ0016"],
+      ["ZZZ0016.\n", "national_id", "ZZZ0016"],
+      ["ZZZ0016, ZZZ0024", "national_id", "ZZZ0016", "ZZZ0024"],
+      ['{"nhi":"ZZZ0016"}', "national_id", "ZZZ0016"],
+      ['{"patientId":"ZZZ0016"}', "national_id", "ZZZ0016"],
+      ['{"NHINumber":"ZZZ0016"}', "national_id", "ZZZ0016"],
+      ['{"NHIIdentifier":"ZZZ0016"}', "national_id", "ZZZ0016"],
+      ['{"NHIValue":"ZZZ0016"}', "national_id", "ZZZ0016"],
+      ['{"patientNHIValue":"ZZZ0016"}', "national_id", "ZZZ0016"],
+      ["name,NHIValue\nSam,ZZZ0016\nAna,ZZZ0024", "national_id", "ZZZ0016", "ZZZ0024"],
+      ["name,NHINumber\nSam,ZZZ0016\nAna,ZZZ0024", "national_id", "ZZZ0016", "ZZZ0024"],
+      ["name,NHI\nSam,ZZZ0016\nAna,ZZZ0024", "national_id", "ZZZ0016", "ZZZ0024"],
+      ["name,patient_nhi\nSam,ZZZ0016", "national_id", "ZZZ0016"],
+      // A row too long for the header to be close to the next one.
+      [`name,NHI,seen,notes\n${row}\n${row.replace("ZZZ0016", "ZZZ0024")}`, "national_id", "ZZZ0016", "ZZZ0024"],
+      [`Patients seen today\n${row}\n${row.replace("ZZZ0016", "ZZZ0024")}`, "national_id", "ZZZ0016", "ZZZ0024"],
+    ]);
+  });
+
+  test("passport, license, Medicare and insurance numbers count when they start like a year or a help line", () => {
+    expectFound([
+      ["passport A12345678", "passport", "A12345678"],
+      ["passport number 123456789", "passport", "123456789"],
+      ["my passport is 20261234", "passport", "20261234"],
+      ["driver's license: D1234567", "drivers_license", "D1234567"],
+      ["DL# 20251234", "drivers_license", "20251234"],
+      ["Medicare 1EG4-TE5-MK73", "medicare_id", "1EG4-TE5-MK73"],
+      ["medicare number 123456789A", "medicare_id", "123456789A"],
+      ["health card 1234-567-897-AB", "medicare_id", "1234-567-897-AB"],
+      ["health card 2012-654-321-AB", "medicare_id", "2012-654-321-AB"],
+      ["insurance id 2026ABC451", "insurance_id", "2026ABC451"],
+      ["policy number 2023-0712-4458", "insurance_id", "2023-0712-4458"],
+      ["member ID 800-ABC1234", "insurance_id", "800-ABC1234"],
+      // Written in groups, the first group is what's read.
+      ["health card 1987 654 321 AB", "medicare_id", "1987"],
+      ["policy number 2023 0712 4458", "insurance_id", "2023"],
+      ["policy number 2023/4458/991", "insurance_id", "2023"],
+      ["policy number 2023/HLT/44581", "insurance_id", "2023"],
+      // Medical records can be this short, so a year counts there.
+      ["MRN 20231187", "medical_record", "20231187"],
+      ["MRN 2023", "medical_record", "2023"],
+      ["patient id 1987", "medical_record", "1987"],
+      ["medical record number 2001", "medical_record", "2001"],
+    ]);
+  });
+
+  test("bank accounts count with an ID or number word, in groups, and with an amount written after them", () => {
+    expectFound([
+      ["bank account 48291736", "bank_account", "48291736"],
+      ["checking account: 12345678901", "bank_account", "12345678901"],
+      ["savings account 250000", "bank_account", "250000"],
+      ["account 45 000 123", "bank_account", "45 000 123"],
+      ["account number is 1234 5678 9012", "bank_account", "1234 5678 9012"],
+      ["bank account ID 48291736", "bank_account", "48291736"],
+      ["checking account ID 48291736", "bank_account", "48291736"],
+      ["savings account ID: 48291736", "bank_account", "48291736"],
+      ["Please wire funds to Account ID 48291736.", "bank_account", "48291736"],
+      ["Our bank is Example Trust, account ID: 48291736", "bank_account", "48291736"],
+      ["routing 021000021, account ID 48291736", "bank_account", "48291736", "021000021"],
+      ["Please send an ACH payment to Account ID 48291736", "bank_account", "48291736"],
+      ["SWIFT transfer to Account ID 48291736", "bank_account", "48291736"],
+      ["account 48291736", "bank_account", "48291736"],
+      ["account number 48291736", "bank_account", "48291736"],
+      ["acct # 48291736", "bank_account", "48291736"],
+      ["acct no. 48291736", "bank_account", "48291736"],
+      ["account 482917 pending review", "bank_account", "482917"],
+      ["transfer from account 482917 $500", "bank_account", "482917"],
+      ["wire to account 482917 USD 500", "bank_account", "482917"],
+      ["Account: 48291736 USD", "bank_account", "48291736"],
+      ["account 4829173 requests a password reset", "bank_account", "4829173"],
+      ["bank account 4820-1937-5564 pays the AWS bill", "bank_account", "4820-1937-5564"],
+    ]);
+  });
+
+  test("an account number counts when the currency after it belongs to the next amount or column", () => {
+    expectFound([
+      ["wire to account 482917 USD $500", "bank_account", "482917"],
+      ["wire to account 482917 USD 500 monthly", "bank_account", "482917"],
+      ["wire to account 482917 USD 500. Months later it bounced", "bank_account", "482917"],
+      ["Account 482917\tUSD\t500.00", "bank_account", "482917"],
+      ["Account 482917     USD              500.00", "bank_account", "482917"],
+      ["Account 482917 USD -500.00", "bank_account", "482917"],
+      ["Account 482917 USD (500.00)", "bank_account", "482917"],
+      ["Account: 482917\nUSD\n500", "bank_account", "482917"],
+      ["Account: 4829173\nDollars: 500", "bank_account", "4829173"],
+      ["número de cuenta 1234567890 GBP", "bank_account", "1234567890"],
+      ["número de cuenta 48291736 £500", "bank_account", "48291736"],
+      ["número de cuenta 48291736            USD", "bank_account", "48291736"],
+    ]);
+  });
+
+  function expectQuiet(lines) {
+    const loud = [];
+    for (const line of lines) {
+      const found = detect(line);
+      if (Object.keys(found).length) loud.push(`${JSON.stringify(line)} → ${JSON.stringify(found)}`);
+    }
+    assert.deepEqual(loud, [], "these should stay quiet");
+  }
+
+  test("a standard, a lint rule or a course code that passes the New Zealand check stays quiet", () => {
+    expectQuiet([
+      "import json  # noqa: PLC0415",
+      "see RFC8259 for JSON",
+      "as RFC5322 says",
+      "PHY2049 homework",
+      "ruff check --select PLC0415",
+    ]);
+  });
+
+  test("a year or a help line after passport, Medicare, a license or a policy stays quiet", () => {
+    expectQuiet([
+      "What are the Medicare 2026 Part B premiums?",
+      "Medicare 2025 2026 premiums",
+      "Medicare 2026 202.90 a month",
+      "US passport 2026 fees",
+      "passport 2025/26 fees",
+      "Honda Passport 2026 towing capacity",
+      "driver's license 2025 REAL ID deadline",
+      "DL: 2025-26 rules",
+      "health card 2026 renewal Ontario",
+      "Call Medicare 800-633-4227",
+      "Medicare: 1-800-633-4227",
+      "Medicare: 1-800-MEDICARE",
+      "HR Policy No. 2023-07: remote work",
+      "HR policy number 2023-2024",
+    ]);
+  });
+
+  test("a currency still makes an amount with a list, a percent or a count after it", () => {
+    expectQuiet([
+      "1. Cuenta de ahorros: 850000 CLP\n2. Cuenta corriente: 320000 CLP\n3. Efectivo: 40000 CLP",
+      "1. Cuenta de ahorros: 150000 €\n2. Fondo: 20000 €",
+      "1. Cuenta de ahorros: 150000 USD\r\n2. Fondo: 20000 USD",
+      "Cuenta de ahorros: 150000€\n3 meses de sueldo",
+      "Cuenta corriente 250000 MXN\n2 tarjetas de crédito",
+      "Cuenta corriente: 250000 ARS\n\n15/03 transferencia",
+      "Tengo en mi cuenta de ahorros 250000 MXN 10% anual, ¿conviene?",
+      "Tengo en mi cuenta de ahorros 250000 $ 10% anual",
+      "Tengo en mi cuenta de ahorros 250000 COP 12 meses",
+      "Tengo en mi cuenta de ahorros 250000 USD 2 hijos y una hipoteca",
+      "Tengo en mi cuenta de ahorros 250000 USDT",
+      "Tengo en mi cuenta de ahorros 250000 euritos",
+      "1. Savings account: 150000 USD\n2. Checking account: 120000 USD",
+      "1. Savings account: 150000 €\n2. Checking account: 120000 €",
+      "1. Savings account: 150000 USD\r\n2. Cash: 900 USD",
+      "Savings account: 150000$\n3 months of pay",
+      "I have a savings account, 250000 USD 4.5% APY",
+      "savings account 250000 USD 4.5% APY",
+      "savings account 250000 € 10 % a year",
+      "savings account 250000 USD (4.5% APY)",
+      "savings account 250000 GBP 12 months",
+      "savings account 250000 USD 12-month CD",
+    ]);
+  });
+
+  test("money in an account and an AWS account ID stay quiet", () => {
+    expectQuiet([
+      "Savings account: 45,000.00",
+      "Checking account 3,245.67",
+      "Checking account 3245.67",
+      "savings account 45.000,00",
+      "savings account 1,50,000.00",
+      "my bank account is 150000 euros",
+      "savings account 150000€",
+      "Free account: 100,000 requests per month",
+      "cuenta de ahorros 45.000,00",
+      "AWS account ID: 4820-1937-5564",
+      "AWS account 4820-1937-5564",
+      "AWS account ID: 482019375564",
+    ]);
+  });
+}

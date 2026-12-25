@@ -795,6 +795,7 @@
     IRD_LABELLED,
     irdValid,
     NHI_LABELLED,
+    NHI_SHAPE,
     NHI_BARE,
     nhiValid,
     CPF_VALUE,

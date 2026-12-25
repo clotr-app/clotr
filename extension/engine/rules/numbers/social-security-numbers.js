@@ -5,6 +5,7 @@
   const {
     isLetter,
     lastItem,
+    gapBefore,
     spanText,
     digitsOf,
     hasNumberWord,
@@ -93,6 +94,16 @@
     return PRODUCT_CODE_BEFORE.test(text.slice(Math.max(0, start - 30), start));
   }
 
+  // "325 * 12 * 1500" is a sum unless the text says it's an SSN.
+  const SAYS_SSN = /\b(?:ssn|social|identity|who i am)\b/i;
+
+  function multiplied(text, run) {
+    if (!run.groups.some((_, i) => i > 0 && gapBefore(text, run.groups, i) === " * ")) return false;
+    const start = run.groups[0][0].start;
+    const { end } = lastItem(run.units);
+    return !SAYS_SSN.test(text.slice(Math.max(0, start - 40), start)) && !SAYS_SSN.test(text.slice(end, end + 40));
+  }
+
   // Digits need the 3-2-4 shape unless a label or the message says what they are.
   // Spelled-out numbers can be written any way.
   function ssnShapeOrSaid(text, run) {
@@ -117,6 +128,7 @@
       if (phoneContextBefore(text, run)) continue; // "call me at …"
       if (europeanNationalPhone(text, run)) continue;
       if (counting(text, run)) continue;
+      if (multiplied(text, run)) continue;
       if (inFileName(text, run)) continue;
       if (productCodeBefore(text, run) && !ssnLabelBefore(text, run)) continue;
       if (!ssnShapeOrSaid(text, run)) continue;

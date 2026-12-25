@@ -116,13 +116,14 @@
   }
 
   // "+44 20 7946 0958", "0044 …" or "plus four four …", at most 15 digits after the prefix.
-  // A solid run starting "00" is more often an ID, so without a "+" it needs pieces or a phone word.
+  // A solid run starting "00" is more often an ID, so without a "+" it needs pieces or a phone word, unless it was cut
+  // from a longer run as a phone.
   function internationalPhone(text, run) {
     const start = run.units[0].start;
     const plus = /(?:\+|\bplus\s+)$/i.exec(text.slice(Math.max(0, start - 6), start));
     let digits = digitsOf(run.groups);
     if (!plus && !/^00[1-9]/.test(digits)) return null;
-    if (!plus && run.groups.length < 2 && !phoneContextBefore(text, run)) return null;
+    if (!plus && run.groups.length < 2 && !run.solidPhone && !phoneContextBefore(text, run)) return null;
     if (!plus) digits = digits.slice(2);
     if (digits[0] === "1" || digits[0] === "0") return null; // +1 is North American, read elsewhere
 

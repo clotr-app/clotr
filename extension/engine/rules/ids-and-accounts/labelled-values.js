@@ -45,15 +45,49 @@
     return id.replace(/\D/g, "").length >= 4 ? id : null;
   }
 
-  function idAfter(labels, text) {
+  // "2026", "2023-07" or "2023-2024".
+  const JUST_A_YEAR = /^(?:19|20)\d\d(?:[-/](?:\d\d|(?:19|20)\d\d))?$/;
+  // After a year, another group of three or more digits means it's the start of an ID, as in "1987 654 321" or
+  // "2023/4458". A second year ("2025 2026") or an amount ("2026 202.90") doesn't.
+  const MORE_OF_THE_ID =
+    /(?![ /](?:19|20)\d\d(?!\d))(?:[ ._–]\d{1,12}|\/[A-Z\d]{1,12}){0,4}?[ /._–]\d{3,12}(?![.,]?\d)/iy;
+  // "1-800-633-4227" or "1-800-MEDICARE", with the dash a help line is written with.
+  const TOLL_FREE = /^(?:1-)?8(?:00|33|44|55|66|77|88)-(?:\d{3}-\d{4}|[A-Z]{3,}-?[A-Z]{4,})$/i;
+
+  function notJustAYear(value) {
+    return !JUST_A_YEAR.test(value);
+  }
+
+  function startsAnId(text, end) {
+    MORE_OF_THE_ID.lastIndex = end;
+    return MORE_OF_THE_ID.test(text);
+  }
+
+  // idAt, without the year in "passport 2026 fees" and the help line in "Medicare 1-800-633-4227".
+  function idNumberAt(text, at) {
+    const id = idAt(text, at);
+    if (!id || TOLL_FREE.test(id)) return null;
+    return notJustAYear(id) || startsAnId(text, at + id.length) ? id : null;
+  }
+
+  function readAfter(labels, text, readAt) {
     const found = [];
     for (const labelRe of labels) {
       for (const match of text.matchAll(labelRe)) {
-        const id = idAt(text, match.index + match[0].length);
+        const id = readAt(text, match.index + match[0].length);
         if (id) found.push(id);
       }
     }
     return found;
+  }
+
+  function idAfter(labels, text) {
+    return readAfter(labels, text, idNumberAt);
+  }
+
+  // For labels whose numbers can be as short as a year, like a medical record's.
+  function idOrYearAfter(labels, text) {
+    return readAfter(labels, text, idAt);
   }
 
   globalThis.ClotrInternal = {
@@ -63,6 +97,10 @@
     runsByStart,
     numberAfter,
     idAt,
+    JUST_A_YEAR,
+    notJustAYear,
+    idNumberAt,
     idAfter,
+    idOrYearAfter,
   };
 })();

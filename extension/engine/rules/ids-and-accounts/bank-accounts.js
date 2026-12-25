@@ -10,7 +10,7 @@
   // ── Bank accounts and routing numbers ─────────────
 
   const BANK_ACCOUNT_WORDS = String.raw`(?:(?:bank|checking|savings)\s+)?(?:account|acct)`;
-  const BANK_LABELS = [label(BANK_ACCOUNT_WORDS)];
+  const BANK_LABEL = label(BANK_ACCOUNT_WORDS);
   // "aba8-" is a UUID's group ("…-4be6-aba8-42258489…"), not a label: a group is "aba", one hex digit and a dash.
   // "ABA021000021" and "RTN021000021" are a wire form's label glued to its number, and "rtn" is never hex.
   const ROUTING_LABELS = [label(String.raw`routing|aba(?![0-9a-f]-)|rtn`)];
@@ -50,25 +50,65 @@
   // (labelledAsOther), as in "account number 12345678901" or "cuenta de ahorros 12345678901".
   const ACCOUNT_NAME = String.raw`\b${BANK_ACCOUNT_WORDS}(?:\s*(?:number|no\.?|num|#|id))?\s*(?:[:=#]|is|was)?`;
   const ACCOUNT_NAME_BEFORE = new RegExp(String.raw`(?:${ACCOUNT_NAME}|${SPANISH_ACCOUNT_NAME}|${CCI_NAME})\s*$`, "iu");
-  const AMOUNT_AFTER =
-    /^\s*(?:pesos|euros?|d[oó]lares|dollars?|usd|eur|mxn|ars|cop|clp|pen|soles|€|\$|%|mil(?![\p{L}])|millones)/iu;
+  // The word or sign that makes the number before it an amount. "USDT" and "euritos" are money too, but "Europa",
+  // "copia" and "pendiente" only start like a currency.
+  const SPANISH_MONEY = String.raw`pesos|eur(?!op)|d[oó]lares|dollars?|usd|mxn|clp|soles|millones|[$€%]`;
+  const SPANISH_MONEY_WORD = String.raw`(?:ars|cop|pen|mil)(?!\p{L})`;
+  const SPANISH_AMOUNT_AFTER = new RegExp(String.raw`^\s*(?:${SPANISH_MONEY}|${SPANISH_MONEY_WORD})`, "iu");
+  // In English, a currency between an account and a second number belongs to the second one. When a percent or a time
+  // follows ("10%", "12 months"), or the line ends, it belongs to the first, which makes that an amount.
+  const SAME_LINE = String.raw`[^\S\r\n]*`;
+  const PERCENT_OR_TIME = String.raw`(?:${SAME_LINE}|-)(?:%|(?:day|week|month|year)s?(?!\p{L}))`;
+  const NEXT_AMOUNT = String.raw`${SAME_LINE}[-+(]?[$€£]?${SAME_LINE}\d(?!\d*(?:[.,]\d+)*${PERCENT_OR_TIME})`;
+  const MONEY_WORDS = String.raw`(?:pesos|euros?|d[oó]lares|dollars?|pounds?|soles|mil|millones)(?!\p{L})`;
+  const CURRENCY = String.raw`(?:(?:usd[tc]?|eur|gbp|mxn|ars|cop|clp|pen)(?!\p{L})|[$€£])`;
+  const ENGLISH_AMOUNT_AFTER = new RegExp(
+    String.raw`^${SAME_LINE}(?:${MONEY_WORDS}|${CURRENCY}(?!${NEXT_AMOUNT})|%)`,
+    "iu",
+  );
+  // "45,000.00", "100,000", "1,50,000", "3245.67" or "45.000,00".
+  const THOUSANDS = String.raw`\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d{1,2})?`;
+  const MONEY_SHAPE = new RegExp(String.raw`^(?:${THOUSANDS}|\d+\.\d{2}|\d{1,3}(?:\.\d{3})+,\d{2})$`);
+  // After "account number" or "número de cuenta" it's the account, however it's written.
+  const SAYS_NUMBER = /\b(?:n[uú]m|nro|no\b|n\.?\s?[º°])|#/iu;
 
   function cciSize(digits) {
     return digits.length === 20;
   }
 
-  function accountAfter(labelRe, text, okDigits) {
+  function moneyShaped(text, run, name) {
+    return !SAYS_NUMBER.test(name) && MONEY_SHAPE.test(spanText(text, run.groups));
+  }
+
+  function textAfter(text, run, length) {
+    const end = groupsEnd(run);
+    return text.slice(end, end + length);
+  }
+
+  // The number right after each account's name, unless notAccount(text, run, match) says it's something else.
+  function accountAfter(labelRe, text, okDigits, notAccount) {
     let byStart = null;
     const found = [];
     for (const match of text.matchAll(labelRe)) {
       if (!byStart) byStart = runsByStart(text);
       const run = byStart.get(match.index + match[0].length);
       if (!run || !okDigits(digitsOf(run.groups))) continue;
-      const end = groupsEnd(run);
-      if (AMOUNT_AFTER.test(text.slice(end, end + 12))) continue;
+      if (notAccount(text, run, match)) continue;
       found.push(spanText(text, run.groups));
     }
     return found;
+  }
+
+  function spanishAmount(text, run, match) {
+    return moneyShaped(text, run, match[0]) || SPANISH_AMOUNT_AFTER.test(textAfter(text, run, 12));
+  }
+
+  // A longer number with a currency after it is an account in that currency, so only up to 7 digits make an amount.
+  function englishAmount(text, run, match) {
+    if (moneyShaped(text, run, match[0])) return true;
+    if (SAYS_NUMBER.test(match[0]) || digitsOf(run.groups).length > 7) return false;
+    // Far enough to see the next amount across a table's gap.
+    return ENGLISH_AMOUNT_AFTER.test(textAfter(text, run, 40));
   }
 
   // ---------- Accounts with a check or a name ----------
@@ -192,14 +232,16 @@
 
   // ── AWS account IDs ───────────────────────────────
   // An AWS account ID is 12 digits too, and "account 482019375564" beside an ARN, the word AWS or a region like
-  // us-east-1 is that, not a bank account. A bank, checking, savings or routing word nearby still wins.
+  // us-east-1 is that, not a bank account. AWS writes it "4820-1937-5564" too. A bank, checking, savings or routing
+  // word nearby still wins.
 
   const REGION_AREA = "(?:us|eu|ap|sa|ca|me|af|il|mx)";
   const REGION_SIDE = "(?:north|south|east|west|central|northeast|southeast|northwest|southwest)";
   const AWS_REGION = String.raw`\b${REGION_AREA}-${REGION_SIDE}-\d\b`;
   const AWS_MARKER = new RegExp(String.raw`\barn:aws|(?<![\p{L}])AWS(?![\p{L}])|${AWS_REGION}`, "iu");
   const BANK_WORD = /\b(?:bank|banking|checking|savings|routing|iban|swift|deposit|wire|ach)\b/i;
-  const TWELVE_DIGITS = /(?<!\d)\d{12}(?!\d)/g;
+  const AWS_ID = /(?<!\d)\d{12}(?!\d)|(?<![\d-])\d{4}-\d{4}-\d{4}(?!-?\d)/g;
+  const AWS_ID_SHAPE = /^(?:\d{12}|\d{4}-\d{4}-\d{4})$/;
 
   function aroundAccountId(text, at) {
     return text.slice(Math.max(0, at - 80), at + 92);
@@ -207,12 +249,12 @@
 
   function awsAccountIds(text) {
     const ids = new Set();
-    for (const match of text.matchAll(TWELVE_DIGITS)) {
+    for (const match of text.matchAll(AWS_ID)) {
       const near = aroundAccountId(text, match.index);
       if (AWS_MARKER.test(near) && !BANK_WORD.test(near)) ids.add(match[0]);
     }
     // One mention in a bank's words keeps the number reported wherever else it appears.
-    for (const match of text.matchAll(TWELVE_DIGITS)) {
+    for (const match of text.matchAll(AWS_ID)) {
       const near = aroundAccountId(text, match.index);
       if (BANK_WORD.test(near) || !AWS_MARKER.test(near)) ids.delete(match[0]);
     }
@@ -226,17 +268,17 @@
       ...(text.match(CA_TRANSIT_RE) || []),
     ];
     const plain = [
-      ...numberAfter(BANK_LABELS, text, bankAccountSize),
+      ...accountAfter(BANK_LABEL, text, bankAccountSize, englishAmount),
       ...numberAfter([...ROUTING_LABELS, ROUTING_ES], text, abaValid),
-      ...accountAfter(SPANISH_ACCOUNT_LABEL, text, accountSize),
-      ...accountAfter(CCI_LABEL, text, cciSize),
+      ...accountAfter(SPANISH_ACCOUNT_LABEL, text, accountSize, spanishAmount),
+      ...accountAfter(CCI_LABEL, text, cciSize, spanishAmount),
       ...checkedAccounts(text),
       ...labelledIbans(text),
       ...accountsNamedAfter(text),
     ];
     // A sort code, BSB or transit number's own account digits would also match the plain "account …" label on
     // their own; dropping anything already inside a combined match keeps Hide it from leaving the code behind.
-    const cloud = plain.some((value) => /^\d{12}$/.test(value)) ? awsAccountIds(text) : new Set();
+    const cloud = plain.some((value) => AWS_ID_SHAPE.test(value)) ? awsAccountIds(text) : new Set();
     const insideCombined = (value) => combined.some((match) => match.includes(value));
     return [...combined, ...plain.filter((value) => !insideCombined(value) && !cloud.has(value))];
   }

@@ -33,6 +33,14 @@
     return /^97[89]\d{10}$/.test(candidate.replace(/\D/g, ""));
   }
 
+  // A 13-digit barcode (EAN-13) ends in a check digit, its other digits weighted 1 and 3 in turn. Old Visas and some
+  // Maestros have 13 digits too.
+  function isBarcode(candidate) {
+    if (!/^\d{13}$/.test(candidate)) return false;
+    const sum = [...candidate].reduce((total, digit, i) => total + Number(digit) * (i % 2 ? 3 : 1), 0);
+    return sum % 10 === 0;
+  }
+
   // Each network's issuer prefix and lengths (ISO/IEC 7812). Luhn alone passes 1 random number in 10,
   // so a bare number must fit one. A number a label calls a card only needs Luhn, so a new network counts.
   const CARD_NETWORKS = [
@@ -277,6 +285,7 @@
     if (!CARD_GROUPS.test(match[0])) return false;
     if (ibans.overlapsIban(match)) return false;
     if (!cardNetwork(match[0].replace(/\D/g, "")) && !cardLabelNear(text, match.index)) return false;
+    if (isBarcode(match[0]) && !cardLabelNear(text, match.index)) return false;
     return !orderNumberNotCard(text, match);
   }
 

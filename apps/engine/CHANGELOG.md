@@ -1,5 +1,33 @@
 # Clotr engine
 
+## 1.6.7 (2026-12-27)
+
+Known issue: some sentences and code about a password still warn, like "the password was rejected" or
+`const token = parts[1];`. 1.6.6 does the same.
+
+Known issue: a number near a code's name still warns when it isn't the code, like `OTP_EXPIRY=4821` or `pin: PB13`.
+1.6.6 does the same.
+
+- Rust code sets off far fewer false password warnings, since a type like `token: Option<Token>` stays quiet. So do a
+  name like `const password = userInput;`, a path like `DB_PASSWORD=/run/secrets/db_password` and "the password is
+  valid".
+- A password after its type in Rust, like `const PASSWORD: &str = "Mapleriver7"`, is found.
+- A dev link with a port and an `@` later on, like `http://localhost:5173/@vite/client`, isn't called a login anymore,
+  and `.env.local` or `chrome.storage.local` isn't called an internal host.
+- Years, prices and help lines aren't read as ID or account numbers, like `Medicare 2026` or
+  `Savings account: 45,000.00`. A code like `RFC8259` isn't either.
+- Sums, opening hours, Windows error codes and ISBNs aren't reported as phones, and a 13-digit product barcode isn't
+  reported as a card.
+- Git logins like `git@github.com`, a link's user name and Kotlin labels like `this@MainActivity.finish` aren't flagged
+  as emails. A birth date isn't flagged either when its year, in digits, is more than 120 years ago.
+- Everyday phrases aren't read as street addresses, like "one easy way to learn", "500 GB drive" or "4 wheel drive".
+- A Spanish account number with a word like "pendiente" right after it is found, and so is a whole foreign phone right
+  after an ID that starts with `00`.
+- Quieting all that means a few real details are missed where 1.6.6 warned, like a password with no quotes in a line of
+  code, `const password = velvetKayak;`. The details page lists them.
+
+Every change in detail is in `apps/engine/docs/1.6.7-details.md` in the repo.
+
 ## 1.6.6 (2026-12-19)
 
 Known issue: a very large config of camelCase settings, like 4,000 lines (120 KB) of `dbPassword` and `apiKey`
