@@ -15,16 +15,14 @@ import app.clotr.jetbrains.checkOffUiThread
 
 /**
  * `truncated`: the engine ran out of time, so part of the text was never checked. Then `cleaned` is null,
- * since hiding only what was found would leave the rest in: ClipboardChecker.hide checks the rest first. For
- * that, `found` is what this check found, by kind and value, in `text`, which it read in full before
- * `stoppedAt` (-1: not known).
+ * since hiding only what was found would leave the rest in: ClipboardChecker.hide checks the text again first.
+ * `found` is what this check found, by kind and value, before `stoppedAt` (-1: not known).
  */
 class ClipboardCheck(
     val findings: List<Finding>,
     val cleaned: String?,
     val truncated: Boolean = false,
     internal val found: Set<Found> = emptySet(),
-    internal val text: String? = null,
     internal val stoppedAt: Int = -1,
 ) {
     init {
@@ -98,7 +96,7 @@ object ClipboardChecker {
             findings.isEmpty() -> text
             else -> engine.redact(text, findings)
         }
-        return ClipboardCheck(findings, cleaned, scan.truncated, found, text, scan.stoppedAt)
+        return ClipboardCheck(findings, cleaned, scan.truncated, found, scan.stoppedAt)
     }
 
     // A value is ignored when .clotrignore holds its fingerprint, in this form or with other line breaks.
@@ -113,8 +111,8 @@ object ClipboardChecker {
     // ---------- Hide it ----------
 
     /**
-     * Hide it: the text with everything `first` found hidden, after a check of the rest when `first` stopped
-     * early. Runs off the UI thread. `canceled` is read between pieces and `progress` hears how far it has
+     * Hide it: the text with everything `first` found hidden, after a check of the whole text in pieces when
+     * `first` stopped early. Runs off the UI thread. `canceled` is read between pieces and `progress` hears how far it has
      * got (0 to 1); both default to the progress window Hide it runs under.
      */
     fun hide(
@@ -136,13 +134,9 @@ object ClipboardChecker {
         val found = first.found.filterTo(linkedSetOf(), ::isWanted)
         fun keep(pass: Pass) = pass.found.filterTo(found, ::isWanted)
 
-        // The first check read this same text in full up to where it stopped, and what it found there is
-        // kept, so only the rest is read again, from an overlap before that point so a value across it lies
-        // whole in the first piece. On any other text, or when the first check can't say where it stopped,
-        // it's all read again.
-        val sameText = first.text == text && first.stoppedAt > 0
-        val from = if (sameText) restartBefore(text, first.stoppedAt) else 0
-        val pieces = ArrayDeque(firstPieces(text, from))
+        // The text is read from its start, even where the first check had read it, since a check that ran out of time
+        // can have missed something before the point where it stopped.
+        val pieces = ArrayDeque(firstPieces(text))
         while (pieces.isNotEmpty()) {
             val piece = pieces.removeFirst()
             val pieceStart = piece.first
@@ -156,7 +150,7 @@ object ClipboardChecker {
                 continue
             }
             keep(pass)
-            progress((pieceEnd - from).toDouble() / (text.length - from))
+            progress(pieceEnd.toDouble() / text.length)
         }
 
         // A private key longer than the overlap can still be cut where a piece ends. As the engine does, read
@@ -181,9 +175,9 @@ object ClipboardChecker {
     }
 
     // A text that fits in one piece already ran out of time whole, so it starts in halves.
-    private fun firstPieces(text: String, from: Int): List<IntRange> {
-        if (from == 0 && text.length <= PIECE) return halves(text, 0, text.length)
-        return pieces(text, from, text.length, PIECE, OVERLAP)
+    private fun firstPieces(text: String): List<IntRange> {
+        if (text.length <= PIECE) return halves(text, 0, text.length)
+        return pieces(text, 0, text.length, PIECE, OVERLAP)
     }
 
     // The key from `start` to its last line (or to the end of the text).
@@ -229,16 +223,6 @@ object ClipboardChecker {
             if (Character.isLowSurrogate(text[next]) && next > start + 1) next--
             start = next
         }
-    }
-
-    /**
-     * An overlap before `stoppedAt`, moved back to a line's start when one is near.
-     * It never lands inside a surrogate pair.
-     */
-    internal fun restartBefore(text: String, stoppedAt: Int): Int {
-        if (stoppedAt <= OVERLAP) return 0
-        val at = lineStartBefore(text, stoppedAt - OVERLAP, 0)
-        return if (Character.isLowSurrogate(text[at])) at - 1 else at
     }
 
     private fun halves(text: String, from: Int, to: Int): List<IntRange> {

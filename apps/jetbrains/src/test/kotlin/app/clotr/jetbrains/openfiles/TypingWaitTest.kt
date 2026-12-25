@@ -207,15 +207,13 @@ class TypingWaitTest : BasePlatformTestCase() {
 
     // ---------- Text to type in ----------
 
-    // The plugin's sample bot, repeated to `bytes`, with every function renamed so each round is new text
+    // The sample bot, repeated to `bytes`, with every function renamed so each round is new text
     // (the engine remembers text it has just checked).
     private fun fill(bytes: Int, round: Int): String {
-        val sample = Path.of(System.getProperty("clotr.projectDirectory"), "sample", "weather-bot", "weather_bot")
-        val source = Files.readString(sample.resolve("main.py")) + Files.readString(sample.resolve("settings.py"))
         val out = StringBuilder()
         var copy = 0
         while (out.length < bytes) {
-            out.append(source.replace(Regex("""def (\w+)""")) { "def ${it.groupValues[1]}_r${round}_$copy" })
+            out.append(SAMPLE_BOT.replace(Regex("""def (\w+)""")) { "def ${it.groupValues[1]}_r${round}_$copy" })
             copy++
         }
         return out.substring(0, bytes)
