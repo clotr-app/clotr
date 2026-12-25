@@ -1,5 +1,5 @@
-// The hostile units for the service-token growth tests, shared by the clock checks in tests/engine-recall.test.js
-// and the count checks in tests/engine-recall-work.test.js.
+// The hostile units for the service-token growth tests, shared by the clock checks in tests/engine/api-tokens.test.js
+// and the count checks in tests/engine/speed-work.test.js.
 "use strict";
 
 // Each provider rule's own prefix or marker. Repeated, a marker made of characters its body allows must not send

@@ -1,8 +1,9 @@
 # Lists Clotr Guard in the MCP registry (registry.modelcontextprotocol.io) as io.github.clotr-app/clotr-guard, from
 # apps/guard/server.json. The registry only takes a name under the clotr-app organization from a run that proves it
 # belongs to clotr-app, and this run's GitHub ID token does that, so no token is stored anywhere. It runs only when
-# someone starts it from the Actions tab, on main or one of Guard's tags, never on a push, a pull request or a
-# schedule. The version it lists must already be on npm (the registry checks the package's mcpName there).
+# someone starts it from the Actions tab, on main or one of Clotr MCP's own tags (mcp-v0.1.2), never on a push, a pull
+# request or a schedule. The Guard version it names must already be on npm (the registry checks the package's mcpName
+# there), since the MCP server ships inside Guard's package.
 name: List Clotr Guard in the MCP registry
 
 on:
@@ -20,24 +21,25 @@ jobs:
       contents: read
       id-token: write # the registry's sign-in: it reads the clotr-app organization from this token
     steps:
-      - name: Only from main or one of Guard's tags
+      - name: Only from main or one of Clotr MCP's tags
         run: |
           case "$GITHUB_REF" in
-            refs/heads/main|refs/tags/guard-v*) ;;
-            *) echo "Start this from main or one of Guard's tags (guard-v...), not $GITHUB_REF"; exit 1 ;;
+            refs/heads/main|refs/tags/mcp-v*) ;;
+            *) echo "Start this from main or one of Clotr MCP's tags (mcp-v...), not $GITHUB_REF"; exit 1 ;;
           esac
       # Pinned to the same commit as the other workflows, so a moved tag can't change what runs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The listed version is Guard's, and on npm
+      - name: The listed Guard is this checkout's, and on npm
         run: |
           listed="$(node -p "require('./apps/guard/server.json').version")"
+          carried="$(node -p "require('./apps/guard/server.json').packages[0].version")"
           guard="$(node -p "require('./apps/guard/package.json').version")"
-          test "$listed" = "$guard" || { echo "server.json says $listed but Guard is $guard"; exit 1; }
-          test "$(npm view "clotr-guard@$listed" version)" = "$listed" || { echo "clotr-guard $listed isn't on npm yet"; exit 1; }
+          test "$carried" = "$guard" || { echo "server.json names Guard $carried but Guard is $guard"; exit 1; }
+          test "$(npm view "clotr-guard@$carried" version)" = "$carried" || { echo "clotr-guard $carried isn't on npm yet"; exit 1; }
           case "$GITHUB_REF" in
-            refs/tags/guard-v*) test "guard-v$listed" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but server.json says $listed"; exit 1; } ;;
+            refs/tags/mcp-v*) test "mcp-v$listed" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but server.json says $listed"; exit 1; } ;;
           esac
       # One fixed release of the registry's publisher, checked against the checksum its release lists, so a changed
       # download stops the run instead of running.

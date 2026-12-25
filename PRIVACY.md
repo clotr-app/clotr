@@ -1,10 +1,10 @@
 # Privacy policy
 
-Last updated 2026-10-27, for Clotr 1.6.0 and Clotr for Windows 1.6.0.
+Last updated 2026-12-24, for Clotr 1.6.7, Clotr Guard 0.1.7 and Clotr for Windows 1.6.6.
 
 Clotr checks what you type into AI chats on your computer and warns you before a private detail goes out. Clotr does
 not store the text you type or the files it checks. If you choose to send a message, the AI service gets it as usual;
-Clotr has no server. This covers the browser extension below, then Clotr for Windows, the desktop app, further down.
+Clotr has no server. This covers the browser extension below, then Clotr Guard and Clotr for Windows further down.
 
 ## What it reads
 
@@ -47,7 +47,9 @@ Everything is in your browser's storage on this computer:
 
 - your settings, including the sites you added and where you paused it;
 - whether Tourniquet is on, for a child, a grown-up, or the 30 days after a scam, and since when;
-- your list of details, each as a scrambled code, or for an ID only its format, like `AB-######`;
+- your list of details, each as a scrambled code, or for an ID only its format, like `AB-######`. A name with an
+  apostrophe, like O'Brien, also keeps a second code for it typed without one, and a word in Chinese, Japanese, Korean,
+  Thai or a similar script keeps how many letters it has and a short scrambled piece of its first two;
 - a history of what it found: the time, the site, the kind of detail (like "Phone Number"), what you did, and a
   scrambled code so it can tell when the same thing comes up again, without storing what it was, the text, the
   picture or the place. It keeps a year by default, or 3 months or 2 years if you choose, at most 10,000 records, and
@@ -101,9 +103,53 @@ fingerprint of a short detail, like a phone number or the place a photo was take
 possibility. On Windows, the same is true for anyone signed in to your Windows account, or an administrator of this
 computer.
 
+## Clotr Guard
+
+Clotr Guard checks what goes to a coding assistant, on your computer.
+
+### What it reads
+
+What it checks depends on the assistant, and only the ones you set up run it.
+
+- the prompts you send;
+- the files your assistant asks to open, and their names;
+- the commands it wants to run, and what it hands to other tools;
+- what you're about to commit, if you set up the Git check;
+- text or a file you give it yourself, or that your assistant gives to Clotr's MCP server.
+
+### What it keeps
+
+Guard doesn't save your prompts or what's in your files.
+
+- When it stops a prompt, it writes down a random salt, a salted fingerprint of each thing it found, another of the
+  session, and the time. Guard uses that for two minutes so you can send the prompt again. The record stays on your
+  computer after that, until a later stopped prompt replaces it or you delete it.
+- It keeps a compiled copy of its own engine beside that record, so it starts faster.
+- Setup adds Guard to your assistant's settings and usually saves a copy of the old settings file beside it.
+- If you tell Guard to ignore a value, a salted fingerprint of it goes in the project's `.clotrignore`, with the salt.
+
+The record is in `%LOCALAPPDATA%\Clotr\guard` on Windows, `~/Library/Application Support/Clotr/guard` on a Mac and
+`~/.local/state/clotr/guard` on Linux. A fingerprint of something short, like a card number, could be matched by someone
+who can read the file and tries every possibility.
+
+### What it sends
+
+Guard's own code makes no network calls, and Clotr has no server. A prompt or file that goes through still reaches your
+assistant's AI service as usual. When Guard stops something, your assistant can be told what kind of thing it was, and
+never its full value. It can also be told the full path of the file it was stopped from reading or searching. So your
+computer's username, or a personal detail in a file name, can reach the assistant that way. If your assistant asks
+Clotr's MCP server to check or clean some text, it gets the answer back.
+
+npm is separate. Installing Guard downloads it from npm. Guard's plugin for Claude Code starts it through `npx`, which can
+contact npm each time a prompt is checked. The same goes for the MCP server if you set it up through `npx`. npm sees a
+request for the package, and nothing from your prompt is in it.
+
 ## Clotr for Windows
 
-Clotr for Windows watches beside the ChatGPT, Claude and Copilot apps on your computer, once you've opened one,
+Clotr for Windows came out of the Microsoft Store in December 2026. A copy you already have keeps working, and this is
+what it does.
+
+It watches beside the ChatGPT and Claude apps on your computer, and Microsoft's older Copilot app, once you've opened one,
 instead of in a browser tab. It checks text on your computer. When you send a message from one of those apps, that
 service receives it as usual; Clotr has no server.
 
@@ -176,7 +222,7 @@ Everything it keeps stays in Clotr's own folder under your Windows profile, on t
 
 - your settings: which AI apps are paused, your look, motion and language, your Protection preset if one is on, and
   whether Clotr starts with Windows;
-- which of the ChatGPT, Claude and Copilot apps it has seen in front of you, so Home can count them, and whether it
+- which of the ChatGPT, Claude and older Copilot apps it has seen in front of you, so Home can count them, and whether it
   has already shown each note it shows only once, like the first run's line about Start with Windows;
 - a history of what the copy check, Check my files and Look back found, the same shape the extension keeps, naming
   only the time, the app, the kind of detail, what happened and a fingerprint. A path, a filename, a chat or the

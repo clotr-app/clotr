@@ -10,9 +10,8 @@ const ROOT = path.join(__dirname, "..");
 let uid = 0;
 const nextId = (p) => `${p}${uid++}`;
 
-// One mark everywhere: the same C with the bandage across its mouth that Clotr for Windows and Android draw.
-// tools/brand-mark.svg is a copy of the apps' own icon source, kept beside this script so it
-// works in a checkout without the apps; tests/brand-drift.test.js fails if the two stop matching.
+// One mark everywhere: the C with the bandage across its mouth, from tools/brand-mark.svg. The extension's icons
+// and the JetBrains plugin's both start from that file.
 const APP_MARK_SOURCE = fs.readFileSync(path.join(__dirname, "brand-mark.svg"), "utf8").trim();
 const APP_MARK_BODY = APP_MARK_SOURCE.replace(/^<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "");
 
@@ -71,8 +70,7 @@ function fullMark(size) {
 }
 
 // The toolbar and store icon has three states. On and spot show the mark at full colour; off drains it to grey
-// and dims it, the same recipe Clotr for Windows' tray uses for its own off icon, so every app agrees on what
-// "not active" looks like.
+// and dims it.
 //   on   - protecting this tab
 //   off  - not active here yet (the default icon before any tab reports in)
 //   spot - this page looks like an AI chat, click to protect it

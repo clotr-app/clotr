@@ -18,7 +18,7 @@ const SIZES = [16, 32, 48, 128];
 const STATES = ["on", "off", "spot"];
 const FINGERPRINT = path.join(ROOT, "tools", "icons-source.sha256");
 const VSCODE_ICON = path.join(ROOT, "apps", "vscode", "icon.png");
-const APP_MARK = path.join(ROOT, "apps", "desktop", "icon-source", "clotr-app-icon.svg");
+const APP_MARK = path.join(ROOT, "tools", "brand-mark.svg");
 const JETBRAINS_META = path.join(ROOT, "apps", "jetbrains", "src", "main", "resources", "META-INF");
 const JETBRAINS_ICONS = ["pluginIcon.svg", "pluginIcon_dark.svg"].map((f) => path.join(JETBRAINS_META, f));
 
