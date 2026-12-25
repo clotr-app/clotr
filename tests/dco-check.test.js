@@ -75,6 +75,16 @@ test("the project's own account and the bots pass without a sign-off in their ow
   assert.deepEqual(check([bump], "dependabot[bot]"), []);
 });
 
+test("the project's worker app opens a pull request with its own commits and the owner's", () => {
+  const worker = "clotr-builder[bot]";
+  const own = commit(worker, "335206960+clotr-builder[bot]@users.noreply.github.com", "Quiet a false alarm\n");
+  const owners = commit("BilliamBaSH", OWNER.email, "Clotr 1.6.7\n");
+  assert.deepEqual(check([own, owners], worker), []);
+  // The worker's address on a stranger's commit skips nothing, and a contributor's commit still needs its line.
+  assert.equal(check([own], "stranger").length, 1);
+  assert.equal(check([commit("Sam Rivera", "sam@example.com", "Their fix\n")], worker).length, 1);
+});
+
 test("an exempt author's email in a stranger's pull request still needs a sign-off", () => {
   // Anyone can put the owner's address on a commit; only GitHub decides who opened the pull request.
   const spoofed = commit("BilliamBaSH", OWNER.email, "Looks like the owner's\n");
