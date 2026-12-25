@@ -17,7 +17,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # npm test takes about 18 minutes on GitHub
+    timeout-minutes: 45 # npm test takes about 30 minutes; this leaves room as tests grow
     permissions:
       contents: write # creating the draft release and uploading its files
       id-token: write # the provenance attestation's signing identity (public repo only)

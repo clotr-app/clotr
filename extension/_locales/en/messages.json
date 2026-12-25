@@ -5,9 +5,6 @@
   "cmdFocusNotice": {
     "message": "Jump to Clotr's warning (Esc goes back to your message)"
   },
-  "getClotrWindows": {
-    "message": "Get Clotr for Windows"
-  },
   "oc_title": { "message": "One Clotr" },
   "oc_notConnected": { "message": "Not connected to Clotr for Windows" },
   "oc_notInstalled": { "message": "Clotr for Windows isn't installed yet" },

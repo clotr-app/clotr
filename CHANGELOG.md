@@ -2,6 +2,19 @@
 
 What changed in each version of Clotr. How the version numbers work is in [VERSIONING.md](docs/project/VERSIONING.md).
 
+## 1.6.7 (2026-12-27)
+
+Known issues: Some sentences and code about a password still warn, like "the password was rejected", as in 1.6.6. An address you type in an email's To box still warns, as in 1.6.6. When you send an email from its Subject box, a card or password in the body may not be checked, as in 1.6.6.
+
+- Everyday messages set off fewer false alarms. Years, prices, opening hours, ISBNs, product barcodes and phrases like "500 GB drive" or "one easy way to learn" stay quiet, and so do Git logins and a birth date like "February 12, 1809", with a year in digits more than 120 years ago.
+- Pasted Rust code sets off far fewer false password warnings, since a type like `token: Option<Token>` stays quiet. So do a name like `const password = userInput;` and "the password is valid".
+- A dev link like `http://localhost:5173/@vite/client` isn't called a login, and `.env.local` isn't called an internal host.
+- A Spanish account number with a word like "pendiente" right after it is found, and so is a password after its type in Rust, like `const PASSWORD: &str = "Mapleriver7"`.
+- Settings no longer has the "Get Clotr for Windows" link, since the app isn't offered anymore.
+- A few real details are missed where 1.6.6 warned, because they look the same as something harmless. The details page lists them.
+
+Every change in detail is in `docs/extension/1.6.7-details.md` in the repo.
+
 ## 1.6.6 (2026-12-20)
 
 Known issues: Cover it can't hide a key over several lines in text under a plain "Forwarded message" line, and the warning says so. In forwarded text only passwords and keys are looked for, so a card code or a phone number there isn't. A password typed on the line under a quoted camelCase name, like `dbPassword:`, gets no warning, as in 1.6.5. A very large config of camelCase settings, like 4,000 lines (120 KB), takes about 1.3 times as long as on 1.6.5, and a password with spaces under a camelCase setting, like `dbPassword = "amber falcon river"`, isn't found, as in 1.6.5.

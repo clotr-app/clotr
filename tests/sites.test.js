@@ -5,6 +5,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
+const { spawnSync } = require("child_process");
 const { schemaProblems } = require("./schema-problems.js");
 const { loadSource, requireParts } = require("./extension-source.js");
 
@@ -414,6 +415,204 @@ test("Team pack: the Windows registry template writes the right extension ids un
   assert.match(script, /hbangnmofjeaieaeamlncpcfmhbclbkj/);
   assert.match(script, /Software\\Policies\\\$\(\$t\.Key\)\\3rdparty\\extensions\\\$\(\$t\.Value\)\\policy/);
   assert.doesNotMatch(script, /Invoke-WebRequest|Invoke-RestMethod|curl|wget|http:\/\/|https:\/\//i);
+});
+
+// The two PowerShell scripts in docs/team-rollout.md: one writes Clotr's policy, the other adds Clotr to the
+// browser's list of forced extensions, which holds every other forced extension too.
+function rolloutScripts() {
+  const doc = fs.readFileSync(path.join(__dirname, "..", "docs", "team-rollout.md"), "utf8");
+  const blocks = [...doc.matchAll(/```powershell\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+  const policy = blocks.find((b) => b.startsWith("$policy = @{"));
+  const forceInstall = blocks.find((b) => b.startsWith("$cws "));
+  assert.ok(policy && forceInstall, "docs/team-rollout.md should hold both scripts");
+  return { policy, forceInstall };
+}
+
+test("Team pack: the rollout scripts never make a registry key again when it's already there", () => {
+  for (const [name, script] of Object.entries(rolloutScripts())) {
+    const makesKey = script.split("\n").filter((line) => /New-Item\s/.test(line));
+    assert.equal(makesKey.length, 1, name);
+    assert.match(makesKey[0], /if \(-not \(Test-Path \$key\)\) \{ New-Item -Path \$key -Force/, name);
+  }
+});
+
+test("Team pack: the policy script keeps a list of one as a list, and checks for any value already there", () => {
+  const { policy } = rolloutScripts();
+  assert.doesNotMatch(policy, /\|\s*ConvertTo-Json/, "a pipe unwraps a list of one");
+  const check = policy.slice(policy.indexOf("$conflicts = @()"), policy.indexOf("throw ("));
+  assert.ok(check.length > 0);
+  assert.doesNotMatch(check, /\$policy\b/, "an older policy can hold names this one doesn't set");
+});
+
+test("Team pack: the policy script checks and writes in restricted PowerShell, or stops", () => {
+  const { policy } = rolloutScripts();
+  // Restricted PowerShell refuses a method on a registry key, and the script would carry on as if nothing was there.
+  assert.doesNotMatch(policy, /\$existing\b|GetSubKeyNames/);
+  const onKeys = policy.match(/\b(?:Get-Item|Get-ChildItem|New-Item|New-ItemProperty) [^|)\n]*/g);
+  assert.equal(onKeys.length, 4);
+  for (const command of onKeys) assert.match(command, /-ErrorAction Stop/, command);
+});
+
+test("Team pack: macOS and Linux each have a place for Chrome, Edge and Brave", () => {
+  const doc = fs.readFileSync(path.join(__dirname, "..", "docs", "team-rollout.md"), "utf8");
+  for (const place of [
+    "com.google.Chrome.extensions.gkgpgejhhmmhklaghdnbjbalkmpjnmab",
+    "com.microsoft.Edge.extensions.hbangnmofjeaieaeamlncpcfmhbclbkj",
+    "com.brave.Browser.extensions.gkgpgejhhmmhklaghdnbjbalkmpjnmab",
+    "/etc/opt/chrome/policies/managed/",
+    "/etc/opt/edge/policies/managed/",
+    "/etc/brave/policies/managed/",
+  ]) {
+    assert.ok(doc.includes(place), place);
+  }
+});
+
+// Stand-ins for the registry commands, over a table in memory. They copy what the real ones do here: New-Item -Force
+// empties a key that's already there, a new key under a missing parent needs -Force, and Get-ItemProperty gives
+// nothing for an empty key.
+const FAKE_REGISTRY = String.raw`
+$ErrorActionPreference = "Stop"
+$registry = @{}
+foreach ($k in $start.PSObject.Properties) {
+  $registry[$k.Name] = [ordered]@{}
+  foreach ($v in $k.Value.PSObject.Properties) { $registry[$k.Name].Add($v.Name, $v.Value) }
+}
+$said = New-Object System.Collections.ArrayList
+function Test-Path($Path) { $registry.ContainsKey($Path) }
+function New-Item {
+  [CmdletBinding()] param($Path, [switch]$Force)
+  if (-not $Force) { throw "New-Item needs -Force to make $Path" }
+  $registry[$Path] = [ordered]@{}
+  $Path
+}
+function Get-Item {
+  [CmdletBinding()] param($Path)
+  if (-not $registry.ContainsKey($Path)) { throw "no key $Path" }
+  [pscustomobject]@{ Property = [string[]]@($registry[$Path].Keys) }
+}
+function Get-ChildItem {
+  [CmdletBinding()] param($Path, [switch]$Name)
+  if (-not $Name) { throw "Get-ChildItem stands in for names only" }
+  $registry.Keys | Where-Object { $_.StartsWith("$Path\") } | ForEach-Object { $_.Substring($Path.Length + 1) }
+}
+function Get-ItemProperty($Path) {
+  if (-not $registry.ContainsKey($Path)) { throw "no key $Path" }
+  if ($registry[$Path].Count) { [pscustomobject]$registry[$Path] }
+}
+function New-ItemProperty {
+  [CmdletBinding()] param($Path, $Name, $Value, $PropertyType)
+  if (-not $registry.ContainsKey($Path)) { throw "no key $Path" }
+  $registry[$Path].Add([string]$Name, $Value)
+  $Name
+}
+function Write-Host($Object) { [void]$said.Add([string]$Object) }
+`;
+
+// Runs one rollout script in Windows PowerShell on a made-up registry, and gives back what the registry then holds,
+// what the script printed and what stopped it. The script's HKLM: becomes a drive that doesn't exist, so a command
+// with no stand-in fails instead of reaching the real registry.
+function runRolloutScript(script, start = {}) {
+  assert.ok(script.includes('"HKLM:\\Software\\Policies\\'));
+  const program = `$start = ConvertFrom-Json '${JSON.stringify(start).replace(/'/g, "''")}'
+${FAKE_REGISTRY}
+$stopped = $null
+try {
+${script.replaceAll("HKLM:\\", "NoSuchDrive:\\")}
+} catch { $stopped = $_.Exception.Message }
+$result = @{ registry = $registry; said = [string[]]$said; stopped = $stopped }
+[Console]::Out.Write((ConvertTo-Json -InputObject $result -Depth 6 -Compress))`;
+  const encoded = Buffer.from(program, "utf16le").toString("base64");
+  const run = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+const onWindows = { skip: process.platform === "win32" ? false : "needs Windows PowerShell" };
+const POLICIES = "NoSuchDrive:\\Software\\Policies";
+const CHROME_STORE_ID = "gkgpgejhhmmhklaghdnbjbalkmpjnmab"; // Brave's too
+const EDGE_STORE_ID = "hbangnmofjeaieaeamlncpcfmhbclbkj";
+const CHROME_POLICY = `${POLICIES}\\Google\\Chrome\\3rdparty\\extensions\\${CHROME_STORE_ID}\\policy`;
+const BRAVE_POLICY = `${POLICIES}\\BraveSoftware\\Brave\\3rdparty\\extensions\\${CHROME_STORE_ID}\\policy`;
+const EDGE_POLICY = `${POLICIES}\\Microsoft\\Edge\\3rdparty\\extensions\\${EDGE_STORE_ID}\\policy`;
+const CHROME_FORCED = `${POLICIES}\\Google\\Chrome\\ExtensionInstallForcelist`;
+const CLOTR_FORCED = `${CHROME_STORE_ID};https://clients2.google.com/service/update2/crx`;
+const CLOTR_FORCED_IN_EDGE = `${EDGE_STORE_ID};https://edge.microsoft.com/extensionwebstorebase/v1/crx`;
+
+test(
+  "Team pack: with nothing in the registry yet, both rollout scripts make their keys and fill them",
+  onWindows,
+  () => {
+    const { policy, forceInstall } = rolloutScripts();
+    const forced = runRolloutScript(forceInstall);
+    assert.equal(forced.stopped, null);
+    assert.deepEqual(forced.registry, {
+      [CHROME_FORCED]: { 1: CLOTR_FORCED },
+      [`${POLICIES}\\BraveSoftware\\Brave\\ExtensionInstallForcelist`]: { 1: CLOTR_FORCED },
+      [`${POLICIES}\\Microsoft\\Edge\\ExtensionInstallForcelist`]: { 1: CLOTR_FORCED_IN_EDGE },
+    });
+
+    const written = runRolloutScript(policy);
+    assert.equal(written.stopped, null);
+    assert.deepEqual(Object.keys(written.registry).sort(), [CHROME_POLICY, BRAVE_POLICY, EDGE_POLICY].sort());
+    for (const values of Object.values(written.registry)) {
+      assert.equal(values.orgName, "Acme Corp");
+      assert.equal(values.lockSettings, 1);
+      assert.equal(values.allowPause, 0);
+      assert.equal(values.watchWords, '["project falcon","acme internal"]');
+      assert.equal(JSON.parse(values.requiredResponses).password, "block");
+    }
+  },
+);
+
+test("Team pack: the policy script stops when one of its own values is already there", onWindows, () => {
+  const start = { [CHROME_POLICY]: { watchWords: '["older word"]' } };
+  const run = runRolloutScript(rolloutScripts().policy, start);
+  assert.match(run.stopped, /^No policy values were written.*Google\\Chrome\\watchWords$/);
+  assert.deepEqual(run.registry, start);
+});
+
+test("Team pack: the policy script stops on an older policy with other names, and leaves it alone", onWindows, () => {
+  const { policy } = rolloutScripts();
+  const older = { [CHROME_POLICY]: { preset: "clinic" } };
+  const run = runRolloutScript(policy, older);
+  assert.match(String(run.stopped), /^No policy values were written.*Google\\Chrome\\preset$/);
+  assert.deepEqual(run.registry, older);
+
+  // A list can also sit in a key of its own under the policy, as numbered values.
+  const olderList = { [CHROME_POLICY]: {}, [`${CHROME_POLICY}\\kinds`]: { 1: "older kind" } };
+  const listRun = runRolloutScript(policy, olderList);
+  assert.match(String(listRun.stopped), /^No policy values were written.*Google\\Chrome\\kinds$/);
+  assert.deepEqual(listRun.registry, olderList);
+});
+
+test("Team pack: the policy script writes a list of one, and a list inside a kind, as lists", onWindows, () => {
+  const { policy } = rolloutScripts();
+  const listLine = /^ {2}watchWords .*$/m;
+  assert.match(policy, listLine);
+  const oneOfEach = `  watchWords = @("project falcon")
+  kinds = @(@{ name = "Matter number"; formats = @("MAT-######") })`;
+  const run = runRolloutScript(policy.replace(listLine, oneOfEach));
+  assert.equal(run.stopped, null);
+  assert.equal(run.registry[CHROME_POLICY].watchWords, '["project falcon"]');
+  assert.deepEqual(JSON.parse(run.registry[CHROME_POLICY].kinds), [{ name: "Matter number", formats: ["MAT-######"] }]);
+});
+
+test("Team pack: the force-install script keeps the other forced extensions, and adds Clotr once", onWindows, () => {
+  const { forceInstall } = rolloutScripts();
+  const others = { 1: "one-extension;https://example.com/crx", 2: "another-extension;https://example.com/crx" };
+  const run = runRolloutScript(forceInstall, { [CHROME_FORCED]: others });
+  assert.equal(run.stopped, null);
+  assert.deepEqual(run.registry[CHROME_FORCED], { ...others, 3: CLOTR_FORCED });
+  assert.ok(run.said.includes("Added: Google\\Chrome ExtensionInstallForcelist value 3"));
+
+  const again = runRolloutScript(forceInstall, run.registry);
+  assert.equal(again.stopped, null);
+  assert.deepEqual(again.registry, run.registry);
+  assert.ok(again.said.includes("Already present: Google\\Chrome ExtensionInstallForcelist value 3"));
+  assert.ok(!again.said.some((line) => line.startsWith("Added:")));
 });
 
 test("Team pack: a watch format (# digit, @ letter) needs 4+ marks and no digits, up to 40 characters", () => {
