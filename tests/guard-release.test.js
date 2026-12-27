@@ -266,7 +266,11 @@ test("the Claude Code plugin registers the same prompt hook setup writes, throug
   const [command] = written[0].hooks;
   const words = hookCommandWords(command, os.tmpdir(), "claude");
   assert.ok(words, JSON.stringify(command));
-  assert.equal(handler.command, `npx -y clotr-guard@${guard.version} ${words.slice(2).join(" ")}`);
+  // It starts npx in the home folder, since npx looks in the folder it starts in before anywhere else.
+  assert.equal(
+    handler.command,
+    `node "\${CLAUDE_PLUGIN_ROOT}/hooks/start-guard.cjs" npx -y clotr-guard@${guard.version} ${words.slice(2).join(" ")}`,
+  );
   assert.deepEqual(words.slice(2), ["hook", "claude", "--min-severity", "medium"]);
   const readme = fs.readFileSync(path.join(GUARD, "plugin", "README.md"), "utf8");
   assert.ok(readme.includes(`npx -y clotr-guard@${guard.version} --version`), "the README warms the same version");

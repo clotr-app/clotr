@@ -64,7 +64,7 @@ npm install -g clotr-guard
 ```
 
 Hook setup and `clotr-mcp --print-config` stop when run through npx, and tell you to install Guard globally first.
-The MCP server is the one part that runs straight from npx, as `npx -y clotr-guard mcp`.
+Start the MCP server from the installed copy too (see [Add Clotr MCP to an assistant](#add-clotr-mcp-to-an-assistant)).
 
 ## Install from a clone
 
@@ -107,19 +107,14 @@ tool's own MCP settings, and `clotr-guard remove <tool> --mcp` takes both out ag
 gemini, codex, windsurf, cline and antigravity. Cline on Windows gets the server only, since its hooks don't run
 there. Antigravity gets its hooks and the server. Codex gets the same block `--print-config codex` prints, added at the end of
 `~/.codex/config.toml`. Claude Code's server goes in `~/.claude.json`, which gets no backup copy because it holds your
-account details, so Guard changes the `clotr` key and nothing else. A `clotr` server you wrote yourself, like the npx
-one below, stays as it is. Add `--json` to setup or remove to get the answer as JSON.
+account details, so Guard changes the `clotr` key and nothing else. A `clotr` server you wrote yourself stays as
+it is. Add `--json` to setup or remove to get the answer as JSON.
 
-To skip the global install, point the assistant at npx instead, and npm downloads Guard into its cache the first time
-the server starts:
-
-```json
-{
-  "mcpServers": {
-    "clotr": { "command": "npx", "args": ["-y", "clotr-guard", "mcp"] }
-  }
-}
-```
+Earlier versions of this page also showed `npx -y clotr-guard mcp`. If your assistant starts the server that way,
+install Guard globally and run `clotr-mcp --print-config claude`, with your assistant's name in place of `claude`, for
+the snippet to use in its place. Most assistants start a server in the project you have open, and npx looks there first,
+so a project could bring its own program named `clotr-guard` or name its own npm registry, and that program would get the
+text you wanted checked.
 
 The server runs on this computer over standard input and output. It checks only when the assistant calls it and
 returns finding kinds and masked forms. `include_personal_details` adds personal details to `check_text` and
