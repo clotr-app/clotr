@@ -390,6 +390,69 @@ test("reading a source or docs file named after secrets runs", (t) => {
   assert.strictEqual(claudeGreps(root, { path: path.join(root, "src/secrets.ts") }), "allow");
 });
 
+test("Claude's own search of a lookalike stops when a key is in it, as its read does", (t) => {
+  const root = folderOf(t, {
+    "src/secrets.ts": PASSWORD_SOURCE,
+    "docs/app.secrets.md": `# Setup\n\n${REAL_ENV}`,
+    "src/plain/secrets.ts": SOURCE,
+  });
+  for (const name of ["src/secrets.ts", "docs/app.secrets.md"]) {
+    const file = path.join(root, name);
+    assert.strictEqual(claudeReads(root, name), "block", name);
+    for (const input of [{ path: file }, { path: name }, { path: file, glob: "*" }, { path: file, "-n": true }]) {
+      assert.strictEqual(claudeGreps(root, input), "block", `${name} ${JSON.stringify(input)}`);
+    }
+    // A search that only lists file names shows no text.
+    assert.strictEqual(claudeGreps(root, { path: file, output_mode: "files_with_matches" }), "allow", name);
+  }
+  assert.strictEqual(claudeGreps(root, { path: path.join(root, "src/plain/secrets.ts") }), "allow");
+});
+
+test("Claude's own search of a lookalike asks first when it holds a service account file", (t) => {
+  const root = folderOf(t, { "secrets.ts": '{ "type": "service_account" }\n', "plain/secrets.ts": SOURCE });
+  const answer = (name) => {
+    const input = { pattern: "type", path: path.join(root, name), output_mode: "content" };
+    const outcome = guard.inspectRead("claude", { tool_name: "Grep", tool_input: input, cwd: root }, { cwd: root });
+    return JSON.parse(guard.readHookOutput("claude", outcome).stdout).hookSpecificOutput;
+  };
+  const asked = answer("secrets.ts");
+  assert.strictEqual(asked.permissionDecision, "ask");
+  assert.match(asked.permissionDecisionReason, /found a service account file in/);
+  assert.strictEqual(answer("plain/secrets.ts"), undefined);
+  // A read shows the whole file, so it's still stopped.
+  assert.strictEqual(claudeReads(root, "secrets.ts"), "block");
+});
+
+test("Claude's own search of a lookalike checks its text when looking for a folder there fails", (t) => {
+  const root = folderOf(t, { "keyed/secrets.ts": PASSWORD_SOURCE, "secrets.ts": SOURCE });
+  t.mock.method(fs, "opendirSync", () => {
+    throw Object.assign(new Error("disk error"), { code: "EIO" });
+  });
+  assert.strictEqual(claudeGreps(root, { path: path.join(root, "keyed/secrets.ts") }), "block");
+  assert.strictEqual(claudeGreps(root, { path: path.join(root, "secrets.ts") }), "allow");
+});
+
+test("Claude's own search of a big lookalike goes on with a note, unless a key is in the part Guard checks", (t) => {
+  const filler = "// filler\n".repeat(30_000);
+  const root = folderOf(t, {
+    "secrets.ts": filler,
+    "keyed/secrets.ts": PASSWORD_SOURCE + filler,
+    "late/secrets.ts": filler + PASSWORD_SOURCE,
+  });
+  const search = (name) => {
+    const input = { pattern: "x", path: path.join(root, name), output_mode: "content" };
+    return guard.inspectRead("claude", { tool_name: "Grep", tool_input: input, cwd: root }, { cwd: root });
+  };
+  for (const name of ["secrets.ts", "late/secrets.ts"]) {
+    // A read shows the whole file, so it keeps the name rule.
+    assert.strictEqual(claudeReads(root, name), "block", name);
+    const outcome = search(name);
+    assert.strictEqual(outcome.action, "allow", name);
+    assert.match(JSON.stringify(guard.readHookOutput("claude", outcome)), /checked the first 256 KiB/, name);
+  }
+  assert.strictEqual(search("keyed/secrets.ts").action, "block");
+});
+
 test("every code and docs ending on the list can be read", (t) => {
   for (const ending of "js jsx mjs cjs ts tsx go java kt cs swift rs md mdx rst".split(" ")) {
     const root = folderOf(t, { [`secrets.${ending}`]: "sample\n", [`app.secrets.${ending}`]: "sample\n" });

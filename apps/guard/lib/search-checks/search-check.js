@@ -572,7 +572,8 @@ function isClaudesOwnGrep(tool, name) {
   return tool === "claude" && String(name).toLowerCase() === "grep";
 }
 
-// Claude's own Grep can search a file that's only named like a secret one. Every other search keeps the name rule.
+// Claude's own Grep can search a file that's only named like a secret one, once its text is checked (see
+// inspectSearchRead). Every other search keeps the name rule.
 function lookalikeAsOrdinary(pathValue, cwd) {
   const isLookalike = typeof pathValue === "string" && pathValue && isPlainLookalike(pathValue, cwd);
   return isLookalike ? ordinarilyNamed(pathValue) : pathValue;
@@ -726,4 +727,5 @@ module.exports = {
   namedSecretForPattern,
   findSecretInSearchTree,
   secretSearchFile,
+  isClaudesOwnGrep,
 };

@@ -275,9 +275,11 @@ over the size limit.
 
 The read hook also checks searches that return matching lines: Claude Code's `Grep` only in `output_mode: "content"`,
 Gemini CLI's `search_file_content` and `grep_search`, Cline's `search_files` and `search_codebase`, and Gemini's
-`read_many_files`. Claude's `files_with_matches` and `count` modes return paths or counts and pass. Guard checks the
-search path and include glob, then walks up to 2,048 entries or 250 ms total, skipping `.git` and `node_modules`. Ripgrep and Git reachability probes
-share that same time limit. If a limit is reached, the search passes with a note in the assistant's window.
+`read_many_files`. Claude's `files_with_matches` and `count` modes return paths or counts and pass. A search Claude
+runs in one file that's only named like a secret one, such as `secrets.ts`, is checked by the file's text, as a read of
+it is. Past 256 KiB the rest of that file isn't checked, and a note says so. Guard checks the search path and include
+glob, then walks up to 2,048 entries or 250 ms total, skipping `.git` and `node_modules`. Ripgrep and Git reachability
+probes share that same time limit. If a limit is reached, the search passes with a note in the assistant's window.
 
 Guard follows the tools' filters when deciding whether a found file can be returned:
 

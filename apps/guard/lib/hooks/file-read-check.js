@@ -16,7 +16,7 @@ const {
   windowsTidiedPaths,
   withoutStream,
 } = require("../path-forms/windows-paths.js");
-const { secretSearchFile } = require("../search-checks/search-check.js");
+const { secretSearchFile, isClaudesOwnGrep } = require("../search-checks/search-check.js");
 const { networkMountPointOf, networkPathAnswers } = require("../path-forms/network-mounts.js");
 const { hookDeadline, inspectText } = require("../text-checks/check-text.js");
 const { shellWalkBudget, checkShellDeadline, ShellCheckTooLong } = require("../check-budget.js");
@@ -186,7 +186,7 @@ function inspectReadInvocation(tool, event, invocation, options) {
   const requestedPath = [invocation.args.file_path, invocation.args.absolute_path, invocation.args.path].find(
     (value) => typeof value === "string" && value,
   );
-  return inspectSearchRead(tool, invocation, options, cwd, toolName, requestedPath);
+  return inspectSearchRead(tool, event, invocation, options, cwd, toolName, requestedPath);
 }
 
 // A read opens the files it names, under whatever field (see namedReadPaths), and which one a tool opens when
@@ -248,7 +248,7 @@ function inspectEachReading(tool, event, invocation, options, cwd) {
 }
 
 // A search tool's read: the secret file it could reach, if any (see secretSearchFile).
-function inspectSearchRead(tool, invocation, options, cwd, toolName, requestedPath) {
+function inspectSearchRead(tool, event, invocation, options, cwd, toolName, requestedPath) {
   if (!readsContent(tool, toolName, invocation.args)) return { action: "allow" };
   const geminiReadMany = tool === "gemini" && toolName === "read_many_files";
   const { include, paths } = invocation.args;
@@ -261,8 +261,13 @@ function inspectSearchRead(tool, invocation, options, cwd, toolName, requestedPa
   if (secret?.unfinished) {
     return { action: "block", unfinished: true, boundary: "search", location: requestedPath || cwd };
   }
-  if (secret?.limited) return { action: "allow", searchLimited: true };
-  return { action: "allow" };
+  // Claude's own Grep may search a file that's only named like a secret one, so its text is checked as Claude's Read of
+  // it is: a key in it stops the search. In one too big to check whole, the note says which part was checked.
+  if (isClaudesOwnGrep(tool, invocation.name) && requestedPath && isPlainLookalike(requestedPath, cwd)) {
+    const asRead = { ...invocation, name: "Read", searched: true, args: { file_path: requestedPath } };
+    return inspectNamedFiles(tool, event, asRead, options, cwd);
+  }
+  return secret?.limited ? { action: "allow", searchLimited: true } : { action: "allow" };
 }
 
 // One file's read: its name, the paths that can open it, what they hold, and that text's check.
@@ -287,8 +292,10 @@ function inspectFileRead(tool, event, invocation, options, cwd, requestedPath) {
   const taken = takeReads(read, located);
   if (taken.outcome) return read.lookalike ? secret : taken.outcome;
   const outcome = checkReadTexts(read, located, taken.reads);
-  // A lookalike Guard couldn't look through keeps the name rule.
-  const lookedThrough = !outcome.skipped && !outcome.internalError && !outcome.partial;
+  // A lookalike Guard couldn't look through keeps the name rule. A search of a big one goes on, as it shows only the
+  // lines that match.
+  const cutShort = outcome.partial && !invocation.searched;
+  const lookedThrough = !outcome.skipped && !outcome.internalError && !cutShort;
   return read.lookalike && outcome.action === "allow" && !lookedThrough ? secret : outcome;
 }
 
@@ -446,6 +453,9 @@ function readOpenedPaths(opened, glance) {
   return { reads, notFile, failure };
 }
 
+// What a search says it found in a file that only its text shows to be a service account file.
+const SERVICE_ACCOUNT_FINDING = { label: "a service account file" };
+
 // The read's text, checked: a secret file by its content, then the content check (see inspectText).
 function checkReadTexts(read, { remote, wsl }, reads) {
   const { tool, options, cwd, requestedPath, deadline, budget, secret, glance } = read;
@@ -455,11 +465,13 @@ function checkReadTexts(read, { remote, wsl }, reads) {
   if (!texts.length) return glance ? { action: "allow" } : { action: "allow", skipped: true };
   try {
     for (const item of texts) {
-      const textIsSecret =
-        remote || wsl
-          ? isSecretFile(requestedPath, item.text)
-          : isSecretPath(read.lookalike ? ordinarilyNamed(item.filePath) : item.filePath, item.text, cwd, { budget });
-      if (textIsSecret) return secret;
+      const opened = read.lookalike ? ordinarilyNamed(item.filePath) : item.filePath;
+      const isSecretWith = (text) =>
+        remote || wsl ? isSecretFile(requestedPath, text) : isSecretPath(opened, text, cwd, { budget });
+      if (!isSecretWith(item.text)) continue;
+      // A search asks about a service account file, as it does about a key it finds in the text.
+      const askFirst = read.invocation.searched && read.lookalike && !isSecretWith("");
+      return askFirst ? { action: "block", findings: [SERVICE_ACCOUNT_FINDING], location: requestedPath } : secret;
     }
   } catch (error) {
     if (error instanceof ShellCheckTooLong) return { action: "block", unfinished: true, location: requestedPath };
