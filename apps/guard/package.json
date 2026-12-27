@@ -76,6 +76,7 @@
     "lib/setup/mcp-settings.js",
     "lib/setup/setup-made-file.js",
     "lib/setup/settings-file-reader.js",
+    "lib/setup/setup-options.js",
     "lib/setup/assistant-settings-paths.js",
     "lib/setup/assistant-settings.js",
     "lib/setup/cline-hooks.js",

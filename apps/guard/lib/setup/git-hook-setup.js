@@ -106,7 +106,16 @@ function gitHookPaths(cwd = process.cwd()) {
   return { root, commonDir, hook, backup: `${hook}.clotr-guard.bak` };
 }
 
-function setupGit({ cwd = process.cwd(), remove = false, dryRun = false, includePersonalDetails = false } = {}) {
+// With `keepOptions`, as the command line asks, a hook set up with personal details keeps them, unless
+// `noPersonalDetails` turns them off.
+function setupGit({
+  cwd = process.cwd(),
+  remove = false,
+  dryRun = false,
+  includePersonalDetails = false,
+  noPersonalDetails = false,
+  keepOptions = false,
+} = {}) {
   const { commonDir, hook, backup } = gitHookPaths(cwd);
   const commonStat = fs.lstatSync(commonDir);
   if (!commonStat.isDirectory() || commonStat.isSymbolicLink()) throw new Error("unsafe-git-hooks-path");
@@ -118,14 +127,17 @@ function setupGit({ cwd = process.cwd(), remove = false, dryRun = false, include
   if (remove) return removeGitHook({ hook, backup, existing, backupFile, dryRun });
   const ownHook = existing === null ? null : clotrGitHook(existing, backup);
   const exactClotrHook = ownHook !== null;
-  const keptPersonalDetails = !includePersonalDetails && ownHook?.keepPersonalDetails === true;
+  const keptPersonalDetails =
+    !includePersonalDetails &&
+    !noPersonalDetails &&
+    Boolean(ownHook?.keepPersonalDetails || (keepOptions && ownHook?.includePersonalDetails));
   const body = gitHookBody(backup, GUARD_SCRIPT, {
     includePersonalDetails: includePersonalDetails || keptPersonalDetails,
   });
   if (existing !== null && isClotrGitHook(existing)) {
     // Rewrite setup's own hook from an older install path, another node or other options. Other hooks,
     // including one that merely calls Guard or has been edited since setup, keep their text and their backup.
-    if (!exactClotrHook || existing === body) return { hook, changed: false, remove: false };
+    if (!exactClotrHook || existing === body) return { hook, changed: false, remove: false, keptPersonalDetails };
     if (!dryRun) {
       atomicWriteFile(hook, body, { mode: 0o755 });
       fs.chmodSync(hook, 0o755);

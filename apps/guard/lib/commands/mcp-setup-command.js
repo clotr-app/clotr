@@ -10,6 +10,7 @@ const {
   NO_MCP_MESSAGE,
 } = require("../limits-and-messages.js");
 const { updateSettings } = require("../setup/assistant-settings.js");
+const { hookSetupOptions } = require("../setup/setup-options.js");
 const { previewManagedHooks } = require("../setup/installed-hooks.js");
 const { MCP_TOOL_NAMES } = require("../setup/mcp-settings-paths.js");
 const { codexBlock } = require("../setup/installed-mcp-entry.js");
@@ -37,7 +38,7 @@ function refusal(action, tool, rest, withMcp) {
   if (rest.includes("--windsurf-jetbrains") && tool !== "windsurf") {
     return { message: "--windsurf-jetbrains is only for Windsurf.", code: 2 };
   }
-  if (rest.includes("--unattended") && tool !== "claude") {
+  if ((rest.includes("--unattended") || rest.includes("--no-unattended")) && tool !== "claude") {
     return { message: "--unattended is only for Claude Code.", code: 2 };
   }
   return null;
@@ -49,39 +50,37 @@ function runParts(action, tool, rest, { cwd, home, platform, minimum, scriptPath
   const withMcp = rest.includes("--mcp");
   const remove = action === "remove";
   const dryRun = rest.includes("--dry-run");
-  const windsurfJetBrains = rest.includes("--windsurf-jetbrains");
   const guardRoot = path.resolve(scriptPath, "..");
-  const hookOptions = {
-    project: rest.includes("--project"),
-    dryRun,
-    remove,
-    cwd,
-    home,
-    platform,
-    minimum,
-    includePersonalDetails: rest.includes("--personal-details"),
-    unattended: rest.includes("--unattended"),
-    windsurfJetBrains,
-  };
-  if (withMcp && tool === "gemini") return updateGeminiWithMcp({ ...hookOptions, guardRoot });
+  const hookOptions = hookSetupOptions(action, tool, rest, { cwd, home, platform, minimum });
+  const { windsurfJetBrains } = hookOptions;
+  if (withMcp && tool === "gemini") {
+    return { ...updateGeminiWithMcp({ ...hookOptions, guardRoot }), hookOptions };
+  }
   const mcpOptions = { home, dryRun, remove, windsurfJetBrains, guardRoot };
   // A dry run of the MCP part first, so a file it refuses leaves the hooks as they were.
   if (withMcp && !dryRun) updateMcpSettings(tool, { ...mcpOptions, dryRun: true });
   const hooks = withMcp && mcpOnly(tool, platform) ? null : updateSettings(tool, hookOptions);
-  if (!withMcp) return { hooks, mcp: null };
+  if (!withMcp) return { hooks, mcp: null, hookOptions };
   try {
-    return { hooks, mcp: updateMcpSettings(tool, mcpOptions) };
+    return { hooks, mcp: updateMcpSettings(tool, mcpOptions), hookOptions };
   } catch (error) {
     // The write itself failed after the hooks changed, so the answer says what did change.
     error.hooksDone = hooks;
+    error.hookOptions = hookOptions;
     throw error;
   }
 }
 
 // ---------- What it prints ----------
 
-function hookSummary(tool, hooks, cwd) {
-  const summary = { file: hooks.file, changed: hooks.changed, keptBackup: hooks.keptBackup ?? null };
+function hookSummary(tool, hooks, { kept, wentBackFrom }, cwd) {
+  const summary = {
+    file: hooks.file,
+    changed: hooks.changed,
+    keptBackup: hooks.keptBackup ?? null,
+    ...(kept.length ? { keptOptions: kept } : {}),
+    ...(wentBackFrom ? { severityWentBackFrom: wentBackFrom } : {}),
+  };
   if (!hooks.dryRun) return summary;
   if (tool === "cline") return { ...summary, hooks: hooks.remove ? [] : hooks.hooks };
   return { ...summary, hooks: previewManagedHooks(hooks.settings, tool, cwd, hooks.project) };
@@ -120,23 +119,24 @@ function runMcpSetup(action, tool, rest, { cwd, home, platform, minimum, scriptP
   } catch (error) {
     const answer = { ...helpers.settingsSetupMessage(error), error: error.code || error.message };
     if (!error.hooksDone) return answerError(answer, json);
-    if (json) return answerError({ ...answer, hooks: hookSummary(tool, error.hooksDone, cwd) }, json);
-    helpers.printHookLines(tool, action, rest, error.hooksDone, cwd);
+    if (json)
+      return answerError({ ...answer, hooks: hookSummary(tool, error.hooksDone, error.hookOptions, cwd) }, json);
+    helpers.printHookLines(tool, action, error.hookOptions, error.hooksDone, cwd);
     return answerError(answer, json);
   }
-  const { hooks, mcp } = parts;
+  const { hooks, mcp, hookOptions } = parts;
   if (json) {
     const answer = {
       action,
       tool,
       dryRun: rest.includes("--dry-run"),
-      hooks: hooks ? hookSummary(tool, hooks, cwd) : null,
+      hooks: hooks ? hookSummary(tool, hooks, hookOptions, cwd) : null,
       mcp: mcp ? mcpSummary(mcp) : null,
     };
     console.log(JSON.stringify(answer, null, 2));
     return 0;
   }
-  if (hooks) helpers.printHookLines(tool, action, rest, hooks, cwd);
+  if (hooks) helpers.printHookLines(tool, action, hookOptions, hooks, cwd);
   if (mcp) printMcpLines(tool, action, mcp, platform);
   return 0;
 }

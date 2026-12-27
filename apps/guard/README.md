@@ -196,6 +196,10 @@ Some Claude Code hooks from Guard 0.1.6 and earlier had only `/bin/sh` or `cmd.e
 Code's settings and skips a hook's `args` could start that shell with your prompt as its input. `clotr-guard status`
 points out an old hook, and running `clotr-guard setup claude` again replaces it. Updating Guard doesn't.
 
+Running setup again keeps `--personal-details`, `--unattended` and `--min-severity low` when your hooks already have
+them, and says so. `--min-severity high` lets more through, so setup goes back to medium unless you type it again, and
+tells you when it did. To drop an option, add `--no-personal-details`, `--no-unattended` or `--min-severity medium`.
+
 The other tools' hooks on macOS and Linux pass the node and Guard they name to `/bin/sh`. Every hook Guard writes
 there clears `NODE_OPTIONS` first, so a Node preload that prints can't get in the way of Guard's answer. A hook only
 ever runs the node and Guard it names, never a `node` or `clotr-guard` it finds on your PATH, since that could be one
@@ -354,7 +358,7 @@ again points the hook at the Guard and the node you ran it from. If the hook's G
 a Node upgrade, commits go through with a line asking you to set the check up again, and the same goes for a check
 that fails to run. Setup and remove still know a hook whose node is gone as Clotr's, so either one fixes it. Add
 `--personal-details` to `setup git` and the hook checks personal details too. If you added it by hand to a hook Guard
-0.1.4 wrote, setup keeps it. The Git check stops findings of medium
+0.1.4 wrote, setup keeps it too. The Git check stops findings of medium
 severity and up, so `setup git` refuses `--min-severity`.
 
 For the pre-commit framework, add this to your `.pre-commit-config.yaml`:
