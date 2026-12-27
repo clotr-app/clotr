@@ -2418,6 +2418,30 @@ test("Guard previews its target file and every hook before it can write them", a
   }
 });
 
+test("Guard setup from VS Code turns off what the settings no longer ask for", async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-guard-off-"));
+  const fake = fakeVscode([], {}, { minSeverity: "low", personalDetailsInFiles: true }, workspace);
+  const home = fake.context.clotrGuardHome;
+  const setUp = async () => {
+    fake.setPicks([
+      (items) => items.find((item) => item.remove === false),
+      (items) => [items.find((item) => item.tool === "claude")],
+    ]);
+    await fake.commands.get("clotr.setupGuard")();
+    return guard.managedHooks("claude", { home }).map((hook) => [hook.minimum, hook.includePersonalDetails]);
+  };
+  try {
+    await activateExtension(fake);
+    assert.deepEqual(await setUp(), [["low", true]]);
+    fake.config.minSeverity = "medium";
+    fake.config.personalDetailsInFiles = false;
+    assert.deepEqual(await setUp(), [["medium", false]]);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("the VS Code Guard picker hides Cline on Windows while Guard keeps its implementation", async () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-cline-"));
   const fake = fakeVscode([], {}, {}, workspace);
@@ -2835,6 +2859,28 @@ test("hooks rewritten after an update keep their own options, not the settings o
   }
 });
 
+test("Claude Code hooks set up for unattended runs stay that way after an update", async () => {
+  const fixture = guardUpdateFixture("clotr-vscode-update-unattended-");
+  const { home, newScript } = fixture;
+  try {
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    fixture.setUpOld(["setup", "claude", "--unattended"]);
+    const settings = path.join(home, ".claude", "settings.json");
+    const count = () => fs.readFileSync(settings, "utf8").split("--unattended").length;
+    const before = count();
+    const globalValues = { welcomeShown: true, extensionVersion: "0.0.1" };
+    await fixture.start(null, globalValues);
+    await waitFor(() => globalValues.extensionVersion === "0.0.2", "the update marked done");
+    assert.deepEqual(
+      guard.managedHooks("claude", { home }).map((entry) => entry.script),
+      [newScript],
+    );
+    assert.equal(count(), before);
+  } finally {
+    removeScratch(fixture.scratch);
+  }
+});
+
 test("each workspace's Git hook is rewritten in every window, and never in an untrusted one", async () => {
   const fixture = guardUpdateFixture("clotr-vscode-update-git-");
   const { home, oldScript, newScript } = fixture;
@@ -2980,6 +3026,7 @@ test("when Node.js is missing or Guard fails, the question shows and comes back 
       path.join(path.dirname(failingGuard), "..", "package.json"),
       JSON.stringify({ name: "clotr-guard", version: BUNDLED_GUARD_VERSION }),
     );
+    addSetupOptionsFile(path.join(GLOBAL_MODULES, "clotr-guard"));
     const failing = await fixture.start(workspace, globalValues, (window) => {
       window.setInformationChoice("Set it up again");
       window.setPicks([
@@ -3019,6 +3066,7 @@ function installStubGlobalGuard(packageJson) {
   const folder = path.join(GLOBAL_MODULES, "clotr-guard");
   fs.mkdirSync(path.join(folder, "bin"), { recursive: true });
   if (packageJson !== null) fs.writeFileSync(path.join(folder, "package.json"), packageJson);
+  addSetupOptionsFile(folder);
   fs.writeFileSync(
     path.join(folder, "bin", "clotr-guard.js"),
     [
@@ -3035,6 +3083,12 @@ function installStubGlobalGuard(packageJson) {
     ].join("\n"),
   );
   return path.join(folder, "bin", "clotr-guard.js");
+}
+
+// The file a global Guard has once its setup can turn an option off, which 0.1.7 on npm doesn't have.
+function addSetupOptionsFile(folder) {
+  fs.mkdirSync(path.join(folder, "lib", "setup"), { recursive: true });
+  fs.writeFileSync(path.join(folder, "lib", "setup", "setup-options.js"), "");
 }
 
 // A made-up global Guard that is a whole copy of the bundled one, with its package.json saying `version`.
@@ -3207,6 +3261,10 @@ test("a global Guard is used only when its version is the same as or newer than 
       if (used) assert.equal(cli && fs.realpathSync(cli), fs.realpathSync(globalScript), what);
       else assert.equal(cli, null, what);
     }
+    // Guard 0.1.7 from npm refuses --no-personal-details, so the bundled copy runs instead.
+    installStubGlobalGuard(packageJsonFor(BUNDLED_GUARD_VERSION));
+    fs.rmSync(path.join(GLOBAL_MODULES, "clotr-guard", "lib"), { recursive: true });
+    assert.equal(await fake.extensionApi.globalGuardCli(process.execPath, workspace), null, "without the new options");
     removeGlobalGuard();
     assert.equal(await fake.extensionApi.globalGuardCli(process.execPath, workspace), null, "no global Guard at all");
   } finally {
