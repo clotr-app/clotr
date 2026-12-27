@@ -72,3 +72,62 @@ test("without ripgrep, Gemini's read_many_files follows .geminiignore", (t) => {
   assert.equal(readMany(), "allow");
   assert.equal(readMany({ file_filtering_options: { respect_gemini_ignore: false } }), "block");
 });
+
+// ---------- Claude's Grep with a type ----------
+
+// The answer with RIPGREP_CONFIG_PATH as given, so this PC's own setting never decides a test.
+function grepWithConfig(t, config) {
+  const original = process.env.RIPGREP_CONFIG_PATH;
+  if (config) process.env.RIPGREP_CONFIG_PATH = config;
+  else delete process.env.RIPGREP_CONFIG_PATH;
+  t.after(() => {
+    if (original === undefined) delete process.env.RIPGREP_CONFIG_PATH;
+    else process.env.RIPGREP_CONFIG_PATH = original;
+  });
+  return (root, extra) => grep(root, { pattern: "useThing", ...extra }).action;
+}
+
+const TYPED_PROJECT = { ".npmrc": "save-exact=true\n", "app.ts": "useThing();\n" };
+
+test("a typed content search that can still read a secret file is stopped", (t) => {
+  const search = grepWithConfig(t);
+  const root = repo(t, { ...TYPED_PROJECT, ".env": "PORT=3000\n" });
+  assert.equal(search(root, {}), "block");
+  assert.equal(search(root, { path: ".npmrc", type: "ts" }), "block");
+  assert.equal(search(root, { path: ".env", type: "sh" }), "block");
+  for (const type of ["madeup", "json", "constructor", "__proto__", "", ["ts"], null]) {
+    assert.equal(search(root, { type }), "block", JSON.stringify(type));
+  }
+  // A glob given too, whatever ripgrep makes of the two together.
+  assert.equal(search(root, { type: "ts", glob: ".npmrc" }), "block");
+  assert.equal(search(root, { type: "ts", glob: "*" }), "block");
+  // A secret file with the type's own ending.
+  assert.equal(search(repo(t, { ".env.ts": "PORT=3000\n" }), { type: "ts" }), "block");
+});
+
+test("a ripgrep config file, which can add to a type, keeps a typed search stopped", (t) => {
+  const search = grepWithConfig(t, path.join(os.tmpdir(), "made-up-ripgreprc"));
+  assert.equal(search(repo(t, TYPED_PROJECT), { type: "ts" }), "block");
+});
+
+test("another server's grep tool isn't read as Claude's, whatever its type means", (t) => {
+  grepWithConfig(t);
+  const root = repo(t, TYPED_PROJECT);
+  const event = {
+    tool_name: "mcp__files__grep",
+    tool_input: { pattern: "useThing", path: root, type: "ts", output_mode: "content" },
+  };
+  assert.equal(guard.inspectRead("claude", event, { cwd: root, searchWalkMaxMs: 10000 }).action, "block");
+});
+
+test("a content search of one type passes when no secret file has that type's ending", (t) => {
+  const search = grepWithConfig(t);
+  const secretFiles = { ".npmrc": "save-exact=true\n", "server.key": "made up\n", ".env": "PORT=3000\n" };
+  for (const [name, text] of Object.entries(secretFiles)) {
+    const root = repo(t, { [name]: text, "app.ts": "useThing();\n" });
+    for (const type of ["ts", "js", "py", "go", "rust", "md"]) {
+      assert.equal(search(root, { type }), "allow", `${name} with ${type}`);
+    }
+    assert.equal(search(root, { type: "ts", glob: "" }), "allow", name);
+  }
+});

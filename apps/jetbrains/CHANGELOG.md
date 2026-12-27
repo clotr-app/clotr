@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.6 (2026-12-27)
+
+- Rust files set off far fewer false password warnings, since a type like `token: Option<Token>` stays quiet. So do a
+  name like `const password = userInput;` and a path like `DB_PASSWORD=/run/secrets/db_password`.
+- Years, prices, ISBNs, Git logins, dev links and everyday phrases like "500 GB drive" stay quiet too.
+- A password after its type in Rust, like `const PASSWORD: &str = "Mapleriver7"`, is found.
+- When a check of your clipboard runs out of time, Hide it checks the whole text again, so a password the first check
+  missed isn't left in the cleaned text.
+- Set up or remove Guard lists Antigravity.
+
+Known issues: some code about a password still warns, like `const token = parts[1];`, as in 0.1.5.
+
+A few real details are missed where 0.1.5 warned, because they look the same as something harmless. They're listed in
+`apps/engine/docs/1.6.7-details.md` in the repo.
+
 ## 0.1.5 (2026-12-21)
 
 - Typing stays responsive while Clotr checks an open file.

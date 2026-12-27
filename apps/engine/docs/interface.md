@@ -1,6 +1,6 @@
 # Engine interface
 
-Engine version: 1.6.4
+Engine version: 1.6.7
 
 This page lists every name Clotr's engine gives other code, in four parts. The package and ClotrHost are for anyone
 building on the engine. The third part is the names Clotr's own apps read from `globalThis.Clotr`, and the fourth is
@@ -18,7 +18,7 @@ The package runs the engine in a sandbox of its own, so loading it leaves `globa
 
 | Name | What it's for | Takes | Returns | Input that isn't text |
 | --- | --- | --- | --- | --- |
-| `detect(text)` | Finding the details in a text | A string | An array with one result for each kind found, highest severity first | `null`, `undefined` and arrays throw a `TypeError`, while a number or a plain object gives `[]` |
+| `detect(text)` | Finding the details in a text | A string | An array with one result for each kind found, highest severity first | Anything that isn't a string gives `[]` |
 | `redact(text, results)` | Hiding what `detect()` found | The text, and the results from `detect()` on that text or a copy with some taken out | The text with each value swapped for a label like `[REDACTED PHONE NUMBER]`, or a share link cleaned | A text that isn't a string, or results that aren't an array, give `""`, though leaving `results` out gives the text back unchanged |
 | `PATTERNS` | Listing the kinds, to filter on them | Nothing | A frozen array of the 66 built-in rules, each a frozen `{ id, group, name, severity }` | Doesn't apply |
 
@@ -33,10 +33,9 @@ find there.
 
 ## ClotrHost
 
-The engine bundle sets `globalThis.ClotrHost` when it loads. Clotr for Android, Clotr for Windows and the VS Code and
-JetBrains plugins all go through it, but the package doesn't export it yet. To use it, build the bundle with
-`node tools/engine-bundle.js` and run `apps/engine/dist/clotr-engine.js` in any JavaScript engine. It needs no
-browser.
+The engine bundle sets `globalThis.ClotrHost` when it loads. The VS Code and JetBrains plugins go through it, but the
+package doesn't export it yet. To use it, build the bundle with `node tools/engine-bundle.js` and run
+`apps/engine/dist/clotr-engine.js` in any JavaScript engine. It needs no browser.
 
 ClotrHost writes nothing anywhere. It keeps the settings `init()` was given, and in memory it keeps the findings of
 the last four texts it checked and up to 64 found details, so `redact()` and `eventsFor()` can refer back to a
@@ -76,32 +75,32 @@ These are on `globalThis.Clotr` once the bundle loads, and Clotr's apps read the
 export them. `tests/engine/interface.test.js` fails when an app starts reading a name that isn't in this table, or
 stops reading one that is. The tool that counts the reads isn't in this repository, so the check is skipped here.
 
+"None now" marks a name that only Clotr for Windows or the Android keyboard read. Neither is developed any more, and the
+names still work as described.
+
 | Name | Read by | What it's for | Takes | Returns | Input that isn't text |
 | --- | --- | --- | --- | --- | --- |
-| `PATTERNS` | Guard, JetBrains, Windows | The rules as the engine runs them | Nothing | The 66 built-in rules, each with `id`, `group`, `name` and `severity` and some of the engine's own fields, `find`, `secret`, `regex`, `validate`, `labelAnywhere`, `bandage`, `picture`, `start` and `replace`. It isn't frozen, and `init()` renames the rules in the person's language | Doesn't apply |
-| `msg(key, english, ...values)` | Windows | Words in the person's language | A message key, the English text, and values for `$1`, `$2` and so on | The translated text, or the English with the values filled in | With no English and no translation it gives `undefined` |
-| `detect(text)` | Guard, VS Code, JetBrains, Android, Windows | Finding the details in a text | A string | Results with each rule's own fields plus `matches`, and `asks` and `reasonOf` on a password result that has them. The array can have `truncated` | The same as the package's `detect()` |
+| `PATTERNS` | Guard, JetBrains | The rules as the engine runs them | Nothing | The 66 built-in rules, each with `id`, `group`, `name` and `severity` and some of the engine's own fields, `find`, `secret`, `regex`, `validate`, `labelAnywhere`, `bandage`, `picture`, `start` and `replace`. It isn't frozen, and `init()` renames the rules in the person's language | Doesn't apply |
+| `msg(key, english, ...values)` | None now | Words in the person's language | A message key, the English text, and values for `$1`, `$2` and so on | The translated text, or the English with the values filled in | With no English and no translation it gives `undefined` |
+| `detect(text)` | Guard, VS Code, JetBrains | Finding the details in a text | A string | Results with each rule's own fields plus `matches`, and `asks` and `reasonOf` on a password result that has them. The array can have `truncated` | `null`, `undefined` and arrays throw a `TypeError`, while a number or a plain object gives `[]` |
 | `DETECT_WINDOW_CHARS` | JetBrains | The length of the windows `detect()` reads a long text in, so the plugin can tell where a cut-short check stopped | Nothing | 40,960 characters | Doesn't apply |
 | `DETECT_WINDOW_OVERLAP` | JetBrains | How far those windows overlap | Nothing | 8,192 characters | Doesn't apply |
-| `redact(text, results)` | Guard, JetBrains, Windows | Hiding what `detect()` found | The text and results from `detect()` | The text with each value swapped for its label | A text or results of the wrong type throw a `TypeError` |
-| `generalForms(results, locale)` | Windows | The general form of a birth date or an address | Results and a locale like `"en-US"` | `[{ id, general }]`, with the month and year of a birth date or the town of an address | Results that aren't an array throw a `TypeError` |
-| `fingerprint(salt, type, value)` | Android, Windows | The fast fingerprint | The salt, a kind's id and the value | 16 hex characters | A value that isn't a string throws a `TypeError`, and a missing salt is hashed as the word `null` or `undefined` |
+| `redact(text, results)` | Guard, JetBrains | Hiding what `detect()` found | The text and results from `detect()` | The text with each value swapped for its label | A text or results of the wrong type throw a `TypeError` |
+| `generalForms(results, locale)` | None now | The general form of a birth date or an address | Results and a locale like `"en-US"` | `[{ id, general }]`, with the month and year of a birth date or the town of an address | Results that aren't an array throw a `TypeError` |
+| `fingerprint(salt, type, value)` | None now | The fast fingerprint | The salt, a kind's id and the value | 16 hex characters | A value that isn't a string throws a `TypeError`, and a missing salt is hashed as the word `null` or `undefined` |
 | `mask(value, kind)` | Guard | Showing a value safely | A string, and the finding's kind id if there is one | Eight characters or fewer become dots. A longer password, PIN, backup code, seed, two-step sign-in key, card security code, gift card code, private key or connection string becomes eight dots, and any other value, or one with no kind, keeps at most a quarter of itself around `…`, two characters at each end at most | A value that isn't a string throws a `TypeError` |
-| `responseOf(kind, settings)` | Windows | What a kind does by default | A kind's id and `{ responses, siteMode }` | `"log"`, `"warn"` or `"block"`, with `siteMode` winning when it's set | Settings left out throw a `TypeError`, and an unknown kind gives `"warn"` |
+| `responseOf(kind, settings)` | None now | What a kind does by default | A kind's id and `{ responses, siteMode }` | `"log"`, `"warn"` or `"block"`, with `siteMode` winning when it's set | Settings left out throw a `TypeError`, and an unknown kind gives `"warn"` |
 | `splitOwnIds(results, settings)` | Guard | Telling the person's own ID apart from others of the same shape | Results and `{ salt, vault }` | The results, with any ID that isn't the person's split off as Account/ID Number at medium severity | Settings left out throw a `TypeError`. With no saved ID the results come back as they were, even `null` |
-| `noticeWords(results, options)` | Windows | The warning's sentence | The results to name and `{ everyday, source }` | `{ lead, items, tail }`, the same shape as ClotrHost's `words` | Results that aren't an array throw a `TypeError`, and `[]` still gives a sentence with no items |
-| `Backup` | Windows | The encrypted settings file for moving to a new computer | Nothing | An object with `FORMAT`, `KEYS`, `ITERATIONS`, `MAX_FILE_BYTES`, `pick(storage)`, `seal(settings, password)`, `open(text, password)` and `clean(settings)`. `seal()` and `open()` return promises | `open()` rejects anything that isn't a string with `not-a-backup`, `pick(null)` throws, and `seal()` needs Web Crypto, so it rejects in an engine without it |
-| `commandTrick(copied, around)` | Windows | Spotting a copied command someone was tricked into running | The copied text and the text around it | `{ shape: "hidden" }`, `{ shape: "download" }` or `null` | Anything that isn't a string gives `null` |
-| `askSomeoneNoteForScamSigns(signIds, lang)` | Windows | The note asking someone to look at a scam message | Sign ids, and `"es"` for Spanish | The note, or `""` when no sign id is known | Ids that aren't an array give `""` |
-| `askSomeoneNoteForCommand(lang)` | Windows | The note asking someone to look before a copied command runs | `"es"` for Spanish | The note | Anything but `"es"` gives English |
-| `askSomeoneNoteForShare(lang)` | Windows | The note asking someone to look before something private goes to an AI chat | `"es"` for Spanish | The note | Anything but `"es"` gives English |
+| `noticeWords(results, options)` | None now | The warning's sentence | The results to name and `{ everyday, source }` | `{ lead, items, tail }`, the same shape as ClotrHost's `words` | Results that aren't an array throw a `TypeError`, and `[]` still gives a sentence with no items |
+| `Backup` | None now | The encrypted settings file for moving to a new computer | Nothing | An object with `FORMAT`, `KEYS`, `ITERATIONS`, `MAX_FILE_BYTES`, `pick(storage)`, `seal(settings, password)`, `open(text, password)` and `clean(settings)`. `seal()` and `open()` return promises | `open()` rejects anything that isn't a string with `not-a-backup`, `pick(null)` throws, and `seal()` needs Web Crypto, so it rejects in an engine without it |
+| `commandTrick(copied, around)` | None now | Spotting a copied command someone was tricked into running | The copied text and the text around it | `{ shape: "hidden" }`, `{ shape: "download" }` or `null` | Anything that isn't a string gives `null` |
+| `askSomeoneNoteForScamSigns(signIds, lang)` | None now | The note asking someone to look at a scam message | Sign ids, and `"es"` for Spanish | The note, or `""` when no sign id is known | Ids that aren't an array give `""` |
+| `askSomeoneNoteForCommand(lang)` | None now | The note asking someone to look before a copied command runs | `"es"` for Spanish | The note | Anything but `"es"` gives English |
+| `askSomeoneNoteForShare(lang)` | None now | The note asking someone to look before something private goes to an AI chat | `"es"` for Spanish | The note | Anything but `"es"` gives English |
 
 Guard runs the bundle in a `vm` context of its own, so it reads these from that context's `Clotr`, the object the
 bundle sets as `globalThis.Clotr`. Its `clean_text` tool in `apps/guard/bin/clotr-mcp.js` is where it reads `redact`.
 Clotr MCP runs that same server, so it reads what Guard reads.
-
-Clotr for Windows and Clotr for Android also load a bigger bundle, with the readers for files and exports after the
-engine's parts. The names those add belong to the readers, so they aren't listed here.
 
 ## Internal names
 

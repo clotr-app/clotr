@@ -179,8 +179,8 @@ class ClotrHideTest : BasePlatformTestCase() {
     }
 
     // The engine reads this text in three windows, [0, 40960), [32768, 73728) and [65536, end). Its time runs out as the
-    // third starts, so the first two were read in full, and Hide it reads again only from 8 KB before 73728.
-    fun testHideItAfterAPartialCheckReadsAgainOnlyFromWhereThatCheckStopped() {
+    // third starts. A check that ran out of time can have missed something in the first two, so Hide it reads it all.
+    fun testHideItAfterAPartialCheckReadsTheTextFromItsStart() {
         val lines = (0 until 3000).map { "line $it of a partly checked clipboard\n" }.toMutableList()
         val keys = listOf(5, 1500, 2100, 2990).associateWith { madeUpAwsKey(200 + it) }
         for ((line, key) in keys) lines[line] = "key$line = $key\n"
@@ -192,17 +192,16 @@ class ClotrHideTest : BasePlatformTestCase() {
         val (hidden, starts) = readsDuring(text) {
             withProgress(project, "test") { ClipboardChecker.hide(engine, text, first, "medium", ClotrIgnoreConfig()) }
         }
-        assertTrue("Hide it read nothing", starts.isNotEmpty())
-        assertTrue("Hide it read the text again from $starts", starts.all { it >= 73728 - ClipboardChecker.OVERLAP - 512 })
+        assertEquals("where Hide it started reading", 0, starts.minOrNull())
         hidden as Hidden.Clean
         assertEquals(keys.values.fold(text) { cleaned, key -> cleaned.replace(key, "[REDACTED AWS ACCESS KEY]") }, hidden.text)
         assertEquals(keys.values.count { text.indexOf(it) > 73728 }, hidden.more)
     }
 
-    // On one long line no edge moves to a line break: the full read ends at 73728 and Hide it starts at 65536.
+    // On one long line no edge moves to a line break: the first check's full read ends at 73728.
     fun testAKeyAcrossWhereThePartialCheckStoppedIsHiddenOnce() {
         val text = StringBuilder("a = 1; ".repeat(110_000 / 7 + 1).take(110_000))
-        // Across where the full read ended and where Hide it starts, inside the stretch both read, and well past both.
+        // Across where the full read ended, across where its last window starts, between the two, and well past both.
         val keys = listOf(73728, 65536, 69000, 100_000).mapIndexed { index, at ->
             madeUpAwsKey(300 + index).also { text.replace(at - 11, at + 11, " $it ") }
         }
@@ -216,7 +215,7 @@ class ClotrHideTest : BasePlatformTestCase() {
         assertEquals(2, hidden.more)
     }
 
-    // A private key from before where Hide it starts to after where the full read ended: no piece of Hide it holds it
+    // A private key across where the full read ended and longer than an overlap: no piece of Hide it holds it
     // whole, so the first check's part of it is read again in one block, as a key cut by a piece's end is.
     fun testAPrivateKeyAcrossWhereThePartialCheckStoppedIsHiddenWhole() {
         val random = Random(17)
@@ -235,7 +234,7 @@ class ClotrHideTest : BasePlatformTestCase() {
         assertEquals(text.replace(key, "[REDACTED PRIVATE KEY]"), hidden.text)
     }
 
-    // Hide it keeps the first check's findings only for the text that check read. Given another text, it reads it all.
+    // Text that changed since the first check is read whole too.
     fun testHideItReadsAllOfATextThatChangedAfterThePartialCheck() {
         val lines = (0 until 3000).map { "line $it of a partly checked clipboard\n" }
         val text = lines.joinToString("")

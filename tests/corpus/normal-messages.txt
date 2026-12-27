@@ -1306,3 +1306,105 @@ Postgres says duplicate primary key: eccbc87e4b5ce2fe28308fd9f2a7baf3 when I ins
 localStorage.setItem("cache_key", "a87ff679a2f3e71d9181a67b7542122c") runs on every render, is that bad?
 ---
 la parola COVID-19 è scritta qui.
+---
+My dev server prints GET http://localhost:5173/@vite/client 404 on every reload. What is it looking for?
+---
+Why does the console say Failed to load http://127.0.0.1:5173/@react-refresh after I switched branches?
+---
+npm ci fails since I moved registries. The lockfile still says
+"resolved": "https://nexus.example.com:8081/repository/npm/@babel/core/-/core-7.24.0.tgz"
+---
+TypeError: Cannot read properties of undefined (reading 'palette')
+    at App (http://localhost:5173/node_modules/.vite/deps/@mui_material.js?v=1a2b3c4d:5123:17)
+---
+go: github.com/gin-gonic/gin: reading http://athens.example.com:3000/github.com/gin-gonic/gin/@v/list: 404 Not Found
+---
+Should I add .env.local to .gitignore, or commit it so the team has the same settings?
+---
+Is this .gitignore right for a Next.js app?
+node_modules
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+---
+What's the size limit on chrome.storage.local, and does the sync area share it?
+---
+Does data = threading.local() give each worker its own copy in Python?
+---
+Ruff flags my lazy import with PLC0415. Should I move it to the top of the file or add a noqa?
+---
+Does RFC8259 allow a trailing comma in JSON, or is that only JSON5?
+---
+How much did the Medicare 2026 Part B premium go up from last year?
+---
+Which has more cargo room, the Honda Passport 2026 or the Pilot?
+---
+I called Medicare 1-800-633-4227 twice and got cut off. When are they least busy?
+---
+I have a savings account: 45,000.00 at 4.1%. How much interest is that after a year?
+---
+The free account: 100,000 requests per month. Is that enough for a hobby project?
+---
+The API returns a 404 for my account but works for every other user. What should I check?
+---
+Ayúdame a ordenar esto:
+1. Cuenta de ahorros: 850000 CLP
+2. Cuenta corriente: 320000 CLP
+3. Efectivo: 40000 CLP
+---
+Tengo en mi cuenta de ahorros 250000 MXN 10% anual, ¿conviene más que CETES?
+---
+Can I retire on this?
+1. Savings account: 150000 USD
+2. Checking account: 120000 USD
+---
+git push fails with "git@github.com: Permission denied (publickey)." How do I add my SSH key?
+---
+Is it safe to commit this? SENTRY_DSN=https://9f2c4e1a7b3d5f6e8a0c1b2d4e6f7a83@o123456.ingest.sentry.io/4501234
+---
+git clone https://acmeteam@bitbucket.org/acmeteam/app.git keeps asking for a password. Why?
+---
+In Kotlin, what's the difference between this@MainActivity.finish() and just finish()?
+---
+systemctl status getty@tty1.service says it's inactive. Do I need it on a headless server?
+---
+Yarn made patches/react@npm-18.2.0.patch. Should that file go in git?
+---
+Abraham Lincoln was born February 12, 1809 in Kentucky. Write three quiz questions about his childhood.
+---
+Mozart was born 27 January 1756 in Salzburg. What was the city like then?
+---
+The bakery is 2 blocks down 5th Avenue. How do I say that in French?
+---
+What is one easy way to learn Python if I only have 20 minutes a day?
+---
+Can I bake brownies in an 8 inch square pan at 350 degrees F. Place the rack in the middle, right?
+---
+My laptop has a 500 GB drive and I have one external drive. Which should I back up to?
+---
+Is a 20 amp circuit enough for a space heater and a microwave?
+---
+At 6 we drive to the airport. What should I pack for a 4 hour flight?
+---
+Explain the 2021 Supreme Court ruling on college athletes in plain words.
+---
+My game has one main loop and it stutters. What's one simple way to measure frame time?
+---
+Can you tailor my cover letter to this job? https://www.linkedin.com/jobs/
+---
+The pod restarted at 2022-06-20 12:22:33.385 +0530 and I can't see why.
+---
+The import fails with "HResult": -2146233088. What does that mean?
+---
+sku,name,price
+0049000028904,Cola 12 pack,6.99
+Barcode: 4005259658909
+---
+Write a 500-1000 word essay on how tides work.
+---
+We're a company with 500-1000 employees. Which payroll tools fit that size?
+---
+const FIVE_MINUTES = 300 * 1000;
+const MAX_BODY = 256 * 1024;
+Why does the timer fire early?

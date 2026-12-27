@@ -18,9 +18,11 @@ const { shellEventOf } = require("./antigravity-event.js");
 // ---------- The shell hook's process ----------
 
 // The shell check's own process (see shellHookOutput). It loads Guard while the hook reads its event, then
-// reads the request on stdin and writes its reply on stdout.
+// reads the request on stdin and writes its reply on stdout. Code given with -e counts as a file in the
+// project's folder, so a plain require there reads the project's package.json and fails when it's broken, as
+// halfway through a merge. createRequire loads Guard from its own folder.
 const SHELL_CHECK_SOURCE = `"use strict";
-const guard = require(process.argv[1]);
+const guard = require("module").createRequire(process.argv[1])(process.argv[1]);
 const chunks = [];
 process.stdin.on("data", (chunk) => chunks.push(chunk));
 process.stdin.on("end", () => {
@@ -150,14 +152,33 @@ function shellCheckReplyOf(child) {
   });
 }
 
-// The folder a hook's event says it runs in. Cursor lists its workspaces as `workspaceRoots`, Antigravity as
-// `workspacePaths`.
-function hookCwdOf(event, cwd) {
-  const workspaces = [event?.workspaceRoots, event?.workspacePaths].filter(Array.isArray).flat();
-  const workspaceRoot = workspaces.find((root) => typeof root === "string");
+// The folder a hook's event says it runs in. Cline lists its workspaces as `workspaceRoots`, Antigravity as
+// `workspacePaths` and Cursor as `workspace_roots`, often with an empty `cwd`. Cursor names its project folder in
+// CURSOR_PROJECT_DIR too.
+function hookCwdOf(event, cwd, { env = process.env, platform = process.platform } = {}) {
   if (event?.cwd) return event.cwd;
   if (event?.tool_input?.cwd) return event.tool_input.cwd;
-  return workspaceRoot || cwd;
+  const lists = [event?.workspaceRoots, event?.workspacePaths, event?.workspace_roots].filter(Array.isArray);
+  const workspaceRoot = lists.flat().find((root) => typeof root === "string" && root);
+  const folder = workspaceRoot || env.CURSOR_PROJECT_DIR;
+  if (!folder) return cwd;
+  // On Windows, Cursor writes `c:/proj` as `/c:/proj`.
+  return platform === "win32" ? folder.replace(/^\/(?=[A-Za-z]:)/, "") : folder;
+}
+
+// The folders the assistant says its project is in, for a project on a share (see withProjectFolders). An earlier `cd`
+// can move the event's `cwd`, so it counts only when no project folder is named. Cursor's and Antigravity's can be one
+// the command asked for, so theirs never counts.
+function projectFoldersOf(tool, event, env = process.env) {
+  const lists = [event?.workspaceRoots, event?.workspacePaths, event?.workspace_roots].filter(Array.isArray);
+  const named = [...lists.flat(), env.CURSOR_PROJECT_DIR, env.CLAUDE_PROJECT_DIR].filter(isFolderName);
+  if (named.length > 0) return named;
+  const cwdIsTheCommands = tool === "cursor" || tool === "antigravity";
+  return !cwdIsTheCommands && isFolderName(event?.cwd) ? [event.cwd] : [];
+}
+
+function isFolderName(value) {
+  return typeof value === "string" && value !== "";
 }
 
 // The check runs in a process group of its own, so a Ctrl-C or a kill sent to the hook's group doesn't reach it.
@@ -214,7 +235,8 @@ async function shellHookOutput(tool, outputFor, { startedAt, cwd, minimum, inclu
     const adapted = antigravity ? shellEventOf(event) : event;
     const checkTool = antigravity ? "cursor" : tool;
     if (!validHookEvent("shell", checkTool, adapted)) return hookInputFailureOutput(tool, "shell");
-    const options = { startedAt, cwd: hookCwdOf(adapted, cwd), minimum, includePersonalDetails };
+    const projectFolders = projectFoldersOf(tool, event);
+    const options = { startedAt, cwd: hookCwdOf(adapted, cwd), projectFolders, minimum, includePersonalDetails };
     const reply = await checker.result({
       tool: checkTool,
       eventText: antigravity ? JSON.stringify(adapted) : eventText,
@@ -240,5 +262,6 @@ async function shellHookOutput(tool, outputFor, { startedAt, cwd, minimum, inclu
 module.exports = {
   shellCheckReply,
   hookCwdOf,
+  projectFoldersOf,
   shellHookOutput,
 };

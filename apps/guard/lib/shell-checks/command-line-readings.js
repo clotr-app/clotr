@@ -16,7 +16,7 @@ const { shellSpellings } = require("../shell-reading/empty-variable-spellings.js
 const { parseShellArgs, recursiveReadTargets, copySources } = require("../shell-reading/recursive-read-targets.js");
 const { joinedWords } = require("../shell-reading/shell-quoting.js");
 const { pathReadings } = require("../path-forms/path-readings.js");
-const { driveRelativeFromRemote } = require("../path-forms/windows-paths.js");
+const { driveRelativeFromRemote, unseenLocation } = require("../path-forms/windows-paths.js");
 const { searchPatternAt, patternMayBeFile, searchTextKey } = require("../shell-reading/search-pattern-words.js");
 const {
   copyItemArgs,
@@ -34,7 +34,13 @@ const {
   secretInReaderTargets,
   cmdReadsDifferently,
 } = require("./opened-file-check.js");
-const { secretInReaderWords, shellsThatParse, secretInShellText, secretInCommand } = require("./secret-in-command.js");
+const {
+  secretInReaderWords,
+  shellsThatParse,
+  secretInShellText,
+  secretInCommand,
+  endsAtVariable,
+} = require("./secret-in-command.js");
 
 // ---------- Environment dump check ----------
 
@@ -155,7 +161,10 @@ function secretInFirstReaderWords(pass, { reader, nameEnd, limit }) {
   const end = Math.min(pass.stops[nameEnd], limit);
   work.left -= end - nameEnd;
   if (work.left < 0) throw new ShellCheckTooLong();
-  const words = firstReadingSplit(command.slice(nameEnd, end));
+  const text = command.slice(nameEnd, end);
+  // A copy's own reading tells the file it writes from the files it reads.
+  const copy = /^(?:cp|copy)$/i.test(reader);
+  const words = firstReadingSplit(copy ? text : withWritesBlank(text, shellGlobs.kind));
   return secretInReaderWords(reader, words, cwd, shellGlobs, top.unclosed);
 }
 
@@ -352,6 +361,7 @@ const FIRST_JOIN_READER_CALL = new RegExp(String.raw`${JOIN_READER_CALL}(?=$|;|&
 // cloud downloads it.
 const JOIN_LINK_FILE_MOST = 70000;
 function plainJoinTarget(found, cwd, budget) {
+  if (unseenLocation(found, cwd)) return false;
   if (budget) {
     if (lookupsSpent(budget)) return false;
     budget.lookups -= 1;
@@ -594,12 +604,64 @@ function firstReadingOperands(pass, match, { asRead, args, past, shellJoined, qu
       shellJoined ? sources(shellJoined) : [],
     );
   } else {
-    operands = unsearched(asRead)
-      .concat(past ? unsearched(args) : [], shellJoined || [])
+    const opened = withoutWrittenFiles(match[2], past, { asRead, args, shellJoined }, shellGlobs.kind);
+    operands = unsearched(opened.asRead)
+      .concat(past ? unsearched(opened.args) : [], opened.shellJoined || [])
       .filter((arg) => !arg.startsWith("-"));
     if (quotedStop) operands = operands.concat(optionFileValues(asRead, match[1]));
   }
   return operands;
+}
+
+// A `>` and the one file it writes, as the shells agree on it: one plain name, or one whole quoted run that
+// fills nothing in with `$(…)` or a backtick. `shell` is Bash, whose `>` takes any stream number, `>|` and
+// `&>`, and whose names can hold `,`, `=` and `%`. Another shell can end the file or fill it in there.
+const WRITTEN_FILE = {
+  shell: /(?:\d*>[>|]?|&>>?)[ \t]*("[^"\r\n`(]*"|'[^'\s]*'|(?:\$\{\w+\}|[^\s"'`<>|&;(){}])+)(?=\s|$)/y,
+  any: /[1-6]?>>?[ \t]*("[^"\r\n`(,;=%!]*"|'[^'\s,;=%!]*'|(?:\$\{\w+\}|[^\s"'`<>|&;(){},=%!])+)(?=\s|$)/y,
+};
+// What can make a quote or a `>` something else than it looks: an escaped quote (cmd escapes with a caret),
+// and PowerShell's `--%`, after which every word goes to the program as written.
+const UNSURE_QUOTING = { shell: /\\["']/, any: /[\\^]["']|--%/ };
+
+// The text of a reader's words with each file it only writes (`> .env`) made blank, the same length. A `>`
+// inside a quote, glued to a word (PowerShell's `0>`, Bash's `\>`) or in a form not sure to be a write stays,
+// so the word after it is still read as a file the reader opens.
+function withWritesBlank(text, kind) {
+  const shell = kind === "bash" ? "shell" : "any";
+  if (!text.includes(">") || UNSURE_QUOTING[shell].test(text)) return text;
+  const write = WRITTEN_FILE[shell];
+  let kept = "";
+  let quote = null;
+  let wordStart = true;
+  for (let at = 0; at < text.length; at += 1) {
+    const letter = text[at];
+    write.lastIndex = at;
+    const written = !quote && wordStart ? write.exec(text) : null;
+    if (written && (shell === "shell" || !endsAtVariable(written[1]))) {
+      kept += " ".repeat(written[0].length);
+      at += written[0].length - 1;
+      continue;
+    }
+    if (quote) quote = letter === quote ? null : quote;
+    else if (letter === '"' || letter === "'") quote = letter;
+    wordStart = /\s/.test(letter);
+    kept += letter;
+  }
+  return kept;
+}
+
+// A reader's words read again without the files it only writes (see withWritesBlank); the same words when it
+// writes none.
+function withoutWrittenFiles(text, past, words, kind) {
+  const opened = withWritesBlank(text + past, kind);
+  if (opened === text + past) return words;
+  const own = opened.slice(0, text.length);
+  return {
+    asRead: firstReadingWords(own),
+    args: firstReadingWords(opened),
+    shellJoined: joinedWords(own),
+  };
 }
 
 // A search's options that name a file it opens, in their `=` form: grep's `--file=` and `--exclude-from=`

@@ -6116,9 +6116,6 @@
   "tr_phoneText": {
     "message": "Android ya tiene un ajuste que hace esto, que envía las búsquedas de cada app a un servicio de DNS que filtra rastreadores en vez de ser una app nueva que instalar. Abre Ajustes, luego Redes e Internet, luego DNS privado, elige «Nombre de host del proveedor de DNS privado» y escribe el nombre de host de uno de esos servicios (busca un proveedor de DNS con filtrado para encontrar un nombre de host que escribir). En un teléfono Samsung el mismo ajuste está en Conexiones, luego Más ajustes de conexión, luego DNS privado."
   },
-  "getClotrWindows": {
-    "message": "Consigue Clotr para Windows"
-  },
   "tr_phoneLimitText": {
     "message": "Llega a cualquier app del teléfono, al mismo dominio de una red publicitaria que bloquearía un bloqueador de navegador desde una sola pestaña. Sigue sin poder ver el registro propio de una web, ni el cruce entre cuenta y wifi que conecta tus dispositivos, el mismo límite que tocaron las secciones de arriba. Un iPhone puede hacer algo parecido con un perfil de configuración para DNS cifrado, que lleva más pasos que escribir un solo nombre de host en Android."
   },

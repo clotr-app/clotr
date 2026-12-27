@@ -15,8 +15,25 @@ const { engineContext } = require("./engine-loader.js");
 // too, since each of those is a service's prefix and a set length.
 const OWN_SHAPE_FINDERS = ["private_key", "aws_access_key", "connection_string", "twilio_credentials"];
 
-// An SSN and a card number have a fixed layout of digits, which the engine checks.
-const NUMBER_KINDS = new Set(["us_ssn", "credit_card"]);
+// An SSN has a fixed layout of digits, which the engine checks.
+const SSN = "us_ssn";
+
+// A card number written without spaces is only a run of digits, and a font's glyph data is full of those,
+// one in ten passing the card check. So in a font or a program it needs a sign it's a card: the digits are grouped the
+// way a card is printed, or a card word comes just before them. Every other file can hold people's data, with a
+// column's name far from its values, so there any card counts.
+const CARD = "credit_card";
+const GROUPED_CARD = /^(?:(?:\d{4}[\s.-]){3,4}\d{1,4}|(?:\d{3}[\s.-]){5}\d|\d{4}[\s.-]\d{6}[\s.-]\d{4,5})$/;
+const BARE_CARD = /(?<!\d)\d{12,19}(?!\d)/g;
+const CARD_WORD_REACH = 32;
+const CARD_WORDS = [
+  // `card_number`, `customerCardNumber` and `CARD`, but not "discard" or "cardinality".
+  /(?<![A-Za-z])card(?!i)|Card(?!i)|(?<![A-Z])CARD(?!I)/,
+  /(?:credit|debit|bank)card|tarjeta|karte|(?<![a-z])(?:carte|cart[aã]o)(?![a-z])/i,
+  /(?<![a-z])(?:visa|master ?card|amex|american express|discover|diners|jcb|union ?pay|maestro)(?![a-z])/i,
+  // `cc=`, `ccnum: ` and `"cc_number": "`.
+  /(?<![a-z])(?:cc|pan)(?:_?(?:num(?:ber)?|no))?["']?[ \t]*[:=][ \t]*["']?$/i,
+];
 
 // A password or a service's token counts only right after a setting name in its own run,
 // like `aws_secret_access_key=` or `"db_password": "`. A value in backticks is code quoted in a
@@ -25,6 +42,10 @@ const LABELLED_KINDS = new Set(["password", "service_token"]);
 const MAX_LABELLED_VALUE = 128;
 const SETTING_NAME = String.raw`(?:pass|pwd|secret|token|key|auth|cred)[\w.-]*["']?[ \t]*[:=][ \t]*["']?`;
 const SETTING_BEFORE_VALUE = new RegExp(`${SETTING_NAME}$`, "i");
+// A library's own text can look like a setting too: `RefreshTokenRequest::ProcessResponse` is a C++ name, and
+// `failed to open key: 0x%x` is a message with a place for a number.
+const CPP_NAME = /::$/;
+const PRINTF_NUMBER = /^0x%/;
 
 let shapeKinds;
 
@@ -36,13 +57,77 @@ function ownShapeKinds() {
   return shapeKinds;
 }
 
-// Whether a find in a binary's piece counts. `start` and `end` are the find's place in `piece`.
-function countsInBinary(kind, piece, start, end) {
-  if (ownShapeKinds().has(kind)) return true;
-  if (NUMBER_KINDS.has(kind)) return true;
-  if (!LABELLED_KINDS.has(kind)) return false;
+// What a font starts with: TrueType (two marks), OpenType, a collection of fonts, WOFF and WOFF2.
+const FONT_STARTS = ["\x00\x01\x00\x00", "true", "OTTO", "ttcf", "wOFF", "wOF2"];
+// What a program or a library starts with: Linux, then macOS for one processor and for several, then WebAssembly.
+const PROGRAM_STARTS = [
+  "\x7fELF",
+  "\xfe\xed\xfa\xce",
+  "\xfe\xed\xfa\xcf",
+  "\xce\xfa\xed\xfe",
+  "\xcf\xfa\xed\xfe",
+  "\xca\xfe\xba\xbe",
+  "\x00asm",
+];
+// A Windows program starts "MZ", which is short enough to turn up elsewhere, so the place its header names has to
+// hold "PE" too.
+const WINDOWS_START = "MZ";
+const WINDOWS_HEADER_PLACE = 60;
+const WINDOWS_HEADER = "PE\0\0";
+
+function startsWithAny(bytes, starts) {
+  return starts.some((start) => bytes.subarray(0, start.length).toString("latin1") === start);
+}
+
+function isWindowsProgram(bytes) {
+  if (!startsWithAny(bytes, [WINDOWS_START]) || bytes.length < WINDOWS_HEADER_PLACE + 4) return false;
+  const place = bytes.readUInt32LE(WINDOWS_HEADER_PLACE);
+  return bytes.subarray(place, place + WINDOWS_HEADER.length).toString("latin1") === WINDOWS_HEADER;
+}
+
+// Whether a file is a font or a program, the two kinds full of digits that only look like cards.
+function isFontOrProgram(bytes) {
+  return startsWithAny(bytes, [...FONT_STARTS, ...PROGRAM_STARTS]) || isWindowsProgram(bytes);
+}
+
+// Whether a find in a binary's piece counts. `start` and `end` are the find's place in `piece`, and `anyCard`
+// is whether a card number counts with no other sign, as it does in every file but a font or a program.
+function countsInBinary(kind, piece, start, end, anyCard) {
+  if (ownShapeKinds().has(kind) || kind === SSN) return true;
+  if (kind === CARD) return anyCard || looksLikeCard(piece, start, end);
+  if (LABELLED_KINDS.has(kind)) return isLabelledValue(piece, start, end);
+  return false;
+}
+
+function looksLikeCard(piece, start, end) {
+  // The engine reads digits on across a line break, so a find can run past its piece.
+  if (end <= piece.length && GROUPED_CARD.test(piece.slice(start, end))) return true;
+  return hasCardWordBefore(piece, start);
+}
+
+function hasCardWordBefore(text, start) {
+  const before = text.slice(Math.max(0, start - CARD_WORD_REACH), start);
+  const onSameLine = before.slice(before.lastIndexOf("\n") + 1);
+  return CARD_WORDS.some((word) => word.test(onSameLine));
+}
+
+// The found card numbers that have a card word before any of their copies in `text`. The engine gives a
+// repeated value only where it first stands, and that copy may be the bare one.
+function cardsWithCardWord(text, findings) {
+  const cards = findings.filter((finding) => finding.kind === CARD);
+  const found = new Set(cards.map((finding) => text.slice(finding.start, finding.end)));
+  const named = new Set();
+  if (!found.size) return named;
+  for (const match of text.matchAll(BARE_CARD)) {
+    if (found.has(match[0]) && hasCardWordBefore(text, match.index)) named.add(match[0]);
+  }
+  return named;
+}
+
+function isLabelledValue(piece, start, end) {
   if (end > piece.length || end - start > MAX_LABELLED_VALUE) return false;
-  if (piece[start] === "`") return false;
+  if (piece[start] === "`" || PRINTF_NUMBER.test(piece.slice(start, end))) return false;
+  if (CPP_NAME.test(piece.slice(0, start + 1))) return false;
   return SETTING_BEFORE_VALUE.test(piece.slice(0, start));
 }
 
@@ -137,4 +222,4 @@ function merged(windows) {
   return joined;
 }
 
-module.exports = { countsInBinary, piecesWorthChecking, lineIndexAt };
+module.exports = { isFontOrProgram, countsInBinary, cardsWithCardWord, piecesWorthChecking, lineIndexAt };

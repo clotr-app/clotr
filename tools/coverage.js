@@ -6,7 +6,7 @@
 // every page, frame, worker and service worker (tests/e2e/coverage.js), and counts a line as run when either suite
 // ran it. A held-back feature's own section (tests/e2e/sections.js's SECTION_FLAGS) only runs once its flag is on,
 // so coverage:all also builds and runs the all-on copy npm run test:e2e:all-on uses, the same way npm run check
-// does, and folds its lines in too: without it, a file like lookback.js or training.js reads as untested even
+// does, and folds its lines in too: without it, a file like clotr-pages/look-back/look-back.js or clotr-pages/office-training/office-training.js reads as untested even
 // though real checks already run it, once the feature is on.
 // It takes as long as the browser suite twice over, plus a build, and needs the same browser, so it stays out of
 // the required CI checks; a CI job can run it on its own and pass --min to hold the line.
@@ -195,10 +195,14 @@ function main(args) {
   const min = valueOf("--min") === null ? null : Number(valueOf("--min"));
   const e2eFile = valueOf("--e2e-file");
   const withBrowser = args.includes("--e2e") || Boolean(e2eFile);
-  const tests = fs
-    .readdirSync(path.join(ROOT, "tests"))
-    .filter((f) => f.endsWith(".test.js"))
-    .map((f) => `tests/${f}`)
+  // tests/ and tests/engine/, where the engine's tests sit grouped by area.
+  const tests = ["tests", "tests/engine"]
+    .flatMap((dir) =>
+      fs
+        .readdirSync(path.join(ROOT, dir))
+        .filter((f) => f.endsWith(".test.js"))
+        .map((f) => `${dir}/${f}`),
+    )
     .filter((f) => !SKIP.includes(f))
     .sort();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-coverage-"));

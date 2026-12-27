@@ -4,7 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const vscode = require("vscode");
-const { guard, BUNDLED_CLI } = require("../bundled-guard.js");
+const { guard, EXTENSION_FOLDER, BUNDLED_CLI } = require("../bundled-guard.js");
 const { config } = require("../clotr-settings.js");
 const { guardArgs, runGuard } = require("./run-guard-command.js");
 const { commandOnPath, globalGuardCli } = require("./programs-on-path.js");
@@ -38,7 +38,7 @@ function setUpGuard({ context, t, editor, hostPlatform, nodeCommand }) {
 
   // The setup flow, with its two lists and its preview. True once the change is applied.
   async function configureGuard() {
-    // Setup runs the Guard CLI in the workspace and writes hooks into its repository,
+    // Setup can run the Guard CLI in the workspace and write a hook into its repository,
     // which an untrusted one gets only once the person trusts it.
     if (!vscode.workspace.isTrusted) {
       await vscode.window.showInformationMessage(t("guardNeedsTrust"));
@@ -72,10 +72,15 @@ function setUpGuard({ context, t, editor, hostPlatform, nodeCommand }) {
     function argsFor(tool, dryRun) {
       return guardArgs(cli, tool, { ...options, dryRun });
     }
+    // Git's hook goes in the workspace's repository. An assistant's hooks live in the home folder, so Guard runs
+    // from this extension's folder, and what it finds doesn't depend on which folder is open.
+    function folderFor(tool) {
+      return tool === "git" ? workspace : EXTENSION_FOLDER;
+    }
     // A dry run for each tool first, shown together for one yes.
     const previews = [];
     for (const { label, tool } of selected) {
-      const result = await runSetupStep(node, argsFor(tool, true), workspace, home, "guardPreviewError");
+      const result = await runSetupStep(node, argsFor(tool, true), folderFor(tool), home, "guardPreviewError");
       if (!result) return false;
       previews.push(`${label}:\n${localizedGuardPreview(tool, result.stdout.trim(), remove)}`);
     }
@@ -87,7 +92,7 @@ function setUpGuard({ context, t, editor, hostPlatform, nodeCommand }) {
     );
     if (confirm !== action) return false;
     for (const { tool } of selected) {
-      const result = await runSetupStep(node, argsFor(tool, false), workspace, home, "guardApplyError");
+      const result = await runSetupStep(node, argsFor(tool, false), folderFor(tool), home, "guardApplyError");
       if (!result) return false;
     }
     await vscode.window.showInformationMessage(t(remove ? "guardRemoved" : "guardUpdated"));
@@ -130,7 +135,7 @@ function setUpGuard({ context, t, editor, hostPlatform, nodeCommand }) {
   }
   function guardToolChoice(tool, remove, home, workspace) {
     const detected = assistantFound(tool, home, workspace);
-    const configured = remove && guard.managedHooks(tool, { home }).length > 0;
+    const configured = remove && guard.managedHooks(tool, { home, cwd: EXTENSION_FOLDER }).length > 0;
     return {
       label: TOOL_LABELS[tool] || tool,
       tool,
@@ -149,10 +154,10 @@ function setUpGuard({ context, t, editor, hostPlatform, nodeCommand }) {
     return tool === "cline" && Boolean(vscode.extensions?.getExtension?.("saoudrizwan.claude-dev"));
   }
   // One Guard run in setup: its result, or null after saying it timed out or failed.
-  async function runSetupStep(node, args, workspace, home, errorKey) {
+  async function runSetupStep(node, args, cwd, home, errorKey) {
     let result;
     try {
-      result = await runGuard(node, args, workspace, home);
+      result = await runGuard(node, args, cwd, home);
     } catch (error) {
       await vscode.window.showErrorMessage(t(error?.code === "ETIMEDOUT" ? "guardTimeout" : errorKey));
       return null;

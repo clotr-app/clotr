@@ -1,9 +1,8 @@
 "use strict";
 /* global require, module */
 
-const fs = require("fs");
-const path = require("path");
 const { ShellCheckTooLong } = require("../check-budget.js");
+const { isLinkTarget } = require("../path-forms/windows-paths.js");
 const { isSecretFile } = require("../secret-files.js");
 const { SHELL_INVOKERS, SHELL_NEST_MAX } = require("../shell-reading/nested-commands.js");
 const {
@@ -73,6 +72,7 @@ const {
 } = require("./xargs-find-and-copies.js");
 const {
   namesThroughPipe,
+  isUnseenPlace,
   powershellPipeNames,
   savedNames,
   whileReadVariable,
@@ -128,7 +128,10 @@ function secretInReaderWords(
   if (template) operands = [template];
   else if (asCopyItem) operands = asCopyItem.sources;
   else if (/^(?:cp|copy)$/i.test(reader) && !renamed) operands = copyOperands(reader, plain, cwd, shellGlobs);
-  else operands = readerOperands(words, searched, /^findstr$/i.test(reader) ? null : command?.dialect, unread);
+  else {
+    const listDialect = /^findstr$/i.test(reader) ? null : command?.dialect;
+    operands = readerOperands(wordsWithoutWrites(words, command?.dialect), searched, listDialect, unread);
+  }
   const named = secretOperandAmong(operands, cwd, shellGlobs, command && command.dialect === "powershell");
   if (named) return named;
   if (work && words.some((word) => word.deep)) work.deep = true;
@@ -239,6 +242,52 @@ function wordsWithoutRedirections(words) {
     else if (!redirection) plainWords.push(words[index]);
   }
   return plainWords;
+}
+
+// What each shell reads as "write to the next word": Bash takes any stream number, PowerShell only 1 to 6 and
+// `*`, so its `0>` and `a>` are words the reader gets.
+const WRITE_WORD = {
+  bash: /^(?:\d*>>?|\d*>\||&>>?)$/,
+  powershell: /^[1-6*]?>>?$/,
+  cmd: /^\d?>>?$/,
+};
+
+// A variable at a name's start that PowerShell reads as one word with the rest: alone, or before a slash.
+const LEADING_VARIABLE = /^\$(?:(?:\w+:)?\w+|\{\w+\})(?:[\\/]|$)/;
+
+// Whether PowerShell may end an unquoted name inside it: after a variable's member or index at its start, so
+// `$a[0]/.env` is `$a[0]` and then `/.env`.
+function endsAtVariable(name) {
+  return name.startsWith("$") && !LEADING_VARIABLE.test(name);
+}
+
+// Whether the word after a `>` is the written file and nothing more. Bash writes to the whole word. PowerShell
+// ends the file at a group's closing bracket and gives what's glued on to the reader (`> (echo o)'.env'`), and
+// it and cmd can end it at a `,`, `;` or `=`. So outside Bash the file is one plain word, or one that starts
+// with its quote: the parser already ends that one at the closing quote in PowerShell.
+function isWholeWrittenFile(target, dialect) {
+  if (dialect === "bash") return true;
+  if (target.grouped || /[,;=]/.test(target.value)) return false;
+  return target.partQuoted ? target.quoted : !endsAtVariable(target.value);
+}
+
+// The words without a write to another file (`> .env`), which the reader never opens. Only the plain form, a
+// `>` and one file: anything else stays a word the reader may open. PowerShell hands over everything after
+// `--%` as written.
+function wordsWithoutWrites(words, dialect) {
+  const write = WRITE_WORD[dialect];
+  if (!write) return words;
+  const kept = [];
+  let asWritten = false;
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index];
+    const target = words[index + 1];
+    if (dialect === "powershell" && word.value === "--%") asWritten = true;
+    const writes = !asWritten && word.quotedAt === -1 && write.test(word.value);
+    if (writes && target && isWholeWrittenFile(target, dialect)) index += 1;
+    else kept.push(word);
+  }
+  return kept;
 }
 
 // Whether copy's words start `-Item` as Copy-Item written in full does, with no `+` in any word.
@@ -1107,7 +1156,12 @@ function secretInListing(command, dialect, follow, shellGlobs, work, depth) {
   if (!names) return null;
   const secret = secretNamesAmong(names, cwd, shellGlobs);
   if (!secret.length) return null;
-  const given = { ...command, words: readerWords.concat(secret.map(listedWord)), inputs: [], piped: false };
+  const given = {
+    ...command,
+    words: readerWords.concat(secret.map((name) => listedWord(name, cwd))),
+    inputs: [],
+    piped: false,
+  };
   return secretInCommand(given, dialect, cwd, shellGlobs, work, depth + 1, null);
 
   function scanOf() {
@@ -1130,7 +1184,7 @@ function secretInSubstitutedListing(command, follow, context, { dialect, cwd, sh
   if (!names) return null;
   const secret = secretNamesAmong(names, cwd, shellGlobs);
   if (!secret.length) return null;
-  const readerWords = [...words.slice(0, at), ...secret.map(listedWord), ...words.slice(at + 1)];
+  const readerWords = [...words.slice(0, at), ...secret.map((name) => listedWord(name, cwd)), ...words.slice(at + 1)];
   const given = { ...command, words: readerWords, inputs: [], piped: false };
   return secretInCommand(given, dialect, cwd, shellGlobs, work, depth + 1, null);
 }
@@ -1155,7 +1209,12 @@ function secretInWhileRead(command, follow, { dialect, cwd, shellGlobs, work, de
   const secret = secretNamesAmong(names, cwd, shellGlobs);
   for (const name of secret) {
     for (const words of body) {
-      const given = { ...command, words: bodyWithName(words, variable, name), inputs: [], piped: false };
+      const given = {
+        ...command,
+        words: bodyWithName(words, variable, listedWord(name, cwd)),
+        inputs: [],
+        piped: false,
+      };
       const found = secretInCommand(given, dialect, cwd, shellGlobs, work, depth + 1, null);
       if (found) return found;
     }
@@ -1170,28 +1229,25 @@ function readsLoopName(words, pattern, dialect) {
 }
 
 // The names that are secret files, up to LISTING_MAX_LOOKUPS of them looked up. A listing's names are real
-// names on disk, so only a secret name or a link is looked up in full; any other file can't be one.
+// names on disk, so only a secret name or a link is looked up in full; any other file can't be one. A folder
+// Guard may not list counts by the wildcard for it.
 function secretNamesAmong(names, cwd, shellGlobs) {
   const looked = names.filter((name) => mayBeSecretListed(name, cwd)).slice(0, LISTING_MAX_LOOKUPS);
   return looked.filter((name) => secretOperandOpened(name, cwd, shellGlobs));
 }
 
 function mayBeSecretListed(name, cwd) {
-  if (isSecretFile(name)) return true;
-  try {
-    return fs.lstatSync(path.resolve(cwd, name)).isSymbolicLink();
-  } catch {
-    return false;
-  }
+  return isSecretFile(name) || isLinkTarget(name, cwd) || isUnseenPlace(name, cwd);
 }
 
 function secretNameAmong(names, cwd, shellGlobs) {
   return secretNamesAmong(names, cwd, shellGlobs)[0] || null;
 }
 
-// A name a listing printed, as one quoted word: the reader gets it as it is, unglobbed.
-function listedWord(name) {
-  return { value: name, start: -1, end: -1, quoted: true, partQuoted: false };
+// A name a listing printed, as one quoted word: the reader gets it as it is, unglobbed. The wildcard for a
+// folder Guard may not list is a wildcard to the reader too.
+function listedWord(name, cwd) {
+  return { value: name, start: -1, end: -1, quoted: !isUnseenPlace(name, cwd), partQuoted: false };
 }
 
 module.exports = {
@@ -1200,6 +1256,7 @@ module.exports = {
   secretInShellText,
   STDIN_FIRST_PREFIX,
   secretInCommand,
+  endsAtVariable,
   secretInFollowed,
   secretPassedOn,
 };

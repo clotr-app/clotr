@@ -8,8 +8,10 @@ same prompt again in the same session within two minutes to send it anyway. A ho
 
 Guard is a seatbelt, not a vault. It stops the accidental reads of your secrets that happen in normal work. Reads crafted to dodge it are tracked as hardening.
 
-Clotr Guard supports Claude Code, Cursor, Gemini CLI, Codex CLI, Windsurf Cascade and Cline hooks on macOS and Linux.
+Clotr Guard supports Claude Code, Cursor, Gemini CLI and Codex CLI. Its Cline hooks, on macOS and Linux, are a preview.
 In Antigravity it checks file reads, an MCP server's file reads and terminal commands.
+Cursor became Grok Build on 30 November 2026, and Guard hasn't been tested there yet. Windsurf became Devin Desktop,
+whose docs name other hook files than the ones Guard writes, so don't count on Guard's Windsurf hooks there.
 Its checks run on your computer. Clotr Guard makes no network calls or sends text to a Clotr server. A prompt that the
 assistant is allowed to send still goes to that assistant's AI service as usual. Guard needs Node.js 20 or newer.
 
@@ -27,15 +29,16 @@ are tested as well, but they may still change, and the reasons are under the tab
 
 | Feature | Status | Tests |
 | --- | --- | --- |
-| Prompt check in Claude Code, Cursor, Gemini CLI, Codex CLI, Windsurf Cascade and Cline | Stable | [guard.test.js][guard-tests] |
+| Prompt check in Claude Code, Cursor, Gemini CLI and Codex CLI | Stable | [guard.test.js][guard-tests] |
 | Sending a stopped prompt again within two minutes | Stable | [guard.test.js][guard-tests] |
-| File-read check in Claude Code, Cursor, Gemini CLI, Windsurf Cascade and Cline | Stable | [guard.test.js][guard-tests] |
+| File-read check in Claude Code, Cursor and Gemini CLI | Stable | [guard.test.js][guard-tests] |
 | Secret files turned away by each file-read check | Stable | [guard.test.js][guard-tests] |
 | MCP tool-call check in Claude Code and Cursor | Stable | [guard.test.js][guard-tests] |
 | Shell command check in Claude Code and Cursor | Preview | [guard.test.js][guard-tests] |
 | File-read and terminal command check in Antigravity | Preview | [guard-antigravity-hooks.test.js][antigravity-tests] |
 | `setup` and `remove`, with `--project` and `--dry-run` | Stable | [guard.test.js][guard-tests] |
-| Cline hooks on macOS and Linux | Stable | [guard.test.js][guard-tests] |
+| Prompt and file-read check in Cline on macOS and Linux | Preview | [guard.test.js][guard-tests] |
+| Prompt and file-read check in Windsurf Cascade | Preview | [guard.test.js][guard-tests] |
 | `check`, `commit-check` and the Git pre-commit hook | Stable | [guard.test.js][guard-tests] |
 | `clotr-mcp` (or `clotr-guard mcp`) and its three tools | Preview | [mcp.test.js][mcp-tests] |
 | The assistant skill | Preview | [guard.test.js][guard-tests] |
@@ -44,7 +47,8 @@ are tested as well, but they may still change, and the reasons are under the tab
 The shell check is a preview because it knows the usual ways to print a file or the environment, and a command it
 doesn't know can still print one. `clotr-mcp` runs only when the assistant decides to call it, and its tools may change as assistants use them. The
 skill is new, and each assistant looks for skills in its own folder. Antigravity's hooks are a preview because Clotr hasn't
-confirmed them in Antigravity itself yet.
+confirmed them in Antigravity itself yet. Cline's are a preview for the same reason. Windsurf's were written for
+Cascade, and nobody has confirmed them in Devin Desktop.
 
 [guard-tests]: https://github.com/clotr-app/clotr/blob/main/tests/guard.test.js
 [mcp-tests]: https://github.com/clotr-app/clotr/blob/main/tests/mcp.test.js
@@ -165,6 +169,8 @@ or Gemini CLI runs it before `clotr-guard.cmd`, so it works where your editor's 
 `remove` takes the launcher away once the project has no hook left that runs it.
 A hook that can't find `clotr-guard` or the launcher when it runs stops the prompt or file read and says how to set it up again. Use `--dry-run` to
 preview the change. Run `clotr-guard remove <tool>` to remove Clotr's hooks, or add `--project` to remove its project hooks.
+Codex CLI skips a new hook until you trust it, so after `clotr-guard setup codex` open Codex, type `/hooks` and trust
+Clotr's. Do that again whenever setup changes the hook.
 Run `clotr-guard status` to see what's set up in each tool, or `clotr-guard status --json` for the same as JSON. It
 reads the settings files and changes nothing.
 Before a change is written, Clotr saves a copy of an existing settings file beside it with `.clotr-guard.bak` on the
@@ -188,7 +194,11 @@ On macOS and Linux, Claude Code's hook runs Guard through a short sh step. If Gu
 say from a broken install, the step stops the prompt or shell command and asks about the read or tool call, the same
 as when Guard's own check fails. If you uninstall Guard and leave the hook, Claude Code goes ahead with a note on how
 to set Guard up again or take the hook out. It does the same when the Node the hook names is gone after an upgrade.
-On Windows the hook runs Node through `cmd.exe`, which clears `NODE_OPTIONS` first.
+On Windows the hook starts the Node it names directly, and doesn't clear `NODE_OPTIONS`.
+
+Some Claude Code hooks from Guard 0.1.6 and earlier had only `/bin/sh` or `cmd.exe` as their command. Another tool that reads Claude
+Code's settings and skips a hook's `args` could start that shell with your prompt as its input. `clotr-guard status`
+points out an old hook, and running `clotr-guard setup claude` again replaces it. Updating Guard doesn't.
 
 The other tools' hooks on macOS and Linux pass the node and Guard they name to `/bin/sh`. Every hook Guard writes
 there clears `NODE_OPTIONS` first, so a Node preload that prints can't get in the way of Guard's answer. A hook only
@@ -202,8 +212,12 @@ and `pre_read_code`; project setup uses `.devin/hooks.json`, or the existing `.w
 active legacy file. Cline uses extensionless executable hooks in `~/Documents/Cline/Hooks/` and its `UserPromptSubmit`
 and `PreToolUse` events; project setup uses `.clinerules/hooks/`. In Cline, turn on **Enable Hooks** in Feature
 Settings. [Cline's hook guide](https://github.com/cline/cline/blob/main/.clinerules/hooks/README.md) lists its supported
-events and platforms. Cline hooks are supported on macOS and Linux only. Antigravity uses `~/.gemini/config/hooks.json`, where Guard keeps
-its hooks under the name `clotr-guard` on `PreToolUse`, and your own hooks in that file stay as they are. Setup for
+events and platforms. Cline hooks are supported on macOS and Linux only. In Cline, Guard checks your prompt, file
+reads (`read_file` and `read_files`) and searches (`search_files` and `search_codebase`), and not the commands Cline
+runs. `read_files` is checked as a search of the whole project, so one secret file there stops it. A stop ends the
+whole Cline task, not only that read. Cline's command-line tool gives a hook no way to stop a prompt, so there Guard can
+only stop reads and searches. Antigravity uses `~/.gemini/config/hooks.json`, where Guard
+keeps its hooks under the name `clotr-guard` on `PreToolUse`, and your own hooks in that file stay as they are. Setup for
 it is for your own settings only, so it refuses `--project`, and Antigravity has to be restarted to load the hook. On
 Windows its hook line has no quote marks, and a folder with a space in its path is named by its short (8.3) name; if
 there's none, setup stops and says so. Other project settings files are `.claude/settings.json`,
@@ -260,16 +274,18 @@ over the size limit.
 ### Search results
 
 The read hook also checks searches that return matching lines: Claude Code's `Grep` only in `output_mode: "content"`,
-Gemini CLI's `search_file_content` and `grep_search`, Cline's `search_files`, and Gemini's `read_many_files`. Claude's
-`files_with_matches` and `count` modes return paths or counts and pass. Guard checks the search path and include glob,
-then walks up to 2,048 entries or 250 ms total, skipping `.git` and `node_modules`. Ripgrep and Git reachability probes
+Gemini CLI's `search_file_content` and `grep_search`, Cline's `search_files` and `search_codebase`, and Gemini's
+`read_many_files`. Claude's `files_with_matches` and `count` modes return paths or counts and pass. Guard checks the
+search path and include glob, then walks up to 2,048 entries or 250 ms total, skipping `.git` and `node_modules`. Ripgrep and Git reachability probes
 share that same time limit. If a limit is reached, the search passes with a note in the assistant's window.
 
 Guard follows the tools' filters when deciding whether a found file can be returned:
 
 - Claude Code's Grep runs ripgrep with hidden paths enabled; ripgrep's ignore rules still apply. [Ripgrep's FAQ](https://ripgrep.dev/docs/faq/)
   describes its ignore-file behavior.
-- Cline's `search_files` invokes ripgrep without `--hidden`, so hidden paths such as `.env` are skipped, along with
+- A Grep with a `type` of js, ts, py, go, rust or md reads only that type's files, so a `.npmrc` elsewhere in the folder
+  doesn't stop it. A type with a glob beside it, or with `RIPGREP_CONFIG_PATH` set, is judged as if no type was given.
+- Cline's searches invoke ripgrep without `--hidden`, so hidden paths such as `.env` are skipped, along with
   ripgrep's normal ignored paths. If ripgrep is unavailable, Cline's fallback uses an extension allowlist and skips
   extensionless dotfiles. See [Cline's search executor](https://github.com/cline/cline/blob/main/sdk/packages/core/src/extensions/tools/executors/search.ts).
 - In both, a search glob that matches a file overrides ripgrep's ignore and hidden-file rules, so Guard counts a
@@ -320,10 +336,11 @@ the lines the last commit didn't have. Any other file Git calls binary, like an 
 is read the way `check` reads it, along with its runs of plain text. Those runs aren't sentences, so only a value with
 a shape of its own stops the commit there: a service's key or token, a private key's header, a login in a connection
 link, a password or token right after its setting name (`aws_secret_access_key=...`), a card number, and an SSN when
-you check personal details. A file like that over 16 MiB has only its first 16 MiB checked, with a line saying so. If Git can't hand over a staged file,
-the commit stops. Personal details do not stop a commit unless you add `--personal-details`. The
-working copy is not scanned. In Claude Code and Cursor, Guard's shell hook stops a `--no-verify` commit that would
-add a secret file.
+you check personal details. In a font or a program, a card number written without spaces needs a word like "card" or
+"Visa" just before it, since those are full of digit runs that look like one. A file like that over 16 MiB has only
+its first 16 MiB checked, with a line saying so. If Git can't hand over a staged file, the commit stops. Personal
+details do not stop a commit unless you add `--personal-details`. The working copy is not scanned. In Claude Code and
+Cursor, Guard's shell hook stops a `--no-verify` commit that would add a secret file.
 
 Guard reads each staged diff separately. If one is larger than 16 MiB, it checks the first 256 KiB of added text,
 names the file, says the rest wasn't checked and stops the commit. Split the change or keep large generated files out

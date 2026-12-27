@@ -6,9 +6,13 @@ import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemHighlightType
 import com.intellij.codeInspection.ProblemsHolder
+import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.testFramework.PlatformTestUtil
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import com.intellij.notification.Notification
+import com.intellij.notification.Notifications
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.ui.TestDialog
@@ -128,6 +132,79 @@ class ClotrInspectionTest : BasePlatformTestCase() {
             assertFalse(file, SecretFiles.isSecretFile(file))
         }
         assertTrue(SecretFiles.isSecretFile("account.json", "{\"type\":\"service_account\"}"))
+    }
+
+    // The code files and env templates here are only named like secrets. They count as secret files all the same, since
+    // a type like `password: SecretString` or a stand-in like `API_KEY=paste_here` in one would get a false warning.
+    fun testFilesNamedLikeSecretsStayQuiet() {
+        val secretFiles = listOf(
+            "secrets.json", "secrets.yaml", "secrets.yml", "secrets.toml", "secrets.env", "secrets.py", "secrets.tf",
+            "app.secrets.json", "secrets.ts.json", "secrets.ts.bak", ".secrets", ".secrets.ts",
+            ".env.local", ".env.ts", ".env.secrets.ts", ".env.example.local", ".env.local.example.bak",
+            "secrets.ts", "secrets.go", "secrets.md", "app.secrets.ts", "secrets.test.ts",
+            ".env.local.example", ".env.production.sample", ".env.test.template", ".env.local.dist",
+        )
+        for (file in secretFiles) {
+            assertTrue(file, SecretFiles.isSecretFile(file))
+            assertTrue(file, SecretFiles.isSecretFile("C:\\work\\app\\src\\$file"))
+        }
+        for (file in secretFiles) {
+            myFixture.configureByText(file, "key=AKIA4HPQ7XZ2R6TWLJ3N")
+            assertTrue(file, myFixture.doHighlighting().none { it.description?.contains("Clotr") == true })
+        }
+        for ((file, text) in listOf(
+            "secrets.ts" to "type Login = { token: Buffer; password: Uint8Array; pin: string }\n",
+            ".env.local.example" to "API_KEY=paste_here\nJWT_SECRET=fill_in_here\nDB_PASSWORD=not_set\t# yours\n",
+        )) {
+            myFixture.configureByText(file, text)
+            assertTrue(file, myFixture.doHighlighting().none { it.description?.contains("Clotr") == true })
+        }
+    }
+
+    fun testGitIgnoredSecretFileStaysQuietWithoutANote() {
+        val root = Path.of(project.basePath!!)
+        Files.createDirectories(root)
+        Files.writeString(root.resolve(".gitignore"), "secrets.json\n")
+        val service = project.getService(ClotrProjectService::class.java)
+        assertTrue(service.isIgnoredByGit("secrets.json", root))
+        assertFalse(service.shouldShowSecretNote(false, service.isIgnoredByGit("secrets.json", root)))
+        myFixture.configureByText("secrets.json", "{\"key\": \"AKIA4HPQ7XZ2R6TWLJ3N\"}")
+        assertTrue(myFixture.doHighlighting().none { it.description?.contains("Clotr") == true })
+        Files.writeString(root.resolve(".gitignore"), "")
+    }
+
+    // Clotr doesn't read a file named like secrets, so the offer is all there is.
+    fun testAFileOnlyNamedLikeSecretsIsOfferedForGitignore() {
+        val root = Path.of(project.basePath!!)
+        Files.createDirectories(root)
+        val notes = mutableListOf<String>()
+        project.messageBus.connect(testRootDisposable).subscribe(
+            Notifications.TOPIC,
+            object : Notifications {
+                override fun notify(notification: Notification) {
+                    notes += notification.content
+                }
+            },
+        )
+        val local = ApplicationManager.getApplication().getService(ClotrLocalState::class.java).project(project.locationHash)
+        val shownBefore = local.secretNoteShown
+        try {
+            for ((file, isOffered) in listOf("secrets.ts" to true, ".env.local.example" to true, "main.ts" to false)) {
+                local.secretNoteShown = false
+                notes.clear()
+                Files.writeString(root.resolve(file), "export const jwtSigningKey = \"q7Rm2VxKs9JpWfTn3YhB\";\n")
+                val virtual = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(root.resolve(file))!!
+                myFixture.configureFromExistingVirtualFile(virtual)
+                // The file is outside the test project's sources, where the IDE wouldn't start the check itself.
+                val holder = ProblemsHolder(InspectionManager.getInstance(project), myFixture.file, true)
+                ClotrInspection().buildVisitor(holder, true).visitFile(myFixture.file)
+                PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+                assertEquals(file, isOffered, ClotrBundle.message("secret.note") in notes)
+            }
+        } finally {
+            local.secretNoteShown = shownBefore
+            for (file in listOf("secrets.ts", ".env.local.example", "main.ts")) Files.deleteIfExists(root.resolve(file))
+        }
     }
 
     fun testServiceAccountMarkerOnlyMakesWholeJsonKeyFileSecret() {
@@ -536,6 +613,29 @@ class ClotrInspectionTest : BasePlatformTestCase() {
         val kind = project.getService(ClotrProjectService::class.java).engine.check(text).single().name
         assertEquals(copies(text, "/bot$token/", token), warned(text, kind))
     }
+
+    fun testEveryCopyOfACardCodeKeepsItsWarning() {
+        for (label in listOf("password", "PIN", "2FA", "MFA", "PW", "token")) {
+            val text = "cvv: 4821\n$label: 4821\n"
+            assertEquals(label, copies(text, ": 4821", "4821"), cardCodes(text))
+        }
+        val twoLines = "cvv: 123\nsecurity\ncode:\n123\n"
+        assertEquals(copies(twoLines, ": 123", "123") + copies(twoLines, "\n123\n", "123"), cardCodes(twoLines))
+    }
+
+    fun testOtherRepeatedValuesKeepEveryWarning() {
+        val card = "4111 1111 1111 1111"
+        val cards = "card $card\nagain $card\n"
+        assertEquals(copies(cards, card, card), warned(cards, "Credit Card Number"))
+        val key = "AKIA4HPQ7XZ2R6TWLJ3N"
+        val keys = "first = $key\nsecond = $key\n"
+        assertEquals(copies(keys, key, key), warned(keys, "AWS Access Key"))
+        val password = "hunter2Blue9"
+        val passwords = "password = \"$password\"\nprint(\"\\n$password\")\nurl = \"?q=%3D$password\"\n"
+        assertEquals(copies(passwords, "= \"$password", password), warned(passwords, "Password or Secret"))
+    }
+
+    private fun cardCodes(text: String) = warned(text, "Card Security Code")
 
     /** Where `value` sits in each copy of `around` in the text. */
     private fun copies(text: String, around: String, value: String): List<Pair<Int, Int>> {

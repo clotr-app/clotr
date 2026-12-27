@@ -1,11 +1,11 @@
 "use strict";
 /* global require, module */
 
-const fs = require("fs");
 const path = require("path");
 const { isSecretFile } = require("../secret-files.js");
 const { runReadOnlyGit } = require("./read-only-git.js");
 const { secretOperandOpened } = require("./opened-file-check.js");
+const { unseenLocation, resolvedPath, statsAt } = require("../path-forms/windows-paths.js");
 
 // ---------- Git and gh commands that print a file ----------
 
@@ -33,7 +33,7 @@ function secretInGitOrGh(name, words, cwd, shellGlobs) {
   let at = 0;
   let folder = cwd;
   while (at < values.length && values[at].startsWith("-")) {
-    if (values[at] === "-C" && values[at + 1] !== undefined) folder = path.resolve(folder, values[at + 1]);
+    if (values[at] === "-C" && values[at + 1] !== undefined) folder = resolvedPath(values[at + 1], folder);
     at += GIT_VALUED.test(values[at]) ? 2 : 1;
   }
   const command = values[at];
@@ -189,6 +189,9 @@ function savedMap(budget, name) {
 // What gitGrepSecret answers, worked out once.
 function gitGrepAnswer(args, folder, cwd, shellGlobs) {
   const grep = gitGrepWords(args, folder);
+  if (unseenLocation(".", folder)) return folderWildcard(folder);
+  // Git refuses a path outside its repository, so given one on another computer it searches nothing.
+  if ([...grep.pathspecs, ...grep.commits].some((word) => unseenLocation(word, folder))) return null;
   const deadline = shellGlobs.budget?.checkDeadline ?? Date.now() + GIT_LIST_MOST_MS;
   const place = { folder, cwd, budget: shellGlobs.budget };
   const secrets =
@@ -197,6 +200,11 @@ function gitGrepAnswer(args, folder, cwd, shellGlobs) {
       : listedSecrets(grep, place, deadline);
   if (!secrets || secrets.length === 0) return null;
   return secretWithMatch(grep, secrets, place, deadline);
+}
+
+// Every file in a folder Guard may not look at (see unseenLocation), as a reader's wildcard would name them.
+function folderWildcard(folder) {
+  return /[\\/]$/.test(folder) ? `${folder}*` : `${folder}/*`;
 }
 
 // The secret files among those Git lists from its index, or from the folder with `--untracked` or
@@ -232,9 +240,10 @@ function committedSecrets(grep, place, deadline) {
 }
 
 // The first of `secrets` Git finds the pattern in, or null when it finds it in none. A command that would
-// start a program isn't run here, so any secret file it searches counts.
+// start a program isn't run here, nor one whose pattern file is on another computer, so any secret file it
+// searches counts.
 function secretWithMatch(grep, secrets, place, deadline) {
-  if (grep.startsProgram) return secrets[0];
+  if (grep.startsProgram || grep.patternFiles.some((file) => unseenLocation(file, place.folder))) return secrets[0];
   const named = secrets.length <= SECRET_FILES_NAMED_MOST;
   const askArgs = ["grep", "-l", "-z", "--no-textconv", "--no-color", ...grep.searchWords, "--"];
   askArgs.push(...(named ? secrets : searchedForSecrets(grep, secrets)));
@@ -289,6 +298,7 @@ function gitGrepWords(args, folder) {
   let startsProgram = false;
   let cached = false;
   const commits = [];
+  const patternFiles = [];
   for (let at = 0; at < args.length; at += 1) {
     const value = args[at];
     if (!onlyPaths && grepOptionStartsProgram(value)) startsProgram = true;
@@ -303,12 +313,14 @@ function gitGrepWords(args, folder) {
     if (value === "--") continue;
     if (value === "-e" || value === "-f" || GREP_VALUED.test(value)) {
       if (value === "-e" || value === "-f") patternGiven = true;
+      if (value === "-f") patternFiles.push(args[at + 1] ?? "");
       searchWords.push(value, args[at + 1] ?? "");
       at += 1;
       continue;
     }
     if (value.startsWith("-")) {
       if (!GREP_LEFT_OUT.test(value)) searchWords.push(value);
+      patternFiles.push(gluedPatternFile(value));
       continue;
     }
     if (!patternGiven) {
@@ -325,7 +337,12 @@ function gitGrepWords(args, folder) {
     searchWords.push(value);
     commits.push(value);
   }
-  return { pathspecs, untracked, noIndex, cached, commits, searchWords, startsProgram };
+  return { pathspecs, untracked, noIndex, cached, commits, searchWords, startsProgram, patternFiles };
+}
+
+// The pattern file glued to grep's `-f` (`-flist`, `-iflist`), or "" for any other option word.
+function gluedPatternFile(value) {
+  return /^-[^-efABCm]*f([\s\S]*)$/.exec(value)?.[1] ?? "";
 }
 
 // Whether `value` is the long option `name`, written in full or shortened to at least `shortest` letters.
@@ -354,7 +371,7 @@ function grepOptionStartsProgram(value) {
 
 // A pathspec names files when it has a wildcard or is on disk.
 function isFilePathspec(spec, folder) {
-  return /[*?[]/.test(spec) || fs.existsSync(path.resolve(folder, spec));
+  return /[*?[]/.test(spec) || statsAt(spec, folder) !== null;
 }
 
 module.exports = {
@@ -363,4 +380,5 @@ module.exports = {
   runGitBefore,
   secretAmongListed,
   secretInGitOrGh,
+  folderWildcard,
 };

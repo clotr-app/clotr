@@ -6,12 +6,14 @@
 
 const { execFileSync } = require("child_process");
 
-// Commits that need no sign-off: the project's own account, whose code is already its own, and GitHub's bots, which
-// sign off under a different address than they commit with, or not at all. A commit is exempt only when its author
-// email is on this list *and* one of these accounts opened the pull request. Anyone can type someone else's email
-// into a commit, but GitHub itself records who opened a pull request, so a stranger's one never skips the check.
+// Commits that need no sign-off: the project's own account and its worker app, whose code is already the project's,
+// and GitHub's bots, which sign off under a different address than they commit with, or not at all. A commit is
+// exempt only when its author email is on this list *and* one of these accounts opened the pull request. Anyone can
+// type someone else's email into a commit, but GitHub itself records who opened a pull request, so a stranger's one
+// never skips the check.
 const EXEMPT = [
   { login: "BilliamBaSH", email: "250773794+BilliamBaSH@users.noreply.github.com" },
+  { login: "clotr-builder[bot]", email: "335206960+clotr-builder[bot]@users.noreply.github.com" },
   { login: "dependabot[bot]", email: "49699333+dependabot[bot]@users.noreply.github.com" },
   { login: "github-actions[bot]", email: "41898283+github-actions[bot]@users.noreply.github.com" },
 ];

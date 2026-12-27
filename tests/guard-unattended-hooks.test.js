@@ -54,8 +54,10 @@ function installedHooks(home) {
   return hooks;
 }
 
+// Runs a hook as Claude does: a command with args directly, and a whole line through sh.
 function runHook(hook, input, env) {
-  return spawnSync(hook.command, hook.args || [], { input: JSON.stringify(input), encoding: "utf8", env });
+  const [command, args] = hook.args ? [hook.command, hook.args] : ["/bin/sh", ["-c", hook.command]];
+  return spawnSync(command, args, { input: JSON.stringify(input), encoding: "utf8", env });
 }
 
 function hookEnv(home, extra = {}) {

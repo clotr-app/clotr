@@ -21,8 +21,9 @@ const { networkMountPointOf, networkPathAnswers } = require("../path-forms/netwo
 const { hookDeadline, inspectText } = require("../text-checks/check-text.js");
 const { shellWalkBudget, checkShellDeadline, ShellCheckTooLong } = require("../check-budget.js");
 const { secretByName, isSecretOperand, isSecretPath } = require("../secret-paths/secret-path-check.js");
+const { isPlainLookalike, ordinarilyNamed } = require("../secret-paths/secret-lookalikes.js");
 const { decodeText } = require("../text-checks/text-decode.js");
-const { clotrIgnoreFor } = require("../git-repository.js");
+const { clotrIgnoreOnce } = require("../git-repository.js");
 const {
   TOOL_ARGS_MAX_DEPTH,
   MANY_FILE_READS,
@@ -31,6 +32,7 @@ const {
   addOnFileRead,
   namedReadPaths,
 } = require("./file-read-tools.js");
+const { onlyMentionsPassword } = require("./password-mentions.js");
 
 // ---------- Reading the hook's event ----------
 
@@ -137,6 +139,7 @@ const READ_NAMES = new Set([
 const SEARCH_NAMES = new Set([
   "grep",
   "search_files",
+  "search_codebase",
   "search_file_content",
   "grep_search",
   "read_many_files",
@@ -197,8 +200,8 @@ function inspectNamedFiles(tool, event, invocation, options, cwd) {
   const outcomes = [];
   const late = deadlineCheck(options);
   // A network mount that answered once is taken as answering for the rest of the call (see
-  // networkMountFor).
-  const each = { ...options, mountsAnswered: options.mountsAnswered || new Set() };
+  // networkMountFor), and so is Git's answer about a repository (see clotrIgnoreOnce).
+  const each = { ...options, mountsAnswered: options.mountsAnswered || new Set(), ignoresAsked: new Map() };
   for (const { reading, quiet } of readings) {
     if (late()) return { action: "block", unfinished: true, location: reading };
     const one = { ...invocation, byName: invocation.byName || quiet };
@@ -282,13 +285,21 @@ function inspectFileRead(tool, event, invocation, options, cwd, requestedPath) {
   const located = locateRead(read);
   if (located.outcome) return located.outcome;
   const taken = takeReads(read, located);
-  if (taken.outcome) return taken.outcome;
-  return checkReadTexts(read, located, taken.reads);
+  if (taken.outcome) return read.lookalike ? secret : taken.outcome;
+  const outcome = checkReadTexts(read, located, taken.reads);
+  // A lookalike Guard couldn't look through keeps the name rule.
+  const lookedThrough = !outcome.skipped && !outcome.internalError && !outcome.partial;
+  return read.lookalike && outcome.action === "allow" && !lookedThrough ? secret : outcome;
+}
+
+function isClaudesOwnRead({ tool, invocation }) {
+  return tool === "claude" && !invocation.addOn && String(invocation.name).toLowerCase() === "read";
 }
 
 // Where a read opens: `opened`, the paths that can open the file, with `remote`, `wsl` and `filePath`; or an
 // `outcome` when its name already answers.
-function locateRead({ invocation, options, cwd, requestedPath, deadline, budget, secret, givenContent }) {
+function locateRead(read) {
+  const { invocation, options, cwd, requestedPath, deadline, budget, secret, givenContent } = read;
   // A path too long for the system to open, as written and resolved, opens nothing, so it's judged by its
   // name alone.
   const tooLong =
@@ -308,13 +319,18 @@ function locateRead({ invocation, options, cwd, requestedPath, deadline, budget,
     }
     options.mountsAnswered?.add(mount.point);
   }
+  // Claude's own Read judges a file only named like a secret one by an ordinary name, and by its text once it's
+  // read. A password made of plain words isn't found in the text, so every other assistant's read, and an add-on's,
+  // keeps the name rule.
+  read.lookalike = isClaudesOwnRead(read) && isPlainLookalike(requestedPath, cwd);
+  const judged = (value) => (read.lookalike ? ordinarilyNamed(value) : value);
   // The paths that can open the file, each read (see below): a path Windows tidies may open only as what it
   // opens.
   let opened;
   try {
     const named = tooLong
       ? secretByName(requestedPath, cwd, budget)
-      : isSecretOperand(requestedPath, cwd, undefined, budget);
+      : isSecretOperand(judged(requestedPath), cwd, undefined, budget);
     if (named) return { outcome: secret };
     opened = remoteDrivePaths(requestedPath, cwd, budget, remote && !tooLong);
     if (opened.length) remote = false;
@@ -323,7 +339,7 @@ function locateRead({ invocation, options, cwd, requestedPath, deadline, budget,
         return { outcome: invocation.byName ? { action: "allow" } : { action: "allow", internalError: true } };
       }
       if (wsl) opened = [wsl];
-      else if (!remote && isSecretOperand(filePath, cwd, undefined, budget)) return { outcome: secret };
+      else if (!remote && isSecretOperand(judged(filePath), cwd, undefined, budget)) return { outcome: secret };
       else opened = remote ? [] : [filePath, ...(windowsTidiedPaths(filePath, cwd) || [])];
     }
     if (budget) checkShellDeadline(budget);
@@ -442,7 +458,7 @@ function checkReadTexts(read, { remote, wsl }, reads) {
       const textIsSecret =
         remote || wsl
           ? isSecretFile(requestedPath, item.text)
-          : isSecretPath(item.filePath, item.text, cwd, { budget });
+          : isSecretPath(read.lookalike ? ordinarilyNamed(item.filePath) : item.filePath, item.text, cwd, { budget });
       if (textIsSecret) return secret;
     }
   } catch (error) {
@@ -452,10 +468,10 @@ function checkReadTexts(read, { remote, wsl }, reads) {
   if (glance) return { action: "allow" };
   const outcomes = texts.map((item) => {
     const ignoreFolder = remote || wsl ? null : path.dirname(item.filePath);
-    const ignore = clotrIgnoreFor(ignoreFolder, options.cwd || process.cwd());
+    const ignoreFolders = [ignoreFolder, options.cwd || process.cwd()];
     const outcome = inspectText(tool, item.text, {
       ...options,
-      cwd: ignore.root || options.cwd || process.cwd(),
+      repositoryIgnoreFile: clotrIgnoreOnce(ignoreFolders, options.ignoresAsked),
       key: "read",
       repeatValue: item.filePath,
       // The assistant, not the person, would make a second read, so a read never passes by repeating it.
@@ -627,10 +643,19 @@ function inspectTool(tool, event, options = {}) {
     if (leaves === null) return { action: "block", unfinished: true };
     const asWritten = inspectText(tool, leaves.join("\n"), checkOptions);
     if (asWritten.action !== "allow" || asWritten.internalError) return withRead(asWritten);
-    return withRead(inspectText(tool, JSON.stringify(args), checkOptions));
+    // Read together, one setting's words can take the next setting as a password (see password-mentions).
+    const together = inspectText(tool, JSON.stringify(args), checkOptions);
+    if (foundOnlyPasswords(together) && onlyMentionsPassword(args)) return withRead({ action: "allow" });
+    return withRead(together);
   } catch {
     return { action: "block", failed: true };
   }
+}
+
+// Whether a check finished and stopped the text for passwords alone.
+function foundOnlyPasswords(outcome) {
+  if (outcome.action !== "block" || outcome.unfinished || outcome.failed) return false;
+  return outcome.findings.every((finding) => finding.kind === "password");
 }
 
 // Every string in a tool call's arguments, keys included, in order; null when they nest past

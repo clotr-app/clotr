@@ -2,6 +2,33 @@
 
 What changed in each version of Clotr for VS Code, Cursor, Windsurf and VSCodium.
 
+## 0.3.5 (2026-12-27)
+
+Known issue: some sentences and code about a password still get a mark, like "the password was rejected" or
+`const token = parts[1];`. 0.3.4 marks them too.
+
+Known issue: Guard still stops a search that only names a secret file, like `grep -rn ".env" src`, and a wildcard after a
+`cd`, like `cd src && cat *.ts`, as in 0.3.4.
+
+Known issue: the newest Windsurf, now called Devin Desktop, may not load Guard's hooks. Its docs name other hook files
+than the ones setup writes, and I haven't tried it there yet.
+
+- The engine is 1.6.7, up from 1.6.6. Rust files get far fewer false marks, since a type like
+  `token: Option<Token>` stays quiet. So do some names and paths in other code, years, prices, product numbers and
+  everyday phrases. A password after its type in Rust, like `const PASSWORD: &str = "Mapleriver7"`, gets a mark.
+- After an update, Clotr finds and repairs its old Guard hooks when VS Code can find Node.js 20 or newer. Started from
+  the Dock or the Start menu it could miss them, and Guard then stopped checking without a word. The list for removing
+  Guard hooks shows every assistant that's set up, too.
+- Guard is now 0.1.7. Claude Code, and commands your assistant runs, can open files that are only named like secrets,
+  such as `secrets.ts` or `.env.local.example`. Writing to `.env` with `cat .env.example > .env` goes through. Reading
+  `.env` still stops.
+- Claude Code's hook no longer has only a shell as its command, which another tool could have started with your prompt
+  as its input.
+- If the Guard you installed with npm is older than 0.1.7, setting up Guard and the repair after an update use the one in
+  this extension.
+
+What gets quieter, and every other change, is in `apps/vscode/docs/0.3.5-details.md` in the repo.
+
 ## 0.3.4 (2026-12-21)
 
 Known issue: in Claude Code, a background job's finish notice that quotes a test title after a key label, like

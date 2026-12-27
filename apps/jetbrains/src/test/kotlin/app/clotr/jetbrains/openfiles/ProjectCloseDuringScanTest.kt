@@ -7,8 +7,6 @@ import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import java.nio.file.Files
-import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -93,12 +91,10 @@ class ProjectCloseDuringScanTest : BasePlatformTestCase() {
     }
 
     private fun bigText(bytes: Int): String {
-        val sample = Path.of(System.getProperty("clotr.projectDirectory"), "sample", "weather-bot", "weather_bot")
-        val source = Files.readString(sample.resolve("main.py")) + Files.readString(sample.resolve("settings.py"))
         val text = StringBuilder()
         var copy = 0
         while (text.length < bytes) {
-            text.append(source.replace(Regex("""def (\w+)""")) { "def ${it.groupValues[1]}_close_$copy" })
+            text.append(SAMPLE_BOT.replace(Regex("""def (\w+)""")) { "def ${it.groupValues[1]}_close_$copy" })
             copy++
         }
         return text.substring(0, bytes)

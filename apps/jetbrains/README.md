@@ -1,6 +1,9 @@
 # Clotr for JetBrains IDEs
 
-Version 0.1.5.
+Version 0.1.6.
+
+For now this plugin gets security fixes and fixes for serious problems. New work goes into
+[Clotr Guard](https://github.com/clotr-app/clotr/tree/main/apps/guard#readme), which the plugin can set up for you.
 
 After you install Clotr, it flags credentials in open files as you edit.
 Credential checks are on by default, and card, card security code, gift card and bank numbers are checked with them.
@@ -20,7 +23,9 @@ file do not skip files. Use **File patterns to skip** in Clotr settings for deli
 shared secret-file list, `.env` and friends) stay silent in the editor.
 
 Use **Clotr: Set up or remove Guard** from the Tools menu or Clotr settings to configure Clotr Guard for Claude Code,
-Cursor, Gemini CLI, Codex CLI or Windsurf. Guard checks prompts and file reads. Setup runs Guard and Git in the
+Cursor, Gemini CLI or Codex CLI. Guard checks prompts, and file reads too in all of them but Codex CLI. In Codex CLI,
+trust the new hook with `/hooks` before you count on it. The dialog also lists Antigravity, and Windsurf, whose hooks haven't been
+confirmed in Devin Desktop, its new name. Setup runs Guard and Git in the
 project's folder, so use it only in a project you trust.
 
 Clotr runs the Guard you point it to and never a copy that sits inside the open project. It uses the file chosen under

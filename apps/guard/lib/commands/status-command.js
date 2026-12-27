@@ -58,7 +58,7 @@ function hookStatus(tool, { home, cwd, platform, guardRoot, node }) {
     nodeExists: typeof hook.node === "string" && fs.existsSync(hook.node),
     minimum: hook.minimum,
     includePersonalDetails: hook.includePersonalDetails,
-    current: hook.script === guardScript && hook.node === node,
+    current: hook.script === guardScript && hook.node === node && hook.todaysShape,
   }));
   return { file, fileExists: fs.existsSync(file), error, entries };
 }
@@ -133,10 +133,14 @@ const STATE_WORDS = {
   error: "can't read its settings",
 };
 
+const OLD_HOOKS_WORDS = "from an older Guard or Node, so run setup again";
+
 function printStatusLines(status) {
   for (const { tool, state, hooks, mcp } of status.tools) {
     const parts = [STATE_WORDS[state]];
     if (hooks?.entries.length) parts.push("hooks on");
+    // The words for "partly set up" say nothing about old hooks, so they get their own.
+    if (state === "partly-set-up" && hooks?.entries.some(needsRefresh)) parts.push(OLD_HOOKS_WORDS);
     if (mcp?.entry?.ours) parts.push("MCP on");
     if (mcp?.entry && !mcp.entry.ours) parts.push("your own clotr MCP entry, left as it is");
     console.log(`${tool}: ${parts.join(", ")}`);

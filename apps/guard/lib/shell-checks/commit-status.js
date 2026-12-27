@@ -7,6 +7,7 @@ const path = require("path");
 const { createHash } = require("crypto");
 const { SHELL_RIPGREP_MAX_BUFFER } = require("../limits-and-messages.js");
 const { runGitBefore } = require("./git-and-gh-reads.js");
+const { isDirectoryTarget, readSmallFile, realPathAt, unseenLocation } = require("../path-forms/windows-paths.js");
 
 // Git's pathspecs narrow the listing. The file-name rules still decide each result.
 const SECRET_SPECS = [
@@ -18,26 +19,36 @@ const SECRET_SPECS = [
   "**/*[:\\\\]*",
 ].map((pattern) => `:(glob,icase,top)${pattern}`);
 
+// The most of a `.git` or `commondir` file read here. Each holds one path.
+const GIT_POINTER_MOST = 64 * 1024;
+
+// The folder a `.git` file points to, as it's written there, or null when `root` has no such file.
+function gitPointer(root) {
+  return /^gitdir: ([\s\S]*)$/.exec(readSmallFile(".git", root, GIT_POINTER_MOST)?.trimEnd() ?? "")?.[1] ?? null;
+}
+
+// The top of the repository `folder` is in, or null for none, or for one that keeps its files on another
+// computer.
 function gitFolder(folder) {
-  let root = fs.realpathSync(folder);
-  for (;;) {
-    const dotGit = path.join(root, ".git");
-    const stat = fs.statSync(dotGit, { throwIfNoEntry: false });
-    if (stat?.isDirectory()) return root;
-    if (stat?.isFile() && /^gitdir: /.test(fs.readFileSync(dotGit, "utf8"))) return root;
+  let root = realPathAt(folder);
+  while (root !== null) {
+    if (isDirectoryTarget(".git", root)) return root;
+    const pointer = gitPointer(root);
+    if (pointer !== null) return unseenLocation(pointer, root) ? null : root;
     const parent = path.dirname(root);
     if (root === parent) return null;
     root = parent;
   }
+  return null;
 }
 
 function gitDirectories(root) {
   const dotGit = path.join(root, ".git");
-  if (fs.statSync(dotGit).isDirectory()) return { gitDir: dotGit, common: dotGit };
-  const gitDir = path.resolve(root, fs.readFileSync(dotGit, "utf8").trimEnd().slice("gitdir: ".length));
-  const link = path.join(gitDir, "commondir");
-  const common = fs.existsSync(link) ? path.resolve(gitDir, fs.readFileSync(link, "utf8").trimEnd()) : gitDir;
-  return { gitDir, common };
+  if (isDirectoryTarget(dotGit, root)) return { gitDir: dotGit, common: dotGit };
+  const gitDir = path.resolve(root, gitPointer(root));
+  const shared = readSmallFile("commondir", gitDir, GIT_POINTER_MOST)?.trimEnd();
+  if (shared && unseenLocation(shared, gitDir)) throw new Error("Git's own folder is on another computer");
+  return { gitDir, common: shared ? path.resolve(gitDir, shared) : gitDir };
 }
 
 function shareIfPresent(from, to) {

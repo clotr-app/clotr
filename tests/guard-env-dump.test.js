@@ -841,3 +841,291 @@ for (const name of KEY_NAMES_THAT_STOP) {
   test(`a KEY name that holds a key is stopped: ${name}`, (t) =>
     assertVariableStopped("Bash", `printenv ${name}`, withMadeUpKey(t), SECRET_VARIABLE));
 }
+
+// ---------- Asking about a variable ----------
+
+const START_WITH_ENV = "require('child_process').spawnSync";
+
+// Commands close to a harmless question that still print values.
+const VALUES_PRINTED = [
+  ["Bash", "env | sort"],
+  ["Bash", "env | cut -d= -f1"],
+  ["Bash", "env | grep AWS"],
+  ["Bash", "env | tee out.txt | wc -l"],
+  ["Bash", "env > e.txt | wc -l"],
+  ["Bash", "env | grep -e -c"],
+  ["Bash", "env | grep -A c"],
+  ["Bash", "env | wc --files0-from=-"],
+  ["Bash", "true | env"],
+  ["Bash", "env | wc -l && env"],
+  ["Bash", "env | grep -q . && printenv"],
+  ["Bash", "env; true | wc -l"],
+  ["cursor", "env | sort | wc -l"],
+  ["PowerShell", "Get-ChildItem Env: | Select-Object Name,Value"],
+  ["PowerShell", "Get-ChildItem Env: | Select-Object Name, Value"],
+  ["PowerShell", "Get-ChildItem Env: | Select-Object Name -ExpandProperty Value"],
+  ["PowerShell", "Get-ChildItem Env: | Select-Object *"],
+  ["PowerShell", "gci env: | select Name | % { [Environment]::GetEnvironmentVariable($_.Name) }"],
+  ["PowerShell", "gci env: | select Name; gci env:"],
+  ["PowerShell", 'gci env: | select -ExpandProperty Name | & { process { gc "env:$_" } }'],
+  ["Bash", "echo x | grep -c foo $(env)"],
+  ["Bash", "env | grep -c foo $(env)"],
+  ["Bash", "echo x | wc -l $(env)"],
+  ["Bash", "env\n| wc -l"],
+];
+
+// PowerShell loops that take a list of names and look each value up.
+const NAMES_LOOKED_UP = [
+  'Get-ChildItem Env: | Select-Object Name | ForEach-Object { "$($_.Name)=$((Get-Item "Env:$($_.Name)").Value)" }',
+  'gci env: | select Name | % { gc "env:$($_.Name)" }',
+  'gci env: | select Name | % { $n = $_.Name; Write-Host $n; gc ("env:" + $n) }',
+  'gci env: | Select Name | ForEach-Object { (gi "env:$($_.Name)").Value }',
+  'gci env: | select Name |\n  % { gc ("env:" + $_.Name) }',
+  'gci env: | select Name\n| % { gc ("env:" + $_.Name) }',
+  'gci env: | select Name | sort Name | % { gc ("env:" + $_.Name) }',
+  'Get-ChildItem Env: | Select-Object -ExpandProperty Name | ForEach-Object { Write-Host $_ (Get-Content ("Env:" + $_)) }',
+  "Get-ChildItem Env: | Select-Object -ExpandProperty Name | ForEach-Object { Write-Host $_ (Get-Content (Join-Path Env: $_)) }",
+  'foreach ($n in (gci env: | select -ExpandProperty Name)) { gc ("env:" + $n) }',
+  '(gci env: | select Name).Name | % { gc ("env:" + $_) }',
+  '& { gci env: | select -ExpandProperty Name } | % { gc ("env:" + $_) }',
+  'function names { gci env: | select -ExpandProperty Name }; names | % { gc ("env:" + $_) }',
+  '$names = gci env: | select -ExpandProperty Name; $names | % { gc ("env:" + $_) }',
+  "pwsh -c 'gci env: | select -ExpandProperty Name' | % { gc (\"env:\" + $_) }",
+  "$names = iex 'gci env: | select -ExpandProperty Name'; $names | % { gc (\"env:\" + $_) }",
+].map((command) => ["PowerShell", command]);
+
+// A dump in text that a shell runs, after a pipe or in cmd's capitals.
+const DUMP_IN_SHELL_TEXT = [
+  ["Bash", "bash <<'EOF'\nenv\nEOF"],
+  ["Bash", "bash <<'EOF'\ncd /app; env\nEOF"],
+  ["Bash", "ssh host <<'EOF'\ncd /app && env\nEOF"],
+  ["Bash", "bash <<EOF\nls | env\nEOF"],
+  ["Bash", "cat <<EOF | bash\nls | env\nEOF"],
+  ["Bash", "cat <<EOF | sudo sh\nls | set\nEOF"],
+  ["Bash", "bash < <(cat <<EOF\nls | env\nEOF\n)"],
+  ["Bash", "bash -c '\nls | env\n'"],
+  ["Bash", "sudo -i <<EOF\nls | env\nEOF"],
+  ["Bash", "docker exec -i app sh <<EOF\nls | env\nEOF"],
+  ["Bash", "cat > r.sh <<EOF\nls | env\nEOF\nsh r.sh"],
+  ["Bash", "cat > r.sh <<EOF\nls | env\nEOF\nchmod +x r.sh && ./r.sh"],
+  ["Bash", "x='\nls | env\n'\neval \"$x\""],
+  ["Bash", "cat > notes.md <<EOF\nfalse || env\nEOF"],
+  ["Bash", "cat <<EOF | sh -s $(true)\nls | env\nEOF"],
+  ["Bash", "cat <<EOF | tee $(echo a.txt) | sh\nls | env\nEOF"],
+  ["Bash", "cmd <<'EOF'\nSET\nEOF"],
+  ["Bash", "cat <<'EOF' | cmd\n@echo off\nSET\nEOF"],
+  ["Bash", "cat > r.bat <<'EOF'\nSET\nEOF\ncmd /c r.bat"],
+  ["Bash", "cmd /c SET"],
+  ["PowerShell", "cmd /c SET"],
+  ["PowerShell", "Set-Content r.cmd @'\nSET\n'@; .\\r.cmd"],
+];
+
+// Code that prints values, or that could, since it's more than one plain question.
+const VALUES_PRINTED_BY_CODE = [
+  ["Bash", 'python3 -c "import os; print(os.environ)"'],
+  ["Bash", 'python3 -c "import os\nfor k in os.environ: print(k, os.environ[k])"'],
+  ["Bash", "python3 -c \"import os; print('CI' in os.environ, os.environ)\""],
+  ["Bash", 'python3 -c "import os; print(os.environ.keys())"'],
+  ["Bash", 'python3 -c "import os; [print(k, os.getenv(k)) for k in sorted(os.environ)]"'],
+  ["Bash", 'python3 -c "import os; print(list(map(os.environ.get, sorted(os.environ))))"'],
+  ["Bash", "python3 -c \"import os,subprocess; subprocess.run(['env'], env=os.environ)\""],
+  ["Bash", "python3 -c \"import os,subprocess; subprocess.run(env=os.environ, args=['env'])\""],
+  ["Bash", "python3 -c \"import os,subprocess; subprocess.run(['bash','-c','x'], env={**os.environ})\""],
+  ["Bash", 'python3 -c "import os,subprocess; print(dict(env=os.environ))"'],
+  ["Bash", 'node -e "console.log(process.env)"'],
+  ["Bash", 'node -e "console.log({...process.env})"'],
+  ["Bash", 'node -e "Object.keys(process.env).forEach(k=>console.log(k,process.env[k]))"'],
+  ["Bash", 'node -e "Object.keys(process.env).forEach(k=>console.log(k,process.env?.[k]))"'],
+  ["Bash", "node -e \"const {env}=process; Object.keys(process.env).map(k=>console.log(env['A',k]))\""],
+  ["Bash", "node -e \"console.log('CI' in process.env, process.env)\""],
+  ["Bash", "node -e \"console.log('CI' in process.env, process.env.API_TOKEN)\""],
+  ["Bash", "python3 -c \"import os; print('CI' in os.environ, os.environ['API_TOKEN'])\""],
+  ["Bash", "python3 -c \"import os; print('CI' in os.environ, os.getenv('API_TOKEN'))\""],
+  ["Bash", "node -e \"const {env}=process; console.log('CI' in process.env, env)\""],
+  ["Bash", 'node -e "const {env}=process; console.log(Object.keys(process.env), env)"'],
+  ["Bash", 'node -e "const p=process; console.log(Object.keys(process.env).length, p.env)"'],
+  ["Bash", 'node -e "console.log(Object.entries(process.env))"'],
+  ["Bash", 'node -e "const e=process.env; console.log(Object.keys(e).map(k=>e[k]))"'],
+  ["Bash", 'node -e "console.log({env:{...process.env}})"'],
+  ["Bash", "node -e \"require('child_process'); console.log({env:{...process.env}})\""],
+  ["Bash", `node -e "${START_WITH_ENV}('env', {env:{...process.env}, stdio:'inherit'})"`],
+  ["Bash", `node -e "${START_WITH_ENV}('/usr/bin/env', [], {env:{...process.env}, stdio:'inherit'})"`],
+  ["Bash", `node -e "${START_WITH_ENV}('sudo', ['printenv'], {env:{...process.env}})"`],
+  ["Bash", `node -e "${START_WITH_ENV}('bash', ['x.sh'], {env:{...process.env}})"`],
+  ["Bash", `node -e "${START_WITH_ENV}(name, [], {env:{...process.env}})"`],
+  ["Bash", `node -e "${START_WITH_ENV}('npm', [JSON.stringify({...process.env})], {env:{...process.env}})"`],
+  ["Bash", `node -e "${START_WITH_ENV}('node', ['-p','process.env'], {env:{...process.env}})"`],
+  ["Bash", `node -e "${START_WITH_ENV}('ruby', ['-e','p ENV.to_h'], {env:{...process.env}})"`],
+  ["Bash", `node -e "${START_WITH_ENV}('php', ['-r','print_r(getenv());'], {env:{...process.env}})"`],
+  ["Bash", `node -e '${START_WITH_ENV.replaceAll("'", '"')}("echo $API_KEY", {shell:true, env:{...process.env}})'`],
+  ["Bash", `node -e "${START_WITH_ENV}('python3', ['-c','import os;print(os.environ)'], {env:{...process.env}})"`],
+  ["Bash", "node -e \"require('child_process').execSync('npm test && env', {env:{...process.env}})\""],
+  ["Bash", `node -e "${START_WITH_ENV}('jq', ['-n','env.API_KEY'], {env:{...process.env}})"`],
+];
+
+// A question about a variable, or a list or count of names, beside something else that shows a value.
+const QUESTION_BESIDE_A_VALUE = [
+  `python3 -c "import os; print(os.environ['REDIS_URL'] if 'REDIS_URL' in os.environ else 'not set')"`,
+  `python3 -c "import os; print('CI' in os.environ, os.environ.get('SERVICE_URL'))"`,
+  `python3 -c "import os; print('CI' in os.environ); os.system('env')"`,
+  `python3 -c "import os; print(sorted(os.environ), open('config.json').read())"`,
+  `python3 -c "import os; print('CI' in os.environ, f'{os.environ}')"`,
+  `python3 -c "import os,subprocess; subprocess.run('echo %API_KEY%', shell=True, env=os.environ)"`,
+  `node -e "if ('MONGODB_URI' in process.env) console.log(process.env.MONGODB_URI)"`,
+  `node -e "console.log('CI' in process.env); console.log(require('child_process').execSync('env').toString())"`,
+  `node -e "console.log('CI' in process.env, '$SERVICE_URL')"`,
+  `node -e "console.log(Object.keys(process.env).length, require('dotenv').config().parsed)"`,
+  `node -e "${START_WITH_ENV}('npm', ['test'], {env:{...process.env}}); console.log(process.env.MONGODB_URI)"`,
+  `node -e "require('child_process').execSync('echo %OPENAI_API_KEY%', {env:{...process.env}, stdio:'inherit'})"`,
+  // Node's error names the value: Cannot use 'in' operator to search for 'x' in <the value>.
+  `node -e "console.log(Object.keys(process.env).length, 'x' in process.env.key)"`,
+  `node -e "console.log(Object.keys(process.env).length, 'x' in process.env?.key)"`,
+  `node -e "const k = {'exec': console.log}; k.exec('npm', {env: process.env})"`,
+].map((command) => ["Bash", command]);
+
+// A list of names from code, with something else in the command that could look each one up.
+const NAMES_FROM_CODE_LOOKED_UP = [
+  ["Bash", `for k in $(node -p "Object.keys(process.env).join(' ')"); do echo "\${!k}"; done`],
+  ["Bash", `python3 -c "import os; print(' '.join(sorted(os.environ)))" | xargs -n1 sh -c 'printenv $0'`],
+  ["Bash", `bash <<EOF\nfor k in $(node -p "Object.keys(process.env).join(' ')"); do printenv $k; done\nEOF`],
+  ["PowerShell", '$names = node -p "Object.keys(process.env)"; $names | % { gc ("env:" + $_) }'],
+];
+
+// A PowerShell variable holding a dump's name, then something that runs it.
+const RUN_FROM_A_VARIABLE = [
+  "$x = & 'env'",
+  "$out = env",
+  "$mode = 'set'; & $mode",
+  "$cmd = 'env'; Invoke-Expression -Command $cmd",
+  "$cmd = 'env'; docker exec app sh -c $cmd",
+  "$cmd = 'env'; bash -c \"cd app; $cmd\"",
+].map((command) => ["PowerShell", command]);
+
+// Written text close to a table row, a pattern, a C# property or an SQL update, with a line that a shell would
+// run as a dump. Who runs it isn't asked.
+const DUMP_IN_WRITTEN_TEXT = [
+  "ls | env",
+  "ls | env | sort",
+  "ls|env|sort",
+  "x=$(ls|env|sort)",
+  "(ls|env|sort)",
+  "time (ls|env|sort)",
+  "bash -c '(ls|env|sort)'",
+  "ls \\\n| env | sort |\nhead",
+  "| get | set |\nset",
+  "| get | printenv |",
+  "| env |",
+  "| a || env | b |",
+  "apt-get; set",
+  "kubectl get; set;",
+  "get; env",
+  "{ get; set; }; set",
+  "@echo off\nSET",
+  "@echo off\nSET\nPATH=x",
+  "CALL UPDATE db\nSET\ncd app",
+  "UPDATE db\nSET\ncd app",
+  "UPDATE users\nset\nname = 1",
+  "UPDATE users\nWHERE x\nSET\nname = 1",
+].flatMap((text) => [
+  ["Bash", `cat > notes.txt <<'EOF'\n${text}\nEOF`],
+  ["PowerShell", `Set-Content notes.txt @'\n${text}\n'@`],
+]);
+
+// The same text in a script that's then run.
+const DUMP_WRITTEN_THEN_RUN = [
+  ["PowerShell", "$t = @'\n@echo off\nSET\n'@\nSet-Content run.bat $t\n.\\run.bat"],
+  ["Bash", "cat <<EOF > deploy\nls | env\nEOF\nbash deploy"],
+  ["Bash", "f=run.bat; cat > $f <<EOF\nSET\nEOF\ncmd //c $f"],
+];
+
+for (const [shell, command] of [
+  ...VALUES_PRINTED,
+  ...NAMES_LOOKED_UP,
+  ...DUMP_IN_SHELL_TEXT,
+  ...DUMP_IN_WRITTEN_TEXT,
+  ...DUMP_WRITTEN_THEN_RUN,
+  ...RUN_FROM_A_VARIABLE,
+  ...VALUES_PRINTED_BY_CODE,
+  ...QUESTION_BESIDE_A_VALUE,
+  ...NAMES_FROM_CODE_LOOKED_UP,
+]) {
+  test(`values printed, so stopped, ${shell}: ${JSON.stringify(command)}`, (t) =>
+    assertStopped(shell, command, plainDir(t)));
+}
+// Written text where a dump's name can only be a word: a C# property, SQL's `SET` under its `UPDATE`, a table's
+// cell and a choice in a pattern.
+const WORDS_IN_WRITTEN_TEXT = [
+  "public string Name { get; set; }",
+  "public string Name\n{\n    get;\n    set;\n}",
+  "public string Name { private get; set; }",
+  "UPDATE users\nSET\n  name = 'x'\nWHERE id = 1;",
+  "UPDATE [dbo].[Users] AS u\nSET\n  [Name] = 'x';",
+  "| get | set |",
+  "| Verb | What |\n|---|---|\n| set | writes |\n| env | lists |",
+  "/^(get|set|delete)$/",
+  "const verbs = /(?:get|set|delete)/;",
+  "^/users/(get|env|export)/$",
+].flatMap((text) => [
+  ["Bash", `cat > notes.txt <<'EOF'\n${text}\nEOF`],
+  ["Bash", `bash <<'EOF'\n${text}\nEOF`],
+  ["PowerShell", `Set-Content notes.txt @'\n${text}\n'@`],
+  ["cursor", `cat > notes.txt <<'EOF'\n${text}\nEOF`],
+]);
+const WORDS_IN_AN_ARGUMENT = [
+  ["Bash", 'git commit -m "Add the table\n\n| get | set |\n"'],
+  ["Bash", "psql -c \"UPDATE users\nSET\n  name = 'x'\""],
+];
+
+// The environment counted or searched without printing a value, or listed by name.
+const ASKED_NOT_PRINTED = [
+  ["Bash", "env | grep -c AWS"],
+  ["Bash", "env | grep -q '^CI=' && echo set"],
+  ["Bash", "env | grep -iq '^ci='"],
+  ["Bash", "printenv | grep --count AWS"],
+  ["Bash", "env 2>/dev/null | wc -l"],
+  ["Bash", "env | wc -l"],
+  ["cursor", "env | wc -l"],
+  ["PowerShell", "Get-ChildItem Env: | Select-Object Name"],
+  ["PowerShell", "gci env: | select -Property Name"],
+  ["PowerShell", "gci env: | select -ExpandProperty Name"],
+  ["PowerShell", "gci env:AWS* | select Name"],
+  ["PowerShell", "cd app; gci env: | select Name; Test-Path Env:CI"],
+  ["Bash", "powershell -c 'gci env: | select Name'"],
+  ["Bash", "env | grep -c $(echo AWS)"],
+  ["PowerShell", "env\n| wc -l"],
+];
+
+// Code that asks whether a variable is set, lists the names, or hands the environment to a program it starts.
+const ASKED_BY_CODE = [
+  ["Bash", "python3 -c \"import os; print('OPENAI_API_KEY' in os.environ)\""],
+  ["Bash", "python3 -c \"import os; print('CI' not in os.environ)\""],
+  ["Bash", "python3 -c \"import os; print('set' if 'OPENAI_API_KEY' in os.environ else 'not set')\""],
+  ["Bash", "python3 -c \"import os; print('CI' in os.environ, os.environ.get('CI'), os.environ['PATH'])\""],
+  ["Bash", 'python3 -c "import os; print(len(os.environ))"'],
+  ["Bash", 'python3 -c "import os; print(sorted(os.environ))"'],
+  ["Bash", 'python3 -c "import os; print(list(os.environ.keys()))"'],
+  ["Bash", "python3 -c \"import os,subprocess; subprocess.run(['npm','test'], env={**os.environ,'CI':'1'})\""],
+  ["Bash", "python3 -c \"import os,subprocess; subprocess.run(['npm','test'], env=dict(os.environ, CI='1'))\""],
+  ["Bash", "python3 -c \"import os,subprocess; subprocess.run(['npm','test'], env=os.environ)\""],
+  ["Bash", "node -e \"console.log('CI' in process.env)\""],
+  ["Bash", "node -p \"'CI' in process.env\""],
+  ["Bash", "cd app && node -e \"console.log('OPENAI_API_KEY' in process.env ? 'set' : 'not set')\""],
+  ["Bash", "node -e \"console.log('CI' in process.env, process.env.NODE_ENV)\""],
+  ["Bash", 'node -e "console.log(Object.keys(process.env))"'],
+  ["Bash", "node -p \"Object.keys(process.env).filter((name) => name.startsWith('AWS')).length\""],
+  ["Bash", `node -e "${START_WITH_ENV}('npm',['test'],{env:{...process.env,CI:'1'}})"`],
+  ["Bash", `node -e "${START_WITH_ENV}('npm',['test'],{stdio:'inherit',env:{CI:'1',...process.env}})"`],
+  ["Bash", `node -e "${START_WITH_ENV}(process.execPath,['a.js'],{env:process.env})"`],
+  ["Bash", `node -e "${START_WITH_ENV}('npm',['test'],{env:{...process.env,PATH:process.env.PATH+':/opt/bin'}})"`],
+  ["Bash", "node -e \"const {execSync}=require('child_process'); execSync('npm test',{env:{...process.env,CI:'1'}})\""],
+];
+
+for (const [shell, command] of [
+  ...WORDS_IN_WRITTEN_TEXT,
+  ...WORDS_IN_AN_ARGUMENT,
+  ...ASKED_NOT_PRINTED,
+  ...ASKED_BY_CODE,
+]) {
+  test(`no value printed, so it passes, ${shell}: ${JSON.stringify(command)}`, (t) =>
+    assertPasses(shell, command, plainDir(t)));
+}

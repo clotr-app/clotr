@@ -480,17 +480,17 @@ test(
       const oldNode = path.join(pc.home, ".nvm", "versions", "node", "v22.0.0", "bin", "node");
       const script = path.join(pc.guard, "bin", "clotr-guard.js");
       const hook = hookCommand("claude", "prompt", "medium", false, { node: oldNode, script, platform: "linux" });
-      // The assistant runs the command with its args: sh and the crash step, which names this PC's node first.
-      assert.equal(hook.command, "/bin/sh", "claude hook runs through a shell");
-      assert.ok(hook.args.includes(oldNode), "claude still names this PC's node first");
-      const claude = spawnSync(hook.command, hook.args, {
+      // The assistant runs the line in a shell: sh and the crash step, which names this PC's node first.
+      assert.match(hook.command, /^exec \/bin\/sh -c '/, "claude hook runs through a shell");
+      assert.ok(hook.command.includes(` '${oldNode}' `), "claude still names this PC's node first");
+      const claude = spawnSync("/bin/sh", ["-c", hook.command], {
         cwd: pc.home,
         env: pc.env,
         input: JSON.stringify(promptEvent("claude", PROMPT)),
         encoding: "utf8",
       });
       assert.equal(claude.status, 0, "claude");
-      assert.match(claude.stdout, /was removed or can't find Node/, "claude");
+      assert.match(JSON.parse(claude.stdout).systemMessage, /was removed or can't find Node/, "claude");
       assert.doesNotMatch(`${claude.stdout}\n${claude.stderr}`, /Clotr found/, "claude");
       const hooks = path.join(pc.home, "Documents", "Cline", "Hooks");
       fs.mkdirSync(hooks, { recursive: true });
@@ -935,12 +935,11 @@ test("Claude's project hook on Windows runs node.exe with Guard's script as args
       const options = { platform: "win32", node, script, unattended };
       const hook = hookCommand("claude", mode, "high", true, { ...options, portable: true });
       assert.deepEqual(hook, hookCommand("claude", mode, "high", true, options), mode);
-      // cmd.exe clears NODE_OPTIONS first, then runs node with Guard's words.
-      assert.match(hook.command, /\\System32\\cmd\.exe$/, mode);
+      assert.equal(hook.command, node, mode);
       const action = mode === "prompt" ? "hook" : mode;
-      const words = [node, scriptArg, action, "claude", "--min-severity", "high", "--personal-details"];
+      const words = [scriptArg, action, "claude", "--min-severity", "high", "--personal-details"];
       const expected = unattended && mode !== "prompt" ? [...words, "--unattended"] : words;
-      assert.deepEqual(hook.args.slice(5), expected, `${mode} unattended ${unattended}`);
+      assert.deepEqual(hook.args, expected, `${mode} unattended ${unattended}`);
     }
   }
 });

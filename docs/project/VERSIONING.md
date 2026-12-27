@@ -10,9 +10,7 @@ My ambition and learning are finally coming together, and as such I'm changing r
 | Clotr MCP, inside Clotr Guard | `mcp-vX.Y.Z` | [apps/mcp/CHANGELOG.md](../../apps/mcp/CHANGELOG.md) |
 | Clotr for VS Code | `vscode-vX.Y.Z` | [apps/vscode/CHANGELOG.md](../../apps/vscode/CHANGELOG.md) |
 | Clotr for JetBrains IDEs | `jetbrains-vX.Y.Z` | [apps/jetbrains/CHANGELOG.md](../../apps/jetbrains/CHANGELOG.md) |
-| Clotr for Windows | `windows-vX.Y.Z` | [apps/desktop/CHANGELOG.md](../../apps/desktop/CHANGELOG.md) |
-
-Clotr for Android follows the same rules. Its changelog isn't in this repository. It's got a few things parked for me to fully release it yet. I don't have an ETA on this unfortunately.
+| Clotr for Windows, no longer released | `windows-vX.Y.Z` | [apps/desktop/CHANGELOG.md in 1.6.6](https://github.com/clotr-app/clotr/blob/windows-v1.6.6/apps/desktop/CHANGELOG.md) |
 
 | Release | Example | What goes in it |
 |---|---|---|
@@ -25,7 +23,7 @@ Clotr for Android follows the same rules. Its changelog isn't in this repository
 - A product's release comes out when its fixes are done and reviewed. An urgent fix for a security problem, a leak or a chat Clotr breaks can come out on its own, at any time.
 - Every release has its product's tag and a section in its changelog with the same number and its date.
 - The extension's tag also makes a GitHub release with the packages and their SHA-256 checksums, and the same version goes to the Chrome Web Store, Edge Add-ons and Firefox Add-ons on the same day.
-- The engine and Guard go to npm from their own tags, and Clotr MCP to the MCP registry. The editor plugins and the apps go to their own marketplace or store.
+- The engine and Guard go to npm from their own tags, and Clotr MCP to the MCP registry. The editor plugins go to their own marketplaces.
 - A store can show the previous version for a few days while it reviews the new one.
 - Stores show the version exactly as written here (1.2.0), never a build number.
 

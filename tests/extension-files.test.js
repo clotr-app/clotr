@@ -202,9 +202,9 @@ test("every script in the extension is loaded by something: a list, a page or a 
     ...Object.values(lists).flat(),
     ...manifestPaths().map(({ written }) => written.slice(1)),
     ...[...pagePaths(), ...scriptPaths()].map(({ from, written }) => resolved(from, written)),
-    // Clotr for Windows and Android load some files straight from the extension (tools/engine-bundle.js).
+    // The engine bundle the apps load takes some files straight from the extension (tools/engine-bundle.js).
     ...bundle
-      .parts({ scans: true })
+      .parts()
       .filter((file) => file.startsWith("extension/"))
       .map((file) => file.slice("extension/".length)),
   ]);

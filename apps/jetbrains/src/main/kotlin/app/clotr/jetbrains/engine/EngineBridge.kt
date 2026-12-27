@@ -29,8 +29,8 @@ class EngineBridge private constructor(private val context: Context) : AutoClose
           for (const group of groups) {
             for (const value of group.matches) {
               if (!value) continue;
+              const fp = ClotrHost.fingerprintFor(group.id, value);
               for (let start = text.indexOf(value); start >= 0; start = text.indexOf(value, start + 1)) {
-                const fp = ClotrHost.fingerprintFor(group.id, value);
                 found.push({ start, end: start + value.length, type: group.id, severity: group.severity, value, fp });
               }
             }

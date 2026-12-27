@@ -199,7 +199,7 @@ test(
   { skip: !fs.existsSync(VSIX) },
   () => {
     const manifest = JSON.parse(readZipEntry(VSIX, "extension/package.json"));
-    assert.equal(manifest.version, "0.3.4");
+    assert.equal(manifest.version, "0.3.5");
     assert.equal(manifest.engines.vscode, "^1.57.0");
     assert.deepEqual(manifest.extensionKind, ["workspace"]);
     assert.equal(manifest.icon, "icon.png");
@@ -239,10 +239,10 @@ test(
 
 // Open VSX shows the version beside the README, and the engine build changes often, so neither number is
 // typed into the README, where it would go stale.
-test("VS Code is 0.3.4 and its README leaves version numbers to the extension listing", () => {
+test("VS Code is 0.3.5 and its README leaves version numbers to the extension listing", () => {
   const editor = JSON.parse(fs.readFileSync(path.join(APP, "package.json"), "utf8"));
   const readme = fs.readFileSync(path.join(APP, "README.md"), "utf8");
-  assert.equal(editor.version, "0.3.4");
+  assert.equal(editor.version, "0.3.5");
   assert.doesNotMatch(readme, /^Version \d/m);
   assert.doesNotMatch(readme, /engine \d+\.\d+\.\d+/i);
 });
@@ -1175,6 +1175,41 @@ test("Ignore this one lasts until the file closes and suppresses only that occur
   await waitFor(() => fake.entries.get(doc.uri.toString())?.length === 2, "findings after the file reopens");
   assert.equal(fake.entries.get(doc.uri.toString()).length, 2);
 });
+
+// ---------- Every copy of a value gets a mark ----------
+
+// Opens a file with this text and returns the text with «» around each mark.
+async function textWithMarks(text) {
+  const fake = fakeVscode([]);
+  const doc = fake.mkDocument("C:/project/app.js", text);
+  fake.vscode.workspace.textDocuments.push(doc);
+  await activateExtension(fake);
+  const lineStarts = [0];
+  for (const lineBreak of text.matchAll(/\n/g)) lineStarts.push(lineBreak.index + 1);
+  const offsetOf = (position) => lineStarts[position.line] + position.character;
+  const marks = fake.entries
+    .get(doc.uri.toString())
+    .map(({ range }) => ({ start: offsetOf(range.start), end: offsetOf(range.end) }))
+    .sort((a, b) => b.start - a.start);
+  let marked = text;
+  for (const { start, end } of marks) {
+    marked = `${marked.slice(0, start)}«${marked.slice(start, end)}»${marked.slice(end)}`;
+  }
+  return marked;
+}
+
+const EVERY_COPY = {
+  "a card code joined to its label, and an id": "CVV2«123»\nid: «123»",
+  "a card code and a password with the same digits": "cvv: «482»\npassword: «482»",
+  "a card code under a label split over two lines": "cvv: «123»\nsecurity\ncode:\n«123»",
+  "a card code and an id": '{ "cvv": "«123»", "id": «123» }',
+  "a PIN and a port": "PIN=«1234»\nPORT=«1234»",
+};
+for (const [name, marked] of Object.entries(EVERY_COPY)) {
+  test(`VS Code marks every copy of a value: ${name}`, async () => {
+    assert.equal(await textWithMarks(marked.replace(/[«»]/g, "")), marked);
+  });
+}
 
 for (const wrapped of [false, true]) {
   const shape = wrapped ? "a { document } wrapper" : "the document itself";
@@ -2641,9 +2676,10 @@ function removeScratch(folder) {
 }
 
 // Two versions of the extension side by side, and Guard set up from the older one's copy in a scratch home.
-function guardUpdateFixture(prefix) {
+// `extensionsFolder` is where they sit in the scratch folder.
+function guardUpdateFixture(prefix, extensionsFolder = "extensions") {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  const extensions = path.join(scratch, "extensions");
+  const extensions = path.join(scratch, extensionsFolder);
   const before = packageFolder(extensions, "0.0.1");
   const after = packageFolder(extensions, "0.0.2");
   const home = path.join(scratch, "home");
@@ -3238,8 +3274,10 @@ test("hooks with two sets of options are left for the question, and Escape anywh
     fixture.setUpOld(["setup", "codex"]);
     const claudeFile = path.join(home, ".claude", "settings.json");
     const claude = JSON.parse(fs.readFileSync(claudeFile, "utf8"));
-    const preToolArgs = claude.hooks.PreToolUse[0].hooks[0].args;
-    preToolArgs[preToolArgs.length - 1] = "low";
+    // Windows keeps the hook's words in args, and Mac and Linux keep them all in the command line.
+    const preTool = claude.hooks.PreToolUse[0].hooks[0];
+    if (preTool.args) preTool.args[preTool.args.length - 1] = "low";
+    else preTool.command = preTool.command.replace(/'high'$/, "'low'");
     fs.writeFileSync(claudeFile, `${JSON.stringify(claude, null, 2)}\n`);
     const before = fs.readFileSync(claudeFile, "utf8");
     assert.equal(guard.managedHooks("claude", { home }).length, 2);
@@ -3558,6 +3596,205 @@ test("Cline's hooks are left alone after an update on Windows, where they don't 
       guard.managedHooks("cline", { home }).map((entry) => entry.script),
       [oldScript],
     );
+  } finally {
+    removeScratch(fixture.scratch);
+  }
+});
+
+// ---------- VS Code started from the home folder, the top of the drive or a project ----------
+
+// Every assistant whose hooks run on this computer.
+const HOOKED_TOOLS = guard.IMPLEMENTED_TOOL_NAMES.filter((tool) => tool !== "cline" || process.platform !== "win32");
+
+// The two versions of the extension where VS Code keeps them, under the home folder, with the folders VS Code can be
+// started from. A Dock or Start menu start gives it the home folder or the top of the drive.
+function startFolderFixture(prefix) {
+  const fixture = guardUpdateFixture(prefix, path.join("home", ".vscode", "extensions"));
+  const startFolders = {
+    "the home folder": fixture.home,
+    "the top of the drive": path.parse(fixture.home).root,
+    "a project": fixture.repo("project"),
+  };
+  return { ...fixture, startFolders };
+}
+
+// Runs `work` with this process's own working folder moved, as VS Code's is when it's started from that folder.
+async function workingFrom(folder, work) {
+  const before = process.cwd();
+  process.chdir(folder);
+  try {
+    return await work();
+  } finally {
+    process.chdir(before);
+  }
+}
+
+// The folder each managedHooks call of the new version's extension names. Guard falls back on the process's own
+// working folder when it's given none.
+function recordHookLookups(fixture) {
+  const extensionGuard = require(fixture.newScript);
+  const { managedHooks } = extensionGuard;
+  const folders = [];
+  extensionGuard.managedHooks = (tool, options = {}) => {
+    folders.push(options.cwd);
+    return managedHooks(tool, options);
+  };
+  return folders;
+}
+
+// Each run of the new version's Guard as "<tool> <folder it ran in>", read when asked.
+function recordGuardRuns(fixture) {
+  const log = path.join(fixture.scratch, "guard-runs.log");
+  const lines = fs.readFileSync(fixture.newScript, "utf8").split("\n");
+  const record = `if (["setup", "remove"].includes(process.argv[2])) require("fs").appendFileSync(${JSON.stringify(log)}, \`\${process.argv[3]} \${process.cwd()}\\n\`);`;
+  lines.splice(3, 0, record);
+  fs.writeFileSync(fixture.newScript, lines.join("\n"));
+  return () => {
+    const runs = fs.readFileSync(log, "utf8").trim().split("\n");
+    return runs.map((line) => {
+      const space = line.indexOf(" ");
+      return `${line.slice(0, space)} ${fs.realpathSync(line.slice(space + 1))}`;
+    });
+  };
+}
+
+function hookScripts(tool, home) {
+  return guard.managedHooks(tool, { home }).map((entry) => entry.script);
+}
+
+// A Claude Code hook the person wrote for a script of their own that has the same name as Guard's.
+function addOwnHook(home) {
+  const script = path.join(home, "my-hooks", "clotr-guard.js");
+  const hook = { type: "command", command: `"node" "${script}" read claude --min-severity medium` };
+  const file = guard.toolSettingsPath("claude", { home });
+  const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+  settings.hooks = { ...settings.hooks };
+  settings.hooks.PreToolUse = [{ matcher: "Read", hooks: [hook] }, ...(settings.hooks.PreToolUse || [])];
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+  return () => fs.readFileSync(file, "utf8").includes(JSON.stringify(hook.command));
+}
+
+test("after an update old hooks are repaired whichever folder VS Code was started from", async (t) => {
+  const fixture = startFolderFixture("clotr-vscode-start-folder-");
+  const { home, oldScript, newScript } = fixture;
+  try {
+    for (const tool of HOOKED_TOOLS) fixture.setUpOld(["setup", tool]);
+    const ownHookKept = addOwnHook(home);
+    const settingsFiles = HOOKED_TOOLS.flatMap((tool) =>
+      tool === "cline"
+        ? ["UserPromptSubmit", "PreToolUse"].map((name) => path.join(home, "Documents", "Cline", "Hooks", name))
+        : [guard.toolSettingsPath(tool, { home })],
+    );
+    const oldHooks = settingsFiles.map((file) => fs.readFileSync(file, "utf8"));
+    const lookups = recordHookLookups(fixture);
+    for (const [name, folder] of Object.entries(fixture.startFolders)) {
+      await t.test(name, async () => {
+        settingsFiles.forEach((file, index) => fs.writeFileSync(file, oldHooks[index]));
+        for (const tool of HOOKED_TOOLS) assert.deepEqual(hookScripts(tool, home), [oldScript], tool);
+        lookups.length = 0;
+        const globalValues = { welcomeShown: true, extensionVersion: "0.0.1" };
+        const window = await workingFrom(folder, async () => {
+          const started = await fixture.start(null, globalValues);
+          await settled(started, globalValues);
+          return started;
+        });
+        assert.deepEqual(window.vscode.window.messages, []);
+        for (const tool of HOOKED_TOOLS) assert.deepEqual(hookScripts(tool, home), [newScript], tool);
+        assert.ok(ownHookKept(), "the person's own hook is left alone");
+        assert.deepEqual([...new Set(lookups)], [fixture.after]);
+      });
+    }
+  } finally {
+    removeScratch(fixture.scratch);
+  }
+});
+
+test("Remove Guard finds the assistants that are set up whichever folder VS Code was started from", async (t) => {
+  const fixture = startFolderFixture("clotr-vscode-remove-folder-");
+  const { home, newScript } = fixture;
+  try {
+    // One assistant runs this version's Guard and one runs npm's, kept under the home folder. Claude Code has only a
+    // hook of the person's own.
+    const npmGuard = path.join(home, ".npm-global", "node_modules", "clotr-guard");
+    fs.cpSync(path.join(fixture.after, "guard"), npmGuard, { recursive: true });
+    const npmScript = path.join(npmGuard, "bin", "clotr-guard.js");
+    const env = { ...process.env, HOME: home, USERPROFILE: home };
+    for (const [script, tool] of [
+      [newScript, "codex"],
+      [npmScript, "gemini"],
+    ]) {
+      const setUp = spawnSync(process.execPath, [script, "setup", tool], { cwd: fixture.scratch, env });
+      assert.equal(setUp.status, 0, tool);
+      assert.deepEqual(hookScripts(tool, home), [script]);
+    }
+    const ownHookKept = addOwnHook(home);
+    const lookups = recordHookLookups(fixture);
+    async function removeGuard(startFolder, workspace, choose) {
+      let ticked;
+      await workingFrom(startFolder, async () => {
+        const window = await fixture.start(workspace, { welcomeShown: true, extensionVersion: "0.0.2" }, (fake) => {
+          fake.context.clotrNodeCommand = process.execPath;
+          fake.setPicks([
+            (items) => items.find((item) => item.remove === true),
+            (items) => {
+              ticked = items.filter((item) => item.picked);
+              return choose(ticked);
+            },
+          ]);
+        });
+        await window.commands.get("clotr.setupGuard")();
+      });
+      return ticked;
+    }
+    const found = require("../apps/vscode/package.nls.json").guardHooksFound;
+    for (const [name, folder] of Object.entries(fixture.startFolders)) {
+      await t.test(name, async () => {
+        lookups.length = 0;
+        const ticked = await removeGuard(folder, fixture.startFolders["a project"], () => []);
+        assert.deepEqual(ticked.map((item) => item.tool).sort(), ["codex", "gemini"]);
+        assert.ok(ticked.every((item) => item.description === found));
+        assert.deepEqual([...new Set(lookups)], [fixture.after]);
+      });
+    }
+
+    // Removing works too when the open folder is the home folder, with Guard and VS Code's extensions under it.
+    await removeGuard(home, home, (ticked) => ticked);
+    assert.deepEqual(hookScripts("codex", home), []);
+    assert.deepEqual(hookScripts("gemini", home), []);
+    assert.ok(ownHookKept(), "the person's own hook is left alone");
+  } finally {
+    removeScratch(fixture.scratch);
+  }
+});
+
+test("Guard sets Git up in the workspace and assistants from the extension's own folder", async () => {
+  const fixture = guardUpdateFixture("clotr-vscode-setup-folder-");
+  const { home, newScript } = fixture;
+  try {
+    const workspace = fixture.repo("project with space");
+    const hook = path.join(workspace, ".git", "hooks", "pre-commit");
+    const guardRuns = recordGuardRuns(fixture);
+    const window = await fixture.start(workspace, { welcomeShown: true, extensionVersion: "0.0.2" }, (fake) => {
+      fake.context.clotrNodeCommand = process.execPath;
+    });
+    async function configure(remove) {
+      window.setPicks([
+        (items) => items.find((item) => item.remove === remove),
+        (items) => items.filter((item) => ["codex", "git"].includes(item.tool)),
+      ]);
+      await window.commands.get("clotr.setupGuard")();
+    }
+    await configure(false);
+    assert.equal(guard.gitHookScript(fs.readFileSync(hook, "utf8")), newScript);
+    assert.deepEqual(hookScripts("codex", home), [newScript]);
+    await configure(true);
+    assert.equal(fs.existsSync(hook), false);
+    assert.deepEqual(hookScripts("codex", home), []);
+
+    // Setting up and removing each run once for the preview and once for real.
+    const each = [`codex ${fs.realpathSync(fixture.after)}`, `git ${fs.realpathSync(workspace)}`];
+    assert.deepEqual(guardRuns(), [...each, ...each, ...each, ...each]);
   } finally {
     removeScratch(fixture.scratch);
   }

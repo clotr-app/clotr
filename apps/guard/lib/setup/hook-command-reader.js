@@ -24,13 +24,15 @@ const {
   OWN_HOOK_START,
   OWN_HOOK_SCRIPT,
   OWN_HOOK_END,
+  CRASH_LINE_START,
+  crashStepLine,
   WINDOWS_CLEAR,
   ANTIGRAVITY_WINDOWS_START,
   antigravityWindowsLine,
   STOP_DRAIN,
   OLDER_STOP_DRAINS,
 } = require("./hook-command-writer.js");
-const { wordsInsideCrashStep } = require("./hook-crash-step.js");
+const { CRASH_STEP, CRASH_STEP_NAME, wordsInsideCrashStep } = require("./hook-crash-step.js");
 
 // ---------- Recognising a hook ----------
 
@@ -149,7 +151,21 @@ function fallbackWords(source) {
 // The words of the person's own hook on a Mac or Linux PC, when the source is exactly what ownHookLine
 // writes for them.
 function ownHookWords(source) {
-  const start = OWN_HOOK_START + OWN_HOOK_SCRIPT + OWN_HOOK_END;
+  const words = quotedWordsAfter(OWN_HOOK_START + OWN_HOOK_SCRIPT + OWN_HOOK_END, source);
+  return words && ownHookLine(words) === source ? words : null;
+}
+
+// Guard's words in Claude Code's own hook on a Mac or Linux PC, when the source is exactly what crashStepLine
+// writes for them.
+function crashLineWords(source) {
+  const stepWords = quotedWordsAfter(CRASH_LINE_START, source);
+  if (!stepWords) return null;
+  const shWords = ["-c", CRASH_STEP, CRASH_STEP_NAME, ...stepWords];
+  return crashStepLine(shWords) === source ? wordsInsideCrashStep(shWords) : null;
+}
+
+// The words after `start`, each as shellQuote writes it with one space between them, or null for any other line.
+function quotedWordsAfter(start, source) {
   if (typeof source !== "string" || source.length > 16 * 1024 || !source.startsWith(start)) return null;
   let index = start.length;
   const words = [];
@@ -158,10 +174,9 @@ function ownHookWords(source) {
     if (!read) return null;
     words.push(read.value);
     index = read.index;
-    if (source[index] !== " ") break;
+    if (source[index] !== " ") return words;
     index += 1;
   }
-  return ownHookLine(words) === source ? words : null;
 }
 
 // The words of Antigravity's hook on Windows (node, Guard's script, then the options), when the source is exactly
@@ -252,12 +267,15 @@ function withClearedStart(source) {
   return BARE_START + source.slice(UNCLEARED_BARE_START.length);
 }
 
-function isGuardScriptPath(script, cwd = process.cwd()) {
+// Whether `script` is a path Guard is installed at. A project file could name a Guard that the project ships, so one
+// inside the folder `project` doesn't count. It's null for a hook in the person's own settings, where Guard sits
+// under the home folder and setup may well run from there.
+function isGuardScriptPath(script, project) {
   if (typeof script !== "string" || !path.isAbsolute(script)) return false;
   const resolved = path.resolve(script);
   if (resolved === GUARD_SCRIPT) return true;
   if (resolved === path.resolve(GUARD_ROOT, "../vscode/guard/bin/clotr-guard.js")) return true;
-  if (pathInside(cwd, resolved)) return false;
+  if (pathInside(project, resolved)) return false;
   const parts = resolved
     .replace(/\\/g, "/")
     .split("/")
@@ -299,7 +317,7 @@ function guardWords(words, cwd, project = false) {
   // 0.1.0 named a bare `node` when one was on PATH; that hook is still Clotr's to replace or remove.
   if (!words || words.length < 6 || (words[0] !== "node" && !path.isAbsolute(words[0]))) return null;
   if (!/^node(?:\.exe)?$/i.test(path.basename(words[0]))) return null;
-  if (isGuardScriptPath(words[1], cwd)) return words;
+  if (isGuardScriptPath(words[1], project ? cwd : null)) return words;
   return project && isMovedGuardScript(words[0], words[1], cwd) ? words : null;
 }
 
@@ -332,20 +350,20 @@ function nodeInsideProject(node, cwd) {
 // Guard 0.1.3 doubled only the straight mark in its PowerShell form, so its hook for a folder like a’'b or
 // a’’b reads differently now. Read that form the way 0.1.3 did, and take it only if 0.1.3 wrote exactly it,
 // and wrote exactly the hook's other command too when it has one.
-function guardWords013(sources, cwd) {
+function guardWords013(sources, cwd, project) {
   const commands = sources.filter((source) => typeof source === "string");
   if (!commands.some((source) => /[\u2018-\u201b]/.test(source))) return null;
   for (const source of commands) {
     const words = parseHookCommand(source, { straightOnly: true });
     if (!words || source !== `& ${words.map((word) => `'${word.replace(/'/g, "''")}'`).join(" ")}`) continue;
     const posix = words.map(shellQuote).join(" ");
-    return commands.every((other) => other === source || other === posix) ? guardWords(words, cwd) : null;
+    return commands.every((other) => other === source || other === posix) ? guardWords(words, cwd, project) : null;
   }
   return null;
 }
 
-// Guard's words (Node first) in Claude Code's own hook: inside the crash step, after cmd.exe's NODE_OPTIONS
-// clear on Windows, or as they are.
+// Guard's words (Node first) in a Claude Code hook with args: node.exe's own, as setup writes them on Windows, or
+// 0.1.5's and 0.1.6's, inside the crash step or after cmd.exe's NODE_OPTIONS clear.
 function claudeHookWords(command, args) {
   if (command === "/bin/sh") return wordsInsideCrashStep(args);
   const clear = WINDOWS_CLEAR.length;
@@ -404,6 +422,7 @@ function hookCommandWords(entry, cwd, tool, project = false) {
       // bareProjectWords goes first, since its line also reads as plain words: sh, -c and one quoted word.
       words =
         bareProjectWords(source) ||
+        crashLineWords(source) ||
         ownHookWords(source) ||
         antigravityWindowsWords(source) ||
         parseHookCommand(source) ||
@@ -412,7 +431,7 @@ function hookCommandWords(entry, cwd, tool, project = false) {
       if (words) break;
     }
   }
-  return guardWords(words, cwd, project) || guardWords013(sources, cwd);
+  return guardWords(words, cwd, project) || guardWords013(sources, cwd, project);
 }
 
 // Match only the command Clotr wrote, with no wrapper or trailing user command that remove might erase.

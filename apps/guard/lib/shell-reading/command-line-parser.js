@@ -149,12 +149,15 @@ function parseShellCommands(
   // `stdinFrom`: what the command's input, stream 0, is redirected from, in order: a file's name as written,
   // or null for a here-document's or here-string's text, or an empty name for a stream copied or closed
   // (`<&3`, `<&-`). `piped`: the command is piped into, so a reader's input is what the command before it
-  // writes. `bodies`: here-documents whose end Guard may place otherwise than the shell, read as commands
-  // too. In cmd, `start`: the index of the word where a command may start (after `if`'s condition, `do` or
-  // `else`), where a `(` opens a block; `ifPhase`: what of an `if`'s condition is still to come; `forState`:
-  // "for" past a `for` that starts a command, "set" past its `in`, "done" past its set; `setOpen`, `setFrom`:
-  // the set's `(` is open, and the index of its first word; `forLines`: the `for` is a `for /f`; `sets`: each
-  // `for /f` set's words, `{ from, to, lines }`.
+  // writes. `pipedFrom`: that command, which isn't always the one before it in `commands`: a command inside a
+  // group is given before the one the group is in. `closer`: what closes the group the command is in, empty
+  // for none. `bodies`: here-documents whose end Guard may place otherwise than the shell, read as commands
+  // too. `literalPlaces`: where the bodies start and end that the shell passes on letter for letter, those
+  // with a quoted marker and an end Guard is sure of. In cmd, `start`: the index of the word where a command
+  // may start (after `if`'s condition, `do` or `else`), where a `(` opens a block; `ifPhase`: what of an
+  // `if`'s condition is still to come; `forState`: "for" past a `for` that starts a command, "set" past its
+  // `in`, "done" past its set; `setOpen`, `setFrom`: the set's `(` is open, and the index of its first word;
+  // `forLines`: the `for` is a `for /f`; `sets`: each `for /f` set's words, `{ from, to, lines }`.
   function newCommand() {
     return {
       dialect,
@@ -164,8 +167,11 @@ function parseShellCommands(
       hereStrings: [],
       expands: [],
       bodies: [],
+      literalPlaces: [],
       stdinFrom: [],
       piped: false,
+      pipedFrom: null,
+      closer: "",
       start: 0,
       ifPhase: null,
       forState: null,
@@ -240,6 +246,9 @@ function parseShellCommands(
     if (command.setOpen) {
       command.sets.push({ from: command.setFrom, to: command.words.length, lines: command.forLines });
     }
+    command.closer = code.closer;
+    // PowerShell carries a pipe that starts a line on from the line before it.
+    if (command.words.length || dialect !== "powershell") code.ended = command;
     code.command = newCommand();
     if (code.group && command.words.length) code.group.push(command);
     if (code.arith || (body && code === root)) return;
@@ -383,7 +392,10 @@ function parseShellCommands(
   // A `|` that isn't half of `||` pipes the command it ends into the next.
   function pipe(i) {
     endCommand();
-    if (text[i - 1] !== "|" && text[i + 1] !== "|") code.command.piped = true;
+    if (text[i - 1] !== "|" && text[i + 1] !== "|") {
+      code.command.piped = true;
+      code.command.pipedFrom = code.ended;
+    }
     return i + 1;
   }
 
@@ -393,9 +405,13 @@ function parseShellCommands(
     if (dialect === "bash" && text[i - 1] === "|" && text[i - 2] !== "|" && escapedAt !== i - 1) return i + 1;
     const redirects = text[i - 1] === ">" || text[i - 1] === "<" || (text[i + 1] === ">" && dialect !== "cmd");
     if (!redirects) {
+      const pipedFrom = code.command.words.length || code.word ? null : code.command.pipedFrom;
       endCommand();
-      // PowerShell's `&` calls the command after it.
-      if (dialect === "powershell") code.command.called = true;
+      // PowerShell's `&` calls the command after it, which a pipe before the `&` still feeds: `$x | & { … }`.
+      if (dialect === "powershell") {
+        code.command.called = true;
+        code.command.pipedFrom = pipedFrom;
+      }
       return i + 1;
     }
     add("&", i);
@@ -547,6 +563,7 @@ function parseShellCommands(
       // One whose marker Guard may misread, or never finds, may end sooner for the shell: its lines may be
       // commands.
       if (doc.odd || bodyEnd === n) doc.command.bodies.push(lines);
+      else if (doc.quoted) doc.command.literalPlaces.push([bodyStart, bodyEnd]);
     }
     return i;
   }

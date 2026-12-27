@@ -15,19 +15,11 @@ const inner = (svg) =>
     .replace(/^<svg [^>]*>/, "")
     .replace(/<\/svg>$/, "");
 
-// The app mark lives in apps/desktop, which a public export without Windows' source leaves out.
-// The checks that need it skip there, as tests/brand-drift.test.js does.
-const hasAppMark = fs.existsSync(APP_MARK);
-
 for (const file of JETBRAINS_ICONS) {
   const name = path.basename(file);
   const svg = fs.readFileSync(file, "utf8");
 
-  test(`${name} carries the app mark unchanged`, (context) => {
-    if (!hasAppMark) {
-      context.skip("this checkout has no apps folder");
-      return;
-    }
+  test(`${name} carries the app mark unchanged`, () => {
     const nested = svg.match(/<svg x="0" y="0" width="128" height="128" viewBox="0 0 128 128">(.*?)<\/svg>/);
     assert.ok(nested, `${name} has no nested app mark`);
     assert.strictEqual(nested[1], inner(fs.readFileSync(APP_MARK, "utf8")), `${name}'s mark differs from the app mark`);
@@ -43,6 +35,6 @@ for (const file of JETBRAINS_ICONS) {
     );
     assert.strictEqual(attr("fill"), STEEL);
     assert.strictEqual(attr("stroke"), PLASTER_COLORS.key);
-    if (hasAppMark) assert.strictEqual(svg, jetbrainsIconSvg(), `${name} is stale: re-run npm run icons`);
+    assert.strictEqual(svg, jetbrainsIconSvg(), `${name} is stale: re-run npm run icons`);
   });
 }

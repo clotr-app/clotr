@@ -19,6 +19,10 @@
     "contrase(?:ñ|n)a|senha|passwort|kennwort|mot de passe|mdp|wachtwoord|has[łl]o|heslo|lösenord|passord|" +
     "salasana|пароль|密码|パスワード|비밀번호";
   const CSV_PASSWORD_HEAD = new RegExp(String.raw`^(?:[\p{L}\d]{1,20}[ _-])?(?:${PASSWORD_HEADER_WORDS})$`, "iu");
+  // A list of functions has cells like "()", "(char[])" and "(System.String)". A column's name never looks like that.
+  const CSV_CODE_CELL = /^\((?:[^\s()]*[[,.][^\s()]*)?\)$/;
+  // One name in a list in code: "    password,". A list saved from a spreadsheet isn't indented.
+  const NAME_IN_LIST = /^\s+["']?[A-Za-z_]+["']?,\s*$/;
   // Any word a password header starts with, so a text with none skips the line by line read.
   const CSV_PASSWORD_HINT =
     /pass|pwd|mdp|contrase|senha|kennwort|wachtwoord|has[łl]o|heslo|lösenord|salasana|пароль|密码|パスワード|비밀번호/i;
@@ -72,13 +76,15 @@
 
       const header = csvCells(line, separator);
       const passwordColumn = header.findIndex((cell) => CSV_PASSWORD_HEAD.test(cell));
-      if (passwordColumn < 0 || header.some((cell) => cell.length > 32)) continue;
+      if (passwordColumn < 0 || header.some((cell) => cell.length > 32 || CSV_CODE_CELL.test(cell))) continue;
+      const inList = NAME_IN_LIST.test(line);
       let rowIndex = headerIndex + 1;
       for (; rowIndex < lines.length; rowIndex++) {
         // A rich chat box reads each pasted line back as its own paragraph, with a blank line between rows.
         if (!lines[rowIndex].trim()) continue;
         const row = csvCells(lines[rowIndex], separator);
         if (row.length !== header.length) break;
+        if (inList && NAME_IN_LIST.test(lines[rowIndex])) continue;
         const password = row[passwordColumn];
         if (password && !/\s/.test(password)) passwords.push(password);
       }

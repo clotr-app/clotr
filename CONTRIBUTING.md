@@ -24,6 +24,7 @@ These are checked automatically (`npm test`); a change that breaks one won't be 
 
 - Found a missing AI site? Add `{ "name", "matches" }` to `extension/ai-sites.json`, run `npm run sites`, and check the exact address the chat lives on.
 - Found a missed detail or a false alarm? Add a test to `tests/patterns.test.js` that fails, then make it pass, using made-up values of the same shape instead of a real person's data or a real key.
+- Did Clotr Guard let your assistant open a file that holds a key or a login? Add the file's name to `apps/guard/lib/secret-files.js` and a test for it to `tests/guard-secret-names.test.js`, then run `node tools/sync-secret-files.js` so the JetBrains plugin gets it too. `node --test tests/guard-secret-names.test.js` runs only that test, so you don't have to wait for the full `npm test` until the end.
 - Using "Everywhere I type" and hit a false alarm, or a form it handles badly? Report it, or add a test that fails and then make it pass.
 
 ## Working on the code
@@ -65,7 +66,7 @@ The extension ships with zero dependencies, so nothing from outside this repo en
 
 ## Accessibility and languages
 
-Clotr is for everyone, so accessibility isn't optional. Clotr's pages and the on page warning are checked with axe-core in the browser suite, in light and dark themes, and a serious problem fails the build. Charts and the Activity table never rely on color alone. Clotr's words go through the browser's own translation system, `chrome.i18n`, with English as the default and a full Spanish translation in `extension/_locales/es/`. Want to add a language? It starts as one more messages file.
+Clotr is for everyone, so accessibility isn't optional. Clotr's pages and the on page warning are checked with axe-core in the browser suite, in light and dark themes, and a serious problem fails the build. Charts and the Activity table never rely on color alone. Clotr's words go through the browser's own translation system, `chrome.i18n`, with English as the default and a full Spanish translation in `extension/_locales/es/`. Want to add a language? It's a lot of words, so start with one page and send that.
 
 ## How your contribution is licensed
 

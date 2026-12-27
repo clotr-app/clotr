@@ -44,7 +44,8 @@
   const DOTTED_ROLE = String.raw`(?:\.(?:${nameRoleAlternatives()})${ROLE_VALUE_AHEAD})?`;
   const LABEL_CLOSE = String.raw`\\?["']?\]?\s*`;
   // How the value is set: a typed "?: string =", a quoted reply's "> " on the next line, ":" or "=".
-  const TYPED_SET = String.raw`\??:\s*(?:string|str)\s*=[^\S\n]*`;
+  const STRING_TYPE = String.raw`(?:std::|&(?:'static\s+)?)?(?:string|str)[?!]?`; // Rust's &str, Kotlin's String?
+  const TYPED_SET = String.raw`\??:\s*${STRING_TYPE}\s*=[^\S\n]*`;
   const QUOTED_REPLY_SET = String.raw`:[^\S\n]*\r?\n(?:>[^\S\n]?){1,3}(?=["']?[^\s"',;]+["']?[^\S\n]*(?:\r?\n|$))`;
   const SECRET_SET = String.raw`(?:${TYPED_SET}|${QUOTED_REPLY_SET}|:\s*|=[^\S\n]*|${ELEMENT_SET}|${CALL_SET})`;
   // Go's SDK wraps a string as aws.String("…") or aws.String(`…`).
@@ -138,10 +139,10 @@
     return { value, at: valueStart, end: credentialStart + matchedText.length };
   }
 
-  // The scheme word at the start of a value told at `valueStart`, less a bracket before it ("(Bearer …)") and a
-  // colon, comma or dash after it, and the credential after it; null without both.
+  // The scheme word at the start of a value told at `valueStart`, less a bracket or a backtick before it
+  // ("(Bearer …)") and a colon, comma or dash after it, and the credential after it; null without both.
   function schemeAt(text, valueStart, value) {
-    const openingBracket = /^[([]?/.exec(value)[0].length;
+    const openingBracket = /^[([`]?/.exec(value)[0].length;
     const schemeWord = value.slice(openingBracket).replace(/[:,\-–—]+$/u, "");
     if (!AUTH_SCHEME.test(schemeWord)) return null;
 

@@ -9,6 +9,7 @@ const {
   parseShellCommands,
 } = require("./command-line-parser.js");
 const { SHELL_WRAPPER_WORD } = require("./nested-commands.js");
+const { isPlainCommand } = require("./plain-commands.js");
 
 // ---------- Commit message removal ----------
 
@@ -232,7 +233,10 @@ const MESSAGE_QUOTES = {
 // it's written. Letters outside quotes are left as they are.
 function markQuotedText(text, at, end, dialect, blank, heredocs) {
   const { singles, doubles, escape } = MESSAGE_QUOTES[dialect === "powershell" || dialect === "bash" ? dialect : "cmd"];
-  if (dialect === "powershell" && text[at] === "@") return;
+  if (dialect === "powershell" && text[at] === "@") {
+    markHereString(text, at, end, blank);
+    return;
+  }
   let i = at;
   while (i < end) {
     const char = text[i];
@@ -269,6 +273,21 @@ function markQuotedText(text, at, end, dialect, blank, heredocs) {
     if (dialect !== "cmd" && runsCommand(text, i)) return;
     i += 1;
   }
+}
+
+// PowerShell's `@'` or `@"` that opens a here-string, with the line break its text starts after.
+const HERE_STRING_START = new RegExp(`^@(?:([${PS_SINGLE_QUOTES}])|[${PS_DOUBLE_QUOTES}])[^\\S\\n]*\\n`);
+
+// Marks the text of a word that is one PowerShell here-string, written from `at` to `end`. A double-quoted one
+// runs its `$(…)` before the command gets the text, so only what's before the first is marked.
+function markHereString(text, at, end, blank) {
+  const start = HERE_STRING_START.exec(text.slice(at, end));
+  const quotes = start?.[1] ? PS_SINGLE_QUOTES : PS_DOUBLE_QUOTES;
+  if (!start || text[end - 1] !== "@" || !quotes.includes(text[end - 2])) return;
+  const from = at + start[0].length;
+  const runsAt = start[1] ? -1 : text.slice(from, end).search(/\$[({]/);
+  const to = runsAt < 0 ? end - 2 : from + runsAt;
+  if (to > from) blank.fill(1, from, to);
 }
 
 // Where the single quote opened before `from` closes; PowerShell writes a single quote inside one as two.
@@ -347,8 +366,12 @@ function messageMarks(command, dialect, dialects, budget, { onlyBash, firstLineO
   if (dialect === "powershell" && dialects.length > 1 && (unclosed || stray)) return undefined;
   if (unclosed) return null;
   const marks = new Uint8Array(command.length);
-  for (const each of commands) {
-    for (const word of commitMessageWords(each.words, dialect) || []) {
+  const messages = commands.map((each) => commitMessageWords(each.words, dialect));
+  // A here-string is only text beside commands that couldn't run it or make `git` mean something else.
+  const plain = commands.every((each, index) => messages[index] || isPlainCommand(each));
+  for (const words of messages) {
+    for (const word of words || []) {
+      if (dialect === "powershell" && command[word.start] === "@" && !plain) continue;
       markQuotedText(command, word.start, word.end, dialect, marks, onlyBash);
       if (firstLineOnly) marks.fill(0, firstLineEnd(command, word.start, word.end), word.end);
     }

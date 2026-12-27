@@ -1,12 +1,13 @@
 "use strict";
 /* global require, module */
 
-const fs = require("fs");
 const path = require("path");
 const { isSecretFile } = require("../secret-files.js");
+const { isLinkTarget, realPathAt, resolvedPath } = require("../path-forms/windows-paths.js");
 const { SHELL_PARSE_STEPS_PER_CHAR, SHELL_PARSE_MIN_STEPS, parseShellCommands } = require("./command-line-parser.js");
 const { shellRedirection } = require("./nested-commands.js");
 const { markQuotedText } = require("./commit-message-words.js");
+const { gitCommandWords, isPlainCommand, mayRunOutside } = require("./plain-commands.js");
 
 // ---------- Text a command only writes ----------
 
@@ -46,8 +47,13 @@ function setsVariable(command) {
   return first.startsWith("-") && first !== "--";
 }
 
+// What a mark takes a letter out of: every reading of the command, or only the first one, which reads a
+// written file's lines as more words of the `cat` that writes it.
+const EVERY_READING = 1;
+const FIRST_READING = 2;
+
 function blankRange(marks, start, end) {
-  marks.fill(1, start, end);
+  marks.fill(EVERY_READING, start, end);
 }
 
 function parsed(text, dialect, budget) {
@@ -90,13 +96,22 @@ function pathParts(fullPath) {
 }
 
 function runsLater(fullPath) {
+  return inWorkflows(fullPath) || runsHere(fullPath);
+}
+
+// A GitHub workflow runs later too, but on GitHub's computers.
+function inWorkflows(fullPath) {
+  const folders = pathParts(fullPath).slice(0, -1);
+  const githubAt = folders.indexOf(".github");
+  return githubAt >= 0 && folders[githubAt + 1] === "workflows";
+}
+
+function runsHere(fullPath) {
   const parts = pathParts(fullPath);
   const file = parts[parts.length - 1] || "";
   const folders = parts.slice(0, -1);
   if (PROFILE_NAMES.has(file) || RUNS_ENDING.test(file) || RUNS_START.test(file)) return true;
   if (folders.some((folder) => RUNS_FOLDERS.has(folder))) return true;
-  const githubAt = folders.indexOf(".github");
-  if (githubAt >= 0 && folders[githubAt + 1] === "workflows") return true;
   const inGitFolder = folders.some((folder) => folder.endsWith(".git"));
   return inGitFolder && file !== GIT_MESSAGE_FILE;
 }
@@ -104,27 +119,16 @@ function runsLater(fullPath) {
 // The path a write to `name` from `folder` lands on, with every link on the way followed, or null when a
 // link there points nowhere yet (the write would follow it) or the path can't be read.
 function landingPath(folder, name) {
-  const full = path.resolve(folder, name);
   const rest = [];
-  let existing = full;
+  let existing = resolvedPath(name, folder);
   for (;;) {
-    try {
-      return path.join(fs.realpathSync(existing), ...rest);
-    } catch {
-      if (isLink(existing)) return null;
-      const parent = path.dirname(existing);
-      if (parent === existing) return null;
-      rest.unshift(path.basename(existing));
-      existing = parent;
-    }
-  }
-}
-
-function isLink(file) {
-  try {
-    return fs.lstatSync(file).isSymbolicLink();
-  } catch {
-    return false;
+    const real = realPathAt(existing, folder);
+    if (real !== null) return path.join(real, ...rest);
+    if (isLinkTarget(existing, folder)) return null;
+    const parent = path.dirname(existing);
+    if (parent === existing) return null;
+    rest.unshift(path.basename(existing));
+    existing = parent;
   }
 }
 
@@ -369,7 +373,7 @@ function folderAfterCd(cwd, before) {
     const target = words.slice(1).find((word) => !word.startsWith("-"));
     // A bare `cd` goes home, and `cd -` back to a folder not on the line.
     if (!target || UNSURE_FOLDER.test(target)) return null;
-    folder = path.resolve(folder, target.replace(/["']/g, ""));
+    folder = resolvedPath(target.replace(/["']/g, ""), folder);
   }
   return folder;
 }
@@ -426,10 +430,52 @@ function markComposeWrite({ marks, targets, folder, body, bodyAt, runsShell }) {
   for (const [from, to] of ranges) blankRange(marks, bodyAt + from, bodyAt + to);
 }
 
+// What a here-document writes: a "note", "lines" for a file read line by line, "settings" for any other file,
+// or null for one left whole (see markCatHeredoc). With several files, the one checked most decides.
+function writtenKind(targets, folder, body) {
+  let kind = "note";
+  for (const target of targets) {
+    const landing = landingPath(folder, target);
+    if (landing === null || runsHere(landing) || isSecretFile(target) || isSecretFile(landing)) return null;
+    const note = isNote(landing) && !inWorkflows(landing);
+    if (note && noteRunsSecretFile(body)) return null;
+    if (note) continue;
+    const lines = linesReadOneByOne(landing) && !inWorkflows(landing);
+    if (!lines) kind = "settings";
+    else if (kind === "note") kind = "lines";
+  }
+  return kind;
+}
+
+// A name with a wildcard in a written file's text, up to a blank, a quote or a bracket. It's only looked for
+// where a name starts, so a long name with no wildcard, like an image's letters, is read once.
+const WRITTEN_PATTERN = /(?<![^\s"'`,;|&<>(){}[\]])[^\s"'`,;|&<>(){}[\]*?]*[*?][^\s"'`,;|&<>(){}[\]]*/g;
+
+// Marks the wildcards in the text of a file `cat` writes (`"include": ["**/*.ts"]`), for the first reading
+// only. Nothing expands them there. Every other word stays, so `run: cat .env` still stops the write.
+function markWrittenPatterns(marks, body, bodyAt) {
+  for (const { 0: pattern, index } of body.matchAll(WRITTEN_PATTERN)) {
+    const start = bodyAt + index;
+    marks.fill(FIRST_READING, start, start + pattern.length);
+  }
+}
+
+// Pages and drawings, where a `<` starts a tag.
+const MARKUP_ENDING = /\.(?:html?|svg|vue|xml)$/i;
+
+// Marks each `<` in a written file's text (`Promise<Credentials>`, `a.key < b.key`), which redirects nothing
+// there. A line's other words stay, so one that starts `cat < .env` still stops the write.
+function blankAngles(marks, body, bodyAt) {
+  for (let at = body.indexOf("<"); at >= 0; at = body.indexOf("<", at + 1)) {
+    blankRange(marks, bodyAt + at, bodyAt + at + 1);
+  }
+}
+
 // Marks a `cat > file <<'EOF'` write that ends the command. Its `cat` line and end word are taken out, so its
 // lines are read as commands of their own: a line that reads a secret file (`open('.env')`) still stops it.
 // For a note, every line is taken out. A write to a file that runs later, to a secret file, through a link
-// that points nowhere, or with a part a tool runs that names a secret file is left whole.
+// that points nowhere, or with a part a tool runs that names a secret file is left whole. Any other file, such
+// as JSON or YAML, only has its wildcards taken out (see markWrittenPatterns).
 function markCatHeredoc(text, marks, budget, cwd) {
   const grouped = /^[ \t]*\(/.test(text);
   const opened = grouped ? text.replace(/\(/, " ") : text;
@@ -460,24 +506,21 @@ function markCatHeredoc(text, marks, budget, cwd) {
     markComposeWrite({ marks, targets, folder, body, bodyAt: lineEnd + 1, runsShell: !quoted });
     return;
   }
-  let note = true;
-  for (const target of targets) {
-    const landing = landingPath(folder, target);
-    if (landing === null || runsLater(landing) || isSecretFile(target) || isSecretFile(landing)) return;
-    if (isNote(landing)) {
-      if (noteRunsSecretFile(body)) return;
-      continue;
-    }
-    if (!linesReadOneByOne(landing)) return;
-    note = false;
+  const kind = writtenKind(targets, folder, body);
+  if (kind === null) return;
+  // A bare marker's body runs `$(…)` and backticks as it's written, so a body with one is still checked.
+  if (kind === "settings") {
+    if (quoted || !/\$\(|`/.test(body)) markWrittenPatterns(marks, body, lineEnd + 1);
+    if (quoted && targets.every((target) => MARKUP_ENDING.test(target))) blankAngles(marks, body, lineEnd + 1);
+    return;
   }
   blankRange(marks, nameStart, lineEnd);
   blankRange(marks, end.bodyEnd, end.lineEnd);
-  // A bare marker's body runs `$(…)` and backticks as it's written, so those stay read as commands.
-  if (note && (quoted || !/[$`]/.test(body))) {
+  if (kind === "note" && (quoted || !/[$`]/.test(body))) {
     blankRange(marks, lineEnd + 1, end.bodyEnd);
     return;
   }
+  if (quoted) blankAngles(marks, body, lineEnd + 1);
   let at = lineEnd + 1;
   for (const bodyLine of body.split("\n")) {
     blankRange(marks, at, at + YAML_PREFIX.exec(bodyLine)[0].length);
@@ -529,9 +572,17 @@ function printedWords(words, withMessages) {
   if (!name || name.partQuoted) return null;
   if (PRINTS_WORDS.test(name.value)) return words.slice(1);
   if (name.value === "git") return withMessages ? gitMessageWords(words) : null;
-  const ghCall = name.value === "gh" && words.length > 3;
-  if (!ghCall || !GH_POSTS.test(words[1].value) || !GH_POST_ACTION.test(words[2].value)) return null;
-  if (words.some((word) => GH_FILE_OPTION.test(word.value))) return null;
+  if (!isGhPost(words) || words.some((word) => GH_FILE_OPTION.test(word.value))) return null;
+  return ghTextWords(words);
+}
+
+// Whether a command is `gh pr create` or another that posts text to GitHub.
+function isGhPost(words) {
+  if (words.length <= 3 || words[0].value !== "gh" || words[0].partQuoted) return false;
+  return GH_POSTS.test(words[1].value) && GH_POST_ACTION.test(words[2].value);
+}
+
+function ghTextWords(words) {
   const texts = [];
   for (let index = 3; index + 1 < words.length; index += 1) {
     if (GH_TEXT_OPTION.test(words[index].value)) texts.push(words[index + 1]);
@@ -561,8 +612,9 @@ const QUOTE_START = /^['"]/;
 // One shell's marks for printed text, or null when the command can't be read that way. Only a command that
 // ends with the printing command is taken, so nothing after it runs what it prints, and nothing is piped
 // from it. With `bashOnly` (Claude Code's Bash), gh's and git's text may run over several lines and hold
-// escapes or a `$(cat <<'EOF'` … `EOF` ⏎ `)`, as git commit messages may; otherwise it's one line.
-function printedMarks(text, dialect, budget, bashOnly) {
+// escapes or a `$(cat <<'EOF'` … `EOF` ⏎ `)`, as git commit messages may. With `powershellOnly`, gh's text may
+// be a here-string. Otherwise it's one line.
+function printedMarks(text, dialect, budget, { bashOnly, powershellOnly }) {
   const { commands, unclosed } = parsed(text, dialect, budget);
   if (unclosed) return null;
   const marks = new Uint8Array(text.length);
@@ -571,15 +623,18 @@ function printedMarks(text, dialect, budget, bashOnly) {
   if (!words || last.piped || !plainBefore(text, last.words[0].start)) return marks;
   const end = last.words[last.words.length - 1].end;
   if (text.slice(end).trim() !== "") return marks;
-  const fullQuotes = bashOnly && !PRINTS_WORDS.test(last.words[0].value);
   // echo keeps its one-line reading everywhere.
-  if (!fullQuotes && /[\r\n]/.test(text)) return marks;
+  const posts = !PRINTS_WORDS.test(last.words[0].value);
+  const fullQuotes = bashOnly && posts;
+  const hereStrings = powershellOnly && posts;
+  if (!fullQuotes && !hereStrings && /[\r\n]/.test(text)) return marks;
   for (const word of words) {
     const written = text.slice(word.start, word.end);
     if (fullQuotes && QUOTE_START.test(written)) {
       markQuotedText(text, word.start, word.end, dialect, marks, true);
       continue;
     }
+    if (hereStrings && written.startsWith("@")) markQuotedText(text, word.start, word.end, dialect, marks, false);
     if (/[\r\n]/.test(written)) continue;
     // Only a word that is one whole quote, with no `$`, backtick or backslash, which may expand or escape.
     // A word with more, like `>(cat '.env')` or `(gc '.env')`, runs a command around its quote.
@@ -591,10 +646,11 @@ function printedMarks(text, dialect, budget, bashOnly) {
 
 function markPrinted(text, marks, dialects, budget) {
   const bashOnly = dialects.length === 1 && dialects[0] === "bash";
-  if (!bashOnly && /[\r\n]/.test(text)) return;
+  const powershellOnly = dialects.length === 1 && dialects[0] === "powershell";
+  if (!bashOnly && !powershellOnly && /[\r\n]/.test(text)) return;
   let shared = null;
   for (const dialect of dialects) {
-    const each = printedMarks(text, dialect, budget, bashOnly);
+    const each = printedMarks(text, dialect, budget, { bashOnly, powershellOnly });
     if (each === null) return;
     if (shared) for (let i = 0; i < shared.length; i += 1) shared[i] &= each[i];
     else shared = each;
@@ -602,26 +658,74 @@ function markPrinted(text, marks, dialects, budget) {
   if (shared) for (let i = 0; i < shared.length; i += 1) marks[i] |= shared[i];
 }
 
+// ---------- A message in a here-document ----------
+
+// `git commit -F -` and `gh pr create --body-file -` take their message from their input. A here-document with
+// a quoted marker gives it to them as it's written.
+const QUOTED_MARKER = /<<-?[ \t]*['"\\]/;
+const GIT_FILE_OPTION = /^(?:-F|--file)$/;
+const GIT_FILE_IS_INPUT = /^(?:-F-|--file=-)$/;
+const GH_BODY_OPTION = /^(?:-F|--body-file)$/;
+const GH_BODY_IS_INPUT = /^(?:-F-|--body-file=-)$/;
+
+function readsMessageFromInput({ words }) {
+  if (gitCommandWords(words)[0]?.value === "commit") return givenInput(words, GIT_FILE_OPTION, GIT_FILE_IS_INPUT);
+  return isGhPost(words) && givenInput(words, GH_BODY_OPTION, GH_BODY_IS_INPUT);
+}
+
+function givenInput(words, option, glued) {
+  return words.some(({ value }, at) => glued.test(value) || (option.test(value) && words[at + 1]?.value === "-"));
+}
+
+// Marks a message given as a here-document, and gh's title beside it. Every other command on the line must be
+// one that runs nothing it's given, so none of them is a shell, or makes `git` or `gh` mean something else.
+function markMessageHeredoc(text, marks, budget) {
+  const { commands, unclosed } = parsed(text, "bash", budget);
+  if (unclosed) return;
+  const [message, ...others] = commands.filter((command) => command.heredocs.length > 0);
+  if (!message || others.length || !readsMessageFromInput(message)) return;
+  // The here-document is all the command is given: no second one, and no file.
+  if (message.stdinFrom.length !== 1 || message.inputs.length || message.literalPlaces.length !== 1) return;
+  if (!commands.every((command) => command === message || isPlainCommand(command))) return;
+  const quoted = new Uint8Array(text.length);
+  quoted.fill(1, ...message.literalPlaces[0]);
+  if (isGhPost(message.words)) {
+    for (const word of ghTextWords(message.words)) markQuotedText(text, word.start, word.end, "bash", quoted, false);
+  }
+  if (mayRunOutside(text, quoted)) return;
+  for (let at = 0; at < text.length; at += 1) if (quoted[at]) marks[at] |= EVERY_READING;
+}
+
 // ---------- The way in ----------
 
-// The command with the text it only writes turned to spaces (see the top of this file). `kind` is the
-// shell that runs it: "bash" or "powershell" for Claude Code's tools, "any" for Cursor's terminal.
-// `dialects` are the shells that could run it. The command is left whole where any part can't be read.
+// The command with the text it only writes turned to spaces (see the top of this file): `text` for every
+// reading, and `firstText` for the first one, which also loses a written file's wildcards. `kind` is the
+// shell that runs it: "bash" or "powershell" for Claude Code's tools, "any" for Cursor's terminal. `dialects`
+// are the shells that could run it. The command is left whole where any part can't be read.
 function withoutWrittenText(command, { kind, dialects, budget, cwd }) {
   const marks = new Uint8Array(command.length);
   try {
     if (kind === "bash" && COMMENT_START.test(command)) markComments(command, marks, budget);
     if (kind === "bash" && cwd && command.includes("<<")) markCatHeredoc(command, marks, budget, cwd);
+    if (kind === "bash" && QUOTED_MARKER.test(command)) markMessageHeredoc(command, marks, budget);
     // Cursor's terminal may be cmd, which has no single quotes, so its reading is always one of them there.
     const printing = kind === "any" ? [...new Set([...dialects, "cmd"])] : dialects;
     if (PRINTING_CALL.test(command)) markPrinted(command, marks, printing, budget);
   } catch {
-    return command;
+    return { text: command, firstText: command };
   }
-  if (!marks.includes(1)) return command;
+  return {
+    text: withMarksBlank(command, marks, EVERY_READING),
+    firstText: withMarksBlank(command, marks, EVERY_READING | FIRST_READING),
+  };
+}
+
+// The command with each letter whose mark is one of `taken` made a space. Line breaks stay.
+function withMarksBlank(command, marks, taken) {
+  if (!marks.some((mark) => mark & taken)) return command;
   let out = "";
   for (let i = 0; i < command.length; i += 1) {
-    out += marks[i] && !/[\r\n]/.test(command[i]) ? " " : command[i];
+    out += marks[i] & taken && !/[\r\n]/.test(command[i]) ? " " : command[i];
   }
   return out;
 }

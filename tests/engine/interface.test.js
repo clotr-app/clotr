@@ -173,15 +173,16 @@ const globals = require("globals");
         guard: "Guard",
         vscode: "VS Code",
         jetbrains: "JetBrains",
-        android: "Android",
-        windows: "Windows",
       };
       const section = fs
         .readFileSync(PAGE, "utf8")
         .split(/^## /m)
         .find((s) => s.startsWith("Names Clotr's apps read"));
+      // A row marked "None now" documents a name no current app reads.
       const onPage = Object.fromEntries(
-        [...section.matchAll(/^\| `([\w$]+)[^`]*` \| ([^|]+) \|/gm)].map((m) => [m[1], m[2].trim().split(", ").sort()]),
+        [...section.matchAll(/^\| `([\w$]+)[^`]*` \| ([^|]+) \|/gm)]
+          .filter((m) => m[2].trim() !== "None now")
+          .map((m) => [m[1], m[2].trim().split(", ").sort()]),
       );
       same(Object.keys(onPage), Object.keys(read), "The names in the page's table of names apps read");
       for (const [name, apps] of Object.entries(read)) {

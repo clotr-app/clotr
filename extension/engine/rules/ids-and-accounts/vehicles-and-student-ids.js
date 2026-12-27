@@ -2,7 +2,7 @@
 (() => {
   "use strict";
 
-  const { label, idAt, idAfter } = globalThis.ClotrInternal;
+  const { label, idAt, JUST_A_YEAR, notJustAYear, idOrYearAfter } = globalThis.ClotrInternal;
 
   // ---------- Cars and school ----------
   // ── Vehicle identification numbers ────────────────
@@ -114,7 +114,6 @@
     "a i y e o u al and any are but can del did el en es for had has its " +
     "la las lo los mi not now our por que su the too tu un una was yet you";
   const PLATE_STOP_WORDS = new Set(PLATE_STOP_LIST.split(" "));
-  const JUST_A_YEAR = /^(?:19|20)\d\d(?:[-/](?:\d\d|(?:19|20)\d\d))?$/;
   // The plate shapes of Spain, Mexico and Argentina, like "1234 BCD" or "M-1234-AB". After "matrícula" these
   // count as a plate even with no car mentioned.
   const DIGITS_THEN_LETTERS = String.raw`\d{4}[ -]?[B-DF-HJ-NP-TV-Z]{3}`; // "1234 BCD"
@@ -204,10 +203,6 @@
   const MATRICULA =
     /(?<![\p{L}])(?:n[uú]mero\s+de\s+)?matr[ií]cula(?![\p{L}])\s*(?:[:=#]|es(?:\s+(?:la|el))?|era)?\s*/giu;
 
-  function notJustAYear(value) {
-    return !JUST_A_YEAR.test(value);
-  }
-
   function studentIdsAfterSid(text) {
     const found = [...text.matchAll(SID_LABEL)].map((match) => match[1]);
     if (!found.length) return [];
@@ -231,7 +226,7 @@
 
   function findStudentIds(text) {
     return [
-      ...idAfter(STUDENT_LABELS, text).filter(notJustAYear),
+      ...idOrYearAfter(STUDENT_LABELS, text).filter(notJustAYear),
       ...[...text.matchAll(MATRICULA)].map((match) => afterMatricula(text, match).id).filter(Boolean),
       ...studentIdsAfterSid(text),
     ];
@@ -271,5 +266,5 @@
     return [...labelled, ...afterPatente, ...afterMatriculas].filter(Boolean);
   }
 
-  globalThis.ClotrInternal = { ...globalThis.ClotrInternal, findVins, JUST_A_YEAR, findStudentIds, findPlates };
+  globalThis.ClotrInternal = { ...globalThis.ClotrInternal, findVins, findStudentIds, findPlates };
 })();

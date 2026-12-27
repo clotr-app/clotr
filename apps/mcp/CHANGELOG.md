@@ -3,6 +3,19 @@
 What changed in each version of Clotr MCP. It ships inside Clotr Guard's npm package, so each version names the Guard
 release that carries it.
 
+## 0.1.7 (2026-12-27)
+
+Comes with Clotr Guard 0.1.7, which carries engine 1.6.7.
+
+Known issue: some sentences and code about a password still get a warning, like "the password was rejected". 0.1.6 does
+the same.
+
+Known issue: `is_secret_file` says yes for a file that's only named like a secret, such as `secrets.ts`, as 0.1.6 does.
+Guard's own hooks let Claude Code read those now.
+
+- `check_text` and `clean_text` find what engine 1.6.7 finds. There are far fewer false alarms on Rust code and
+  fewer on dates, product numbers and everyday phrases, and a password after its type in Rust is found.
+
 ## 0.1.6 (2026-12-21)
 
 Comes with Clotr Guard 0.1.6, which carries engine 1.6.6.

@@ -4,13 +4,14 @@
 const path = require("path");
 const { isSecretFile } = require("../secret-files.js");
 const { runReadOnlyGit } = require("./read-only-git.js");
-const { GIT_LIST_MOST_MS, secretAmongListed } = require("./git-and-gh-reads.js");
+const { GIT_LIST_MOST_MS, secretAmongListed, folderWildcard } = require("./git-and-gh-reads.js");
 const { EMPTY_FILTERS, GREP_PARSE, RG_PARSE } = require("../shell-reading/recursive-read-targets.js");
 const { searchToolOf } = require("../shell-reading/search-pattern-words.js");
 const { SHELL_READER_AT } = require("../shell-reading/file-reading-commands.js");
 const { commandName, commandStart, shellRedirection } = require("../shell-reading/nested-commands.js");
 const { FOLLOW_PLAIN } = require("./folder-changes-and-variables.js");
 const { secretOperandOpened, secretInReaderTargets } = require("./opened-file-check.js");
+const { unseenLocation } = require("../path-forms/windows-paths.js");
 const {
   copyExclusion,
   rsyncFilters,
@@ -243,14 +244,22 @@ function namesFedByListers(prev, dialect, cwd, shellGlobs) {
   return undefined;
 }
 
-// The names in a list file, one a line, or a zero byte apart; none when it can't be read here.
+// The names in a list file, one a line, or a zero byte apart; none when it can't be read here. A list on another
+// computer isn't opened (see unseenLocation), so it could name any file there.
 function listFileNames(file, cwd) {
-  const lines = (linesOfSmallFile(path.resolve(cwd, file)) || []).flatMap((line) => line.split("\0"));
+  if (unseenLocation(file, cwd)) return [unseenFilesBeside(file)];
+  const lines = (linesOfSmallFile(file, cwd) || []).flatMap((line) => line.split("\0"));
   return lines.filter(Boolean).slice(0, LIST_LINES_MOST);
+}
+
+// The wildcard for the files in the folder a list on another computer is in.
+function unseenFilesBeside(file) {
+  return `${file.slice(0, Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1)}*`;
 }
 
 // The secret files `git ls-files` lists: tracked ones, and untracked ones with `-o`.
 function gitListedNames(values, cwd, shellGlobs) {
+  if (unseenLocation(".", cwd)) return [folderWildcard(cwd)];
   const listArgs = ["ls-files", "-z"];
   const has = (letter, long) => values.some((value) => new RegExp(`^-[a-z]*${letter}[a-z]*$|^${long}$`).test(value));
   if (has("o", "--others")) listArgs.push("--others");
@@ -626,27 +635,38 @@ function remoteCopyReads(name, values, cwd, shellGlobs) {
   const oneFolder = sources.length === 1 && /[\\/]$/.test(sources[0]) && !relative;
   const root = oneFolder ? path.resolve(cwd, sources[0]) : null;
   const { include, exclude } = rsyncFilters(values, cwd, root);
-  const listed = filesFromSources(values, operands, cwd, shellGlobs);
+  const lists = filesFromLists(values);
+  // A list on another computer could name any file under the source, dot names and folders included.
+  if (lists.some((list) => list && list !== "-" && isLocalCopyPath(list) && unseenLocation(list, cwd))) {
+    const unseen = sources.map((source) => (unseenLocation(source, cwd) ? folderWildcard(source) : source));
+    return { sources: unseen, include, exclude, recursive: true };
+  }
+  const listed = filesFromSources(lists, values, operands, cwd, shellGlobs);
   if (!listed) return { sources, include, exclude, recursive };
   const explicitlyRecursive = options.some((option) => /^-[A-Za-z]*r|^--recursive$/.test(option));
   return { sources: listed, include, exclude, recursive: explicitlyRecursive };
 }
 
-// The paths an rsync `--files-from` list names, under the one local source folder, or null when there's no
-// such list, or it's stdin, on another computer, or not a small file here.
-function filesFromSources(values, operands, cwd, shellGlobs) {
+// The list files rsync is given with `--files-from`.
+function filesFromLists(values) {
   const lists = [];
   for (let at = 0; at < values.length; at += 1) {
     const option = /^--files-from(?:=([\s\S]*))?$/.exec(values[at]);
     if (option) lists.push(option[1] ?? values[(at += 1)]);
   }
+  return lists;
+}
+
+// The paths an rsync `--files-from` list names, under the one local source folder, or null when there's no
+// such list, or it's stdin, or not a small file here.
+function filesFromSources(lists, values, operands, cwd, shellGlobs) {
   if (lists.length !== 1 || operands.length !== 2) return null;
   const [list] = lists;
   const [source] = operands;
   if (!list || list === "-" || !isLocalCopyPath(list) || !isLocalCopyPath(source)) return null;
   // rsync prints a list line it can't find in its error, so a secret file named as the list is read.
   if (values.some(splitsAtNul) || secretOperandOpened(list, cwd, shellGlobs)) return null;
-  const lines = linesOfSmallFile(path.resolve(cwd, list));
+  const lines = linesOfSmallFile(list, cwd);
   if (!lines) return null;
   return lines.map((line) => path.join(source, line));
 }
@@ -683,6 +703,7 @@ module.exports = {
   plainWord,
   secretInListedFiles,
   listFileNames,
+  unseenFilesBeside,
   shellLineReads,
   xargsArgFile,
   xargsOptions,

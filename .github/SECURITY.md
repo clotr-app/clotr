@@ -4,7 +4,7 @@ Clotr handles the most sensitive thing people type: what they almost sent. Its d
 
 ## What Clotr guarantees
 - The extension makes no network requests. Its own pages run under a policy that blocks connections
-  (`connect-src 'self'`), and automated checks fail the build if network code appears.
+  (`connect-src 'self'`), and automated checks look for network code in every change.
 - Nothing you type is stored, only metadata and a scrambled code, on your computer.
 - It runs only on the built-in AI chat sites and on sites you add one by one, or on every site once you turn on "Everywhere I type".
 - Storage belongs to Clotr's own pages, and the part running inside AI pages gets only what it needs, by message.

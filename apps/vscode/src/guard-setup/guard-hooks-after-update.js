@@ -58,7 +58,7 @@ function guardHooksAfterUpdate({ context, t, hostPlatform, nodeCommand, configur
   // Cline's hooks don't run on Windows, so they're left alone there.
   function staleAssistant(tool, home) {
     if (tool === "cline" && hostPlatform === "win32") return null;
-    const hooks = guard.managedHooks(tool, { home });
+    const hooks = guard.managedHooks(tool, { home, cwd: EXTENSION_FOLDER });
     if (!hooks.some((entry) => inOldExtensionFolder(entry.script))) return null;
     const sets = new Set(hooks.map((entry) => `${entry.minimum} ${entry.includePersonalDetails}`));
     const [{ minimum, includePersonalDetails }] = hooks;

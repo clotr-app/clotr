@@ -37,11 +37,14 @@
     inHexGroups,
     logTimestampRanges,
     rangeLookup,
+    phoneColumnRanges,
+    piecesAfterCodes,
     PHONE_LABEL_NEAR,
     SSN_LABEL_NEAR,
     wrappedNumbers,
     partOfOtherNumber,
     amountOrCount,
+    rangeOrSum,
     commaSplit,
     listBreakAfter,
     worldNationalIds,
@@ -93,12 +96,12 @@
     return false;
   }
 
-  // Most text has no phone candidate, so log shapes are only looked for once one turns up.
-  // After that they're the cheapest check, and on a log paste they clear nearly every candidate.
-  function logLookup(text) {
+  // Most text has no phone candidate, so log shapes and phone columns are only looked for once one turns up.
+  // After that the log shapes are the cheapest check, and on a log paste they clear nearly every candidate.
+  function lazyLookup(text, readRanges) {
     let inRange;
     return (start, end) => {
-      if (!inRange) inRange = rangeLookup(logTimestampRanges(text));
+      if (!inRange) inRange = rangeLookup(readRanges(text));
       return inRange(start, end);
     };
   }
@@ -180,7 +183,8 @@
 
   function findPhones(text) {
     const found = wrappedPhones(text);
-    const inLog = logLookup(text);
+    const inLog = lazyLookup(text, logTimestampRanges);
+    const inPhoneColumn = lazyLookup(text, phoneColumnRanges);
 
     function addPhone(start, end) {
       if (inLog(start, end)) return;
@@ -195,26 +199,24 @@
       if (/^[2-9]\d{9}$/.test(match[2]) && !inVinCode(text, start)) addPhone(start, match.index + match[0].length);
     }
 
-    for (const run of numberRuns(text)) {
-      // Every phone has at least 7 digits, so most numbers in a message skip the checks below.
-      if (digitCount(run.units) < 7) continue;
-      if (runInLog(text, run, inLog)) continue;
-      if (notAPhoneRun(text, run)) continue;
+    // Every phone has at least 7 digits, so most numbers in a message skip the checks below.
+    const couldBePhone = (run) => digitCount(run.units) >= 7 && !runInLog(text, run, inLog) && !notAPhoneRun(text, run);
 
+    function addPhonesIn(run) {
       // These take the run whole.
       const nineDigitsAfterPhoneWord = () => digitsOf(run.groups).length === 9 && phoneContextBefore(text, run);
       if (localPhone(text, run) || europeanNationalPhone(text, run) || nineDigitsAfterPhoneWord()) {
         addPhone(run.groups[0][0].start, groupsEnd(run));
-        continue;
+        return;
       }
-      if (isIPv4(spanText(text, run.groups))) continue;
+      if (isIPv4(spanText(text, run.groups))) return;
 
       const international = internationalPhone(text, run);
       if (international) {
         const start = text.indexOf(international, Math.max(0, run.units[0].start - 6));
-        if (start < 0 || internationalInName(text, start, international)) continue;
+        if (start < 0 || internationalInName(text, start, international)) return;
         addPhone(start, start + international.length);
-        continue;
+        return;
       }
 
       // Otherwise cut the longest phone from each point in the run. A row of six or more small numbers
@@ -223,15 +225,13 @@
       const groups = run.groups;
       const spaced = spacedList(text, groups);
       const nearPhoneWord = phoneContextBefore(text, run);
-      const list = {
-        spaced,
-        nearPhoneWord,
-        loose: spaced && groups.some((group) => group.length > 1) && !nearPhoneWord,
-      };
+      const looseList = spaced && groups.some((group) => group.length > 1) && !nearPhoneWord;
+      // What's left after a code is a row's other cells, so it has to be phone-shaped too.
+      const list = { spaced, nearPhoneWord, loose: looseList || Boolean(run.afterCode) };
       let first = 0;
       while (first < groups.length) {
         const bestEnd = longestPhoneEnd(text, groups, first, list);
-        if (bestEnd < 0) {
+        if (bestEnd < 0 || rangeOrSum(text, groups.slice(first, bestEnd + 1), inPhoneColumn)) {
           first++;
           continue;
         }
@@ -241,6 +241,13 @@
         addPhone(start - lead, lastItem(groups[bestEnd]).end);
         first = bestEnd + 1;
       }
+    }
+
+    for (const run of numberRuns(text)) {
+      if (!couldBePhone(run)) continue;
+      const pieces = piecesAfterCodes(text, run, inPhoneColumn);
+      if (pieces[0] === run) addPhonesIn(run);
+      else pieces.filter(couldBePhone).forEach(addPhonesIn);
     }
 
     if (!found.length) return found;

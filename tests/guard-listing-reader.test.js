@@ -214,6 +214,24 @@ test("on Windows, the first name Get-ChildItem gives is a folder, which a reader
   );
 });
 
+test("on Windows, a folder and a filter list that folder alone, so its first file is the one read", (t) => {
+  const cwd = foldersAndFiles(t);
+  fs.mkdirSync(path.join(cwd, "config"));
+  fs.writeFileSync(path.join(cwd, "config", "credentials.json"), "{}");
+  fs.writeFileSync(path.join(cwd, "appsettings.json"), "{}");
+  onWindows(t);
+  assertStopped(
+    [
+      "Get-ChildItem config *.json | Select-Object -First 1 | Get-Content",
+      "gci config *.json | select -First 1 | gc",
+      "gci config -Filter *.json | select -First 1 | gc",
+    ],
+    cwd,
+    "PowerShell",
+  );
+  assertPasses(["gci *.json | select -First 1 | gc"], cwd, "PowerShell");
+});
+
 test("off Windows, Get-ChildItem's order isn't known, so any cut of it may hold .env", (t) => {
   if (process.platform === "win32") return;
   const cwd = foldersAndFiles(t);

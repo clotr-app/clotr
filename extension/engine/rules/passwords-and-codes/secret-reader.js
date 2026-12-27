@@ -61,6 +61,7 @@
     labelName,
     settingRecord,
     readValue,
+    isPassword,
     isProviderCredentialLabel,
     AUTH_HEADER,
     TOLD_SECRET,
@@ -364,7 +365,7 @@
       if (escapedLabelSkips(text, m, at)) return;
       const setting = { name: labelName(m[0]), from: m.index, labelPart: m[0].slice(0, m[0].length - m[1].length) };
       // The name is read once, for both the quiet check and the typed check.
-      const reading = readName(setting.name);
+      const reading = readName(setting.name, undefined, whole);
       const notSecret = (record) => {
         const role = valueRole(reading);
         return QUIET_ROLES.has(role) || valueAnswer(role, readValue(record, reading)) === QUIET;
@@ -395,7 +396,7 @@
         if (notSecret(record)) return;
         if (LOOKUP_TOKEN_LABEL.test(text.slice(Math.max(0, m.index - 40), at))) return;
         if (!schemeCredentialLike(scheme.word, credential)) return;
-        add(credential, false, 8, typedPasswordLabel(setting.name, credential, reading.kind));
+        add(credential, false, 8, typedPasswordLabel(setting.name, credential, reading.kind), scheme.at);
         return;
       }
       // Judged on the whole value and what's around it, so "Bearer" alone is a scheme name and "hashedPassword," in
@@ -542,7 +543,7 @@
       if (setting.camel && setting.kind === "key" && !secretLabel) continue;
       const minLength = setting.kind === "key" ? 16 : 4;
       const typed = typedPasswordLabel(setting.record.name, setting.value, setting.kind);
-      const value = add(setting.value, true, minLength, typed);
+      const value = add(setting.value, true, minLength, typed, setting.record.at);
       if (!value && setting.camel && setting.kind === "password") passphraseAt(setting.record.at);
     }
     for (const m of text.matchAll(AUTH_TUPLE)) add(m[3], false, 4, true);
@@ -841,12 +842,13 @@
     // The pairs as the label finders below see the text, with those sign-in keys blanked.
     const labelTwilio = text === rawText ? inTwilio : twilioLookup(text);
     const labelHasConfusableLabel = text === rawText ? hasConfusableLabel : CONFUSABLE_LABEL_CHAR.test(text);
-    // Returns the value taken as a secret, or false.
+    // Returns the value it read, or false when there's none. The last look can still keep that value out of the finds.
     // typed: the value was typed after a password label, so it gets secretValue's typed placeholder rules.
-    const add = (raw, needsComplexity, minLength = 4, typed = false) => {
+    // at: where a label or a sentence says the password starts. A command, a tag or a table needs no second look.
+    const add = (raw, needsComplexity, minLength = 4, typed = false, at = -1) => {
       const value = secretValue(withoutLeadingFill(raw), needsComplexity, minLength, typed);
       if (!value) return false;
-      found.push(value);
+      if (at < 0 || isPassword(text, value, at)) found.push(value);
       return value;
     };
     // keptElsewhere: under a name that says where the password is kept (db_password_ref).
@@ -871,7 +873,8 @@
       const whole = bangEndsSentence ? bare : written;
       const labelPart = m[0].slice(0, m[0].length - m[1].length);
       if (emailSettingUnderLabel(labelPart, whole)) return false;
-      return add(whole, needsComplexity, 4, typed) || (whole !== m[1] && add(m[1], needsComplexity, 4, typed));
+      const at = valueStart(m);
+      return add(whole, needsComplexity, 4, typed, at) || (whole !== m[1] && add(m[1], needsComplexity, 4, typed, at));
     };
     const addToldWhole = (m, needsComplexity, typed = false) => addWhole(m, needsComplexity, typed, true);
     // Reads a secret told in words, trying a passphrase first, then the word right after "is", then the

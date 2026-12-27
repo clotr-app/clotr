@@ -1,11 +1,11 @@
 "use strict";
 /* global require, module, process */
 
-const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { checkShellDeadline } = require("../check-budget.js");
 const { commandName, commandStart } = require("../shell-reading/nested-commands.js");
+const { isDirectoryTarget, resolvedPath } = require("../path-forms/windows-paths.js");
 
 // ---------- Following names ----------
 
@@ -41,7 +41,7 @@ function foldCase(value) {
 
 function followedPath(value, cwd) {
   if (value === "~" || /^~[\\/]/.test(value)) return path.join(os.homedir(), value.slice(1));
-  return path.resolve(cwd, value);
+  return resolvedPath(value, cwd);
 }
 
 // The path a made name stands for, or null: `zz.txt` after `mv .env zz.txt`, `k/config` after `ln -s .kube
@@ -126,14 +126,6 @@ function splitFollowArgs(words, named) {
     }
   }
   return { values, options, rest };
-}
-
-function isFolder(absolute) {
-  try {
-    return fs.statSync(absolute).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 // Notes what one command does that later commands depend on (see followStart). A rename or link looks on disk
@@ -240,7 +232,7 @@ function folderFollowed(args, dialect, follow, cwd) {
 // Whether a folder followed to is there: the starting folder, a folder on disk, or a made name.
 function followedFolderFound(to, cwd, inMissing, follow) {
   if (to === cwd) return true;
-  if (!inMissing && isFolder(to)) return true;
+  if (!inMissing && isDirectoryTarget(to, follow.cwd)) return true;
   return Boolean(follow.names.size && madeNameOf(to, follow.names));
 }
 
@@ -266,7 +258,11 @@ function isPlainName(value) {
 
 // Where `source` lands when moved or linked into `folder`.
 function followedInto(follow, folder, source) {
-  return path.join(followedAt(follow, folder), path.basename(source));
+  return resolvedPath(path.basename(source), followedAt(follow, folder));
+}
+
+function isFolderNamed(follow, value) {
+  return isDirectoryTarget(followedAt(follow, value), follow.cwd);
 }
 
 function madeByMove(args, follow) {
@@ -279,8 +275,7 @@ function madeByMove(args, follow) {
   const sources = values.source ? [values.source] : rest.slice(0, namedTo ? rest.length : -1);
   const to = values.folder ?? values.to ?? rest[rest.length - 1];
   if (!isPlainName(to)) return [];
-  const intoFolder =
-    Boolean(values.folder) || sources.length > 1 || isFolder(followedAt(follow, to)) || /[\\/]$/.test(to);
+  const intoFolder = Boolean(values.folder) || sources.length > 1 || /[\\/]$/.test(to) || isFolderNamed(follow, to);
   return sources.filter(isPlainName).map((source) => ({
     path: intoFolder ? followedInto(follow, to, source) : followedAt(follow, to),
     stands: followedAt(follow, source),
@@ -293,7 +288,7 @@ function madeByRename(args, follow) {
   const to = values.to ?? rest[values.source ? 0 : 1];
   if (!isPlainName(source) || !isPlainName(to)) return [];
   const sourcePath = followedAt(follow, source);
-  return [{ path: path.join(path.dirname(sourcePath), to), stands: sourcePath }];
+  return [{ path: resolvedPath(`./${to}`, path.dirname(sourcePath)), stands: sourcePath }];
 }
 
 function madeByLn(args, follow) {
@@ -307,9 +302,9 @@ function madeByLn(args, follow) {
   else if (link === undefined) where = followedInto(follow, ".", target);
   if (!where && !isPlainName(link)) return [];
   let made = where;
-  if (!made) made = isFolder(followedAt(follow, link)) ? followedInto(follow, link, target) : followedAt(follow, link);
+  if (!made) made = isFolderNamed(follow, link) ? followedInto(follow, link, target) : followedAt(follow, link);
   // A symbolic link's target is found from the folder the link is in.
-  const stands = symbolic ? path.resolve(path.dirname(made), target) : followedAt(follow, target);
+  const stands = symbolic ? resolvedPath(target, path.dirname(made)) : followedAt(follow, target);
   return [{ path: made, stands }];
 }
 
@@ -318,7 +313,7 @@ function madeByMklink(args, follow) {
   const [link, target] = args.map((word) => word.value).filter((value) => !/^\/[dhj]$/i.test(value));
   if (!isPlainName(link) || !isPlainName(target)) return [];
   const linkPath = followedAt(follow, link);
-  const stands = hard ? followedAt(follow, target) : path.resolve(path.dirname(linkPath), target);
+  const stands = hard ? followedAt(follow, target) : resolvedPath(target, path.dirname(linkPath));
   return [{ path: linkPath, stands }];
 }
 
@@ -334,9 +329,8 @@ function madeByNewItem(args, follow) {
   if (!isPlainName(where) || !isPlainName(values.target)) return [];
   if (values.name !== undefined && !isPlainName(values.name)) return [];
   const wherePath = followedAt(follow, where);
-  return [
-    { path: values.name ? path.join(wherePath, values.name) : wherePath, stands: followedAt(follow, values.target) },
-  ];
+  const made = values.name ? resolvedPath(`./${values.name}`, wherePath) : wherePath;
+  return [{ path: made, stands: followedAt(follow, values.target) }];
 }
 
 // Runs `check` with the walk's lookups for the folder the commands moved to (see FOLLOW_CACHES).

@@ -77,13 +77,24 @@
     return /^[\d/.-]+$/.test(date) && !validNumericDate(date);
   }
 
+  // Nobody alive was born over 120 years ago, so "Lincoln was born February 12, 1809" is history. A year before
+  // 1500 can be a living person's in the Hijri or Persian calendar, like 1405.
+  const OLDEST_AGE = 120;
+  const FIRST_HISTORY_YEAR = 1500;
+  const THIS_YEAR = new Date().getFullYear();
+
+  function tooLongAgo(date) {
+    const year = Number(date.match(/\d{4}/)?.[0]);
+    return year >= FIRST_HISTORY_YEAR && THIS_YEAR - year > OLDEST_AGE;
+  }
+
   // The date right after each birth word, if there is one.
   function datesAfter(text, birthWords, dateRe) {
     const dates = [];
     for (const word of text.matchAll(birthWords)) {
       dateRe.lastIndex = word.index + word[0].length;
       const date = dateRe.exec(text);
-      if (!date || numericButInvalid(date[0])) continue;
+      if (!date || numericButInvalid(date[0]) || tooLongAgo(date[0])) continue;
       dates.push(date[0]);
     }
     return dates;

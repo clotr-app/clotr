@@ -15,7 +15,7 @@ internal data class GuardResult(val exitCode: Int, val output: String)
 
 internal object GuardSetup {
     /** Guard's tool names, as its `--help` lists them; a test keeps the two the same. */
-    val TOOLS = listOf("claude", "cursor", "gemini", "codex", "windsurf")
+    val TOOLS = listOf("claude", "cursor", "gemini", "codex", "windsurf", "antigravity")
     private const val GLOBAL_SCRIPT = "clotr-guard/bin/clotr-guard.js"
     private const val GUARD_TIMEOUT_SECONDS = 60L
     private const val NPM_TIMEOUT_SECONDS = 15L

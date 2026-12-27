@@ -8,6 +8,7 @@
     spanText,
     gapBefore,
     digitsOf,
+    digitCount,
     hasNumberWord,
     numberGroupSizes,
     PHONE_CONTEXT,
@@ -266,6 +267,14 @@
     return phoneWordIn(before) || CONTACT_WORD.test(before);
   }
 
+  // How far a phone word may sit from a number that also reads as something else.
+  const PHONE_WORD_LOOK = 40;
+
+  function phoneWordBeside(text, start, end) {
+    if (saysPhone(text.slice(Math.max(0, start - PHONE_WORD_LOOK), start))) return true;
+    return saysPhone(text.slice(end, end + PHONE_WORD_LOOK));
+  }
+
   // "número de matrícula 2019630123", "plate number 555 1234".
   const STUDENT_LABELS = [
     String.raw`\bstudent[\s-]*(?:id|number|no\.?|#|card)|\bschool[\s-]*id|\bmatric(?:ulation)?\s+(?:number|no\.?|#)`,
@@ -363,12 +372,22 @@
 
   // Date and clock digits side by side can look like a phone.
   const TIME_KEYS = "@timestamp|ts|timestamp|time|created_at|createdAt|eventTime|timeCreated";
+  // A time zone, maybe short or after a space: "+00", " +0530", "-05:00". None is over 14 hours, so "+44" isn't one.
+  const ZONE = String.raw` ?[+-](?:0\d|1[0-4])(?::?(?:00|15|30|45))?(?!\d)`;
+  const CLOCK = String.raw`\d{2}:\d{2}:\d{2}`;
+  // A comma before the fraction may also split a CSV row ("12:22:33,555-0136"), so a dash can't come after it.
+  const CLOCK_FRACTION = String.raw`(?:\.\d{1,9}|,\d{3}(?![\d-]))?`;
   const LOG_TIMESTAMP_PATTERNS = [
-    /\b\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?(?:Z|[+-]\d{2}:?\d{2})?\b/gi,
-    /\[\d{2}\/[A-Za-z]{3}\/\d{4}:\d{2}:\d{2}:\d{2}\s+[+-]\d{4}\]/g,
+    new RegExp(String.raw`\b\d{4}-\d{2}-\d{2}[ T]${CLOCK}(?:[.,]\d{1,9})?(?:Z\b|[+-]\d{2}:?\d{2}\b|${ZONE}|\b)`, "gi"),
+    // "2022/06/20 12:22:33.385 +0000" and "20-06-2022 12:22:33.385 +0530"
+    new RegExp(
+      String.raw`\b(?:\d{4}\/\d{2}\/\d{2}|\d{2}([-/.])\d{2}\1\d{4})[ T]${CLOCK}${CLOCK_FRACTION}(?:${ZONE}|\b)`,
+      "g",
+    ),
+    /\[\d{2}\/[A-Za-z]{3}\/\d{4}:\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?\s+[+-]\d{4}\]/g,
     /\b[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\b/g,
     /\b\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2}:\d{2}(?:\.\d+)?\s*(?:AM|PM)\b/gi,
-    /\b\d{2}:\d{2}:\d{2}\.\d{3,}\b/g,
+    new RegExp(String.raw`\b${CLOCK}\.\d{3,}(?:${ZONE}|\b)`, "g"),
     // A log's time key, then a Unix time in seconds or milliseconds.
     new RegExp(String.raw`(?<![\w-])["']?(?:${TIME_KEYS})["']?\s*:\s*["']?(\d{10}(?:\d{3})?)["']?`, "gi"),
     /\b(?:took|lasted|duration|elapsed)(?:\s+(?:for|of))?\s+(\d+(?:\.\d+)?)\s*(?:ms|milliseconds?)\b/gi,
@@ -382,7 +401,7 @@
     /(?<![\w-])[A-Za-z][\w-]{0,40}\/(\d+(?:\.\d+){2,})(?![\d.])/g, // "Chrome/131.0.6778.205"
     /^\[\s*(\d{1,7}\.\d{6})\]/gm, // a kernel log's "[12345.678901]"
     /(?<![\d.])(\d{7,}(?:\.\d+)?)\s*(?:ns|µs|us|ms|nanoseconds?|microseconds?|milliseconds?|bytes|cycles|ticks)\b/g,
-    /(?<![\d.-])(?:2147483647|2147483648|4294967295|4294967296)(?![\d.-])/g,
+    /(?<![\d.-])(?:2147483647|2147483648|4294967295|4294967296)(?![\d-]|\.\d)/g,
     /(?<![\d.])\d{2,3}\.0\.\d{4}\.\d{1,3}(?![\d.])/g, // "Google Chrome 131.0.6778.205"
     /(?<![\d.])20\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\.\d{1,3}(?![\d.])/g, // "Build 20240130.10"
     // A git range ("2147a04..1355673", maybe with a file mode after). It needs a hex letter:
@@ -457,6 +476,22 @@
     }
   }
 
+  // Windows prints an error code as a negative 32-bit number: "HResult: -2146233088". Dallas phones start 214 too, so
+  // it has to sit right after the minus, and a phone word near it wins.
+  const WINDOWS_ERROR_CODE = /(?<![\w.)-])-(214[67]\d{6})(?!\d|[-.]\d)/g;
+  const LOWEST_INT32 = 2147483648;
+
+  function addWindowsErrorCodes(text, ranges) {
+    for (const match of text.matchAll(WINDOWS_ERROR_CODE)) {
+      const start = match.index + 1;
+      const end = start + match[1].length;
+      if (Number(match[1]) > LOWEST_INT32) continue;
+      if (phoneWordIn(text.slice(Math.max(0, start - PHONE_WORD_LOOK), start))) continue;
+      if (phoneWordIn(text.slice(end, end + PHONE_WORD_LOOK))) continue;
+      ranges.push([start, end]);
+    }
+  }
+
   function addMetricValues(text, ranges) {
     for (const match of text.matchAll(METRIC_LINE)) {
       if (PHONE_METRIC_WORD.test(match[1])) continue;
@@ -493,6 +528,7 @@
     const ranges = [];
     addTimestamps(text, ranges);
     addMachineNumbers(text, ranges);
+    addWindowsErrorCodes(text, ranges);
     addMetricValues(text, ranges);
     addLongDecimals(text, ranges);
     addCodeLists(text, ranges);
@@ -520,6 +556,190 @@
       }
       return lo > 0 && reach[lo - 1] >= end;
     };
+  }
+
+  // ---------- Tables ----------
+
+  // ── Phone columns in a table ───────────────────────
+
+  // Quoted cells, which can hold a comma or a line break of their own ("Smith, Jane").
+  const QUOTED_CELL = /(?<![^\t\n|;,])"(?:[^"]|""){0,600}"(?=[\t\r\n|;,]|$)|"[^"\n]*"/g;
+  const PHONE_COLUMN = new RegExp(
+    [
+      // "iPhone 13" is a model, and a "phone_id" is an ID.
+      String.raw`(?<!\bi)phone(?!s?[\s_-]*(?:id|sku)(?!\p{L}))|\biphone(?![\s-]*\d)|(?<!auto)mobile|whatsapp`,
+      String.raw`t[eé]l[eé]f|t[ée]l[ée]phone|(?<!\p{L})(?:t[ée]l|portable)(?!\p{L})|m[oó]vil|celular|cellular`,
+      String.raw`(?<!\p{L})(?:ph|mob|cell?|tel|fax|sms|gsm|landline)(?:no|nr|num|number)?(?!\p{L})`,
+      String.raw`rufnummer|(?<!\p{L})(?:handy|mobil)(?:nummer|nr)?(?!\p{L})`,
+      // "contact number", but not "contact_id". "Number" has to be the whole heading, since "item number" isn't a phone.
+      String.raw`(?<!\p{L})contact(?!\p{L}|[\s_-]*id(?!\p{L}))|^[\s"]*number[\s"]*$`,
+      PHONE_WORDS_GLUED,
+      "फ़ोन|फोन|मोबाइल",
+    ].join("|"),
+    "iu",
+  );
+  // The fewest digits a phone has. A heading holds fewer: "Phone 1", "customer phone (E164)".
+  const PHONE_DIGITS_MIN = 7;
+
+  // Splits "homeTel" and "cellNumber", but not "iPhone".
+  const CAMEL_CASE = /(?<=\p{Ll}{2})(?=\p{Lu})/gu;
+
+  function phoneHeading(cell) {
+    if (cell.replace(/\D/g, "").length >= PHONE_DIGITS_MIN) return false;
+    // As written too, since the split makes "WhatsApp" two words.
+    return PHONE_COLUMN.test(cell) || PHONE_COLUMN.test(cell.replace(CAMEL_CASE, " "));
+  }
+
+  // Columns lined up with spaces, as a terminal prints them. The last space of each gap is swapped for GAP_MARK.
+  const SPACE_GAP = /(?<=^|\S) {2,}(?=\S)/gm;
+  const GAP_MARK = "\v";
+
+  // The table's text with a mark only where a cell ends, and every character still in its place.
+  function markCells(text) {
+    return text
+      .replace(QUOTED_CELL, (cell) => cell.replace(/[\t\n|;,]/g, " "))
+      .replace(SPACE_GAP, (gap) => gap.slice(1) + GAP_MARK);
+  }
+
+  // What splits a line into cells: a tab, or else the most common of | ; and a comma, or else wide gaps. Null when
+  // nothing does.
+  function cellMark(line) {
+    if (line.includes("\t")) return "\t";
+    if (/^\s*\|/.test(line)) return "|";
+    let best = line.includes(GAP_MARK) ? GAP_MARK : null;
+    let most = 1;
+    for (const mark of ["|", ";", ","]) {
+      const count = line.split(mark).length;
+      if (count > most) [best, most] = [mark, count];
+    }
+    return best;
+  }
+
+  // detect() reads a long paste in windows, so a table at the top of a text this long may have lost its heading. What's
+  // left of a cut first row has fewer cells than the next row, and a heading has as many.
+  const MAYBE_CUT_LENGTH = 8 * 1024;
+
+  function headingCutOff(text, [first, second = ""]) {
+    const mark = cellMark(second);
+    if (text.length < MAYBE_CUT_LENGTH || !mark || !/\d/.test(second)) return false;
+    return /\d/.test(first) || first.split(mark).length < second.split(mark).length;
+  }
+
+  // Where the cells under a "phone" heading sit, as [start, end]: in a CSV, a pasted sheet, a table from a terminal
+  // or a plain list with the heading on top. When the heading may be cut off, every column counts.
+  function phoneColumnRanges(text) {
+    const ranges = [];
+    const columns = new Set();
+    let mark = null; // what splits the table being read, once it has a phone column
+    let at = 0;
+
+    const lines = markCells(text).split("\n");
+    let everyColumn = headingCutOff(text, lines);
+    let inList = false; // under a phone heading with one number to a line
+    for (const line of lines) {
+      // A line that isn't a row ends the table. A blank one doesn't.
+      if (mark && line.trim() && !line.includes(mark)) {
+        columns.clear();
+        mark = null;
+      }
+      const rowMark = mark || cellMark(line);
+      if (!rowMark && at > 0) everyColumn = false;
+
+      if (inList && !/\p{L}/u.test(line)) ranges.push([at, at + line.length]);
+      else inList = !rowMark && phoneHeading(line);
+
+      let cellStart = at;
+      const cells = rowMark ? line.split(rowMark) : [];
+      cells.forEach((cell, i) => {
+        if (everyColumn || columns.has(i)) {
+          ranges.push([cellStart, cellStart + cell.length]);
+        } else if (phoneHeading(cell)) {
+          columns.add(i);
+          mark = rowMark;
+        }
+        cellStart += cell.length + 1;
+      });
+      at += line.length + 1;
+    }
+    return ranges;
+  }
+
+  // ── Item codes that start 00 ───────────────────────
+
+  const CELL_STARTS = /(?:^|[\n,\t])$/;
+  const CELL_ENDS = /^(?:[,\t](?! )|\r?\n|$)/;
+
+  function solidFrom00(text, group) {
+    return /^00\d{6,}$/.test(text.slice(group[0].start, lastItem(group).end));
+  }
+
+  // "0049000028904,6.99": a solid 00 number that fills a cell of a CSV or a pasted sheet is a product or item code more
+  // often than a phone from abroad. In "Jane, 00447700900123, 34" the spaces say it's a sentence.
+  function codeCell(text, group) {
+    if (!solidFrom00(text, group)) return false;
+    const start = group[0].start;
+    const { end } = lastItem(group);
+    return CELL_STARTS.test(text.slice(Math.max(0, start - 1), start)) && CELL_ENDS.test(text.slice(end, end + 2));
+  }
+
+  function zeroPaddedCode(text, groups, at, inPhoneColumn) {
+    const first = groups[at];
+    const second = groups[at + 1];
+    if (!second || !codeCell(text, first)) return false;
+
+    const start = first[0].start;
+    if (inPhoneColumn(start, lastItem(first).end)) return false;
+    // In "id,phone" the heading is close to the first ID too, but it's the next cell's.
+    if (inPhoneColumn(second[0].start, lastItem(second).end)) return true;
+    return !phoneWordBeside(text, start, lastItem(lastItem(groups)).end);
+  }
+
+  // One of several solid 00 numbers in a row is a phone unless it's a code in its own cell.
+  function solidPhone(text, group, inPhoneColumn) {
+    if (!codeCell(text, group)) return true;
+    const start = group[0].start;
+    const { end } = lastItem(group);
+    return inPhoneColumn(start, end) || phoneWordBeside(text, start, end);
+  }
+
+  // Whether another phone from abroad starts at group `i`: a + of its own, or a 00 in a new cell after a number long
+  // enough to be whole. In "0044+7700+900123" each + is a space.
+  function startsNextPhone(text, groups, i, digitsBefore) {
+    const gap = gapBefore(text, groups, i);
+    if (/[^+]\+$/.test(gap)) return true;
+    return digitsBefore >= 8 && /[,\t]/.test(gap) && /^00[1-9]/.test(digitsOf([groups[i]]));
+  }
+
+  // A run that starts 00 can hold an ID, then a phone: "0071420093,+44 7700 900123". Each piece is a run of its own, with
+  // no code at its start.
+  function piecesAfterCodes(text, run, inPhoneColumn) {
+    const { groups } = run;
+    if (!digitsOf([groups[0]]).startsWith("00")) return [run];
+
+    const pieces = [];
+    let from = 0;
+    let digits = 0;
+    for (let i = 0; i <= groups.length; i++) {
+      if (i === groups.length || (i > from && startsNextPhone(text, groups, i, digits))) {
+        pieces.push(groups.slice(from, i));
+        from = i;
+        digits = 0;
+      }
+      if (i < groups.length) digits += digitCount(groups[i]);
+    }
+    if (pieces.length === 1 && !zeroPaddedCode(text, groups, 0, inPhoneColumn)) return [run];
+    // In "Orders 0001234567, 0071420093" the first number is a code, which says nothing about the ones after it.
+    const maybeCode = (group) => digitsOf([group]).startsWith("00") && solidPhone(text, group, inPhoneColumn);
+    if (groups.slice(1).some(maybeCode)) return [run];
+
+    return pieces.flatMap((piece) => {
+      let first = 0;
+      while (zeroPaddedCode(text, piece, first, inPhoneColumn)) first++;
+      const kept = piece.slice(first);
+      const loneCode = kept.length === 1 && digitsOf(kept).startsWith("00");
+      if (loneCode && !solidPhone(text, kept[0], inPhoneColumn)) return [];
+      return [{ groups: kept, units: kept.flat(), afterCode: first > 0, solidPhone: loneCode }];
+    });
   }
 
   // ---------- Wrapped lines, amounts and counts ----------
@@ -572,11 +792,15 @@
 
   // Everyday numbers a phone's digits can be cut from. Looked for only near a candidate, so it stays linear.
   const ISBN_13 = /(?<![\d-])97[89]([- ])\d{1,5}\1\d{1,7}\1\d{1,7}\1\d(?![\d-])/g;
+  const ISBN_LABEL = String.raw`(?<!\p{L})ISBN(?:[- ]?1[03])?(?![\p{L}\d])(?:[^\S\n]|[:=#]|number|no\.?|code|is){0,8}`;
+  const ISBN_LABELLED = new RegExp(String.raw`${ISBN_LABEL}(?:97[89][- ]?)?(?:\d[- ]?){9}[\dX](?!\d)`, "giu");
   const NOT_PHONE_NEAR = [
     /(?<![\d./-])(?:19|20)\d\d([-/.])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12]\d|3[01])(?!\d)/g, // "2025/03/22 22:04"
     /(?<![\d./-])(?:0?[1-9]|[12]\d|3[01])([-/.])(?:0?[1-9]|[12]\d|3[01])\1(?:19|20)\d\d(?!\d)/g, // "22.04.2026 07 Uhr"
     /(?<![\d./-])(?:19|20)\d\d([-/.])(?:0[1-9]|1[0-2])\1\d{3,8}(?!\d)/g, // "Rechnung 2025-10-0471"
     ISBN_13, // "978-99-574-6437-8"
+    /(?<![\d-])97[89]-\d{10}(?![\d-])/g, // "978-3497404934"
+    ISBN_LABELLED, // "ISBN-10: 3497404933"
     /(?<![\d.,])\d{1,3}([.,' ])\d{3}(?:\1\d{3})*(?!\1)[.,]\d{1,2}(?!\d)/g, // "23.392.382,41"
   ];
   const NOT_PHONE_WINDOW = 40;
@@ -647,6 +871,71 @@
     return !phoneWordIn(text.slice(Math.max(0, start - 30), start));
   }
 
+  // ── Ranges, sums and years shaped like a phone ─────
+
+  // "500-1000 words", "780/1000" and "Mon-Fri 900-1700" are grouped 3 and 4 like a local phone. Each check here needs
+  // proof right beside the number, so "480-2500" alone stays a phone.
+
+  // "780/1000", "300 * 1000", two cells of a pasted sheet, "347 U.S. 483 (1954)".
+  const joinedAsSum = (gap) => /[*/\t]/.test(gap) || /^ ?\($/.test(gap);
+
+  const MONEY_AFTER = new RegExp(String.raw`^[ \u00a0\u202f]?${CURRENCY_AFTER}`, "u");
+  // Lower case only, since "555-5636 Visitors welcome" starts a new sentence, and "480-2500 pages me" isn't a count.
+  const COUNTED_RANGE_AFTER = new RegExp(
+    String.raw`^[- \u00a0\u202f]?(?:${COUNTED_WORDS}|words?|characters|tokens|employees|calories|kcal|mg|mcg|ml|grams` +
+      String.raw`|feet|lbs|watts|px|palabras|p[áa]ginas|empleados|mots|employ[ée]s|palavras|funcion[áa]rios` +
+      String.raw`|pagine|dipendenti|pages(?=[^\S\n]*(?:$|[\n.,;:!?)])|[^\S\n]+(?:of|long|per)(?!\p{L})))(?!\p{L})`,
+    "u",
+  );
+
+  function moneyOrCount(before, after, lastPart) {
+    if (AMOUNT_BEFORE.test(before) || MONEY_AFTER.test(after)) return true;
+    return lastPart.endsWith("0") && COUNTED_RANGE_AFTER.test(after);
+  }
+
+  // "Mon-Fri 900-1700", "Office hours 900-1700". In "After hours 630-2200" it's a phone.
+  const CLOCK_TIMES = /^[1-9](?:00|15|30|45) (?:1\d|2[0-3])(?:00|15|30|45)$/;
+  const DAY = String.raw`(?:mon|tue|wed|thu|fri|sat|sun)[a-z]{0,6}\.?`;
+  const HOURS_BEFORE = new RegExp(
+    String.raw`(?<!\p{L})${DAY} ?(?:[-–&]|to|through|thru) ?${DAY}:? $` +
+      String.raw`|(?:^|[\n.!?])[^\S\n]*(?:(?:our|my|the) )?` +
+      String.raw`(?:(?:office|business|opening|store|shop|school|work(?:ing)?) hours(?: are)?:?|hours:) $`,
+    "iu",
+  );
+
+  // Words that only name a scale or a standard, with the second part each one can have.
+  const YEAR = String.raw`(?:1[789]|20)\d\d`;
+  const SCALES = [
+    [/(?<![\p{L}\d])ISO $/u, new RegExp(`00$|^${YEAR}$`)],
+    [/(?<![\p{L}\d])IEEE $/u, new RegExp(`^${YEAR}$`)],
+    [/(?<![\p{L}\d])SAT (?:range |scores? )?$/u, /^1[0-6]\d0$/],
+    [/(?<![\p{L}\d-])font-weight: ?$/u, /^1000$/],
+    [/(?<!\d)\d{1,3} U\. ?S[. ] $/u, new RegExp(`^${YEAR}$`)], // "347 U.S. 483 1954", its last dot maybe blanked
+  ];
+  const onScale = (before, lastPart) => SCALES.some(([name, last]) => name.test(before) && last.test(lastPart));
+
+  // "Fax 780/1000", a phone word further off, or a phone heading over the number.
+  function saidToBePhone(text, before, start, end, inPhoneColumn) {
+    const [label = ""] = before.match(/\p{L}+[^\p{L}\d]*$/u) || [];
+    return phoneHeading(label) || phoneWordBeside(text, start, end) || inPhoneColumn(start, end);
+  }
+
+  function rangeOrSum(text, span, inPhoneColumn) {
+    if (hasNumberWord(span) || numberGroupSizes(span) !== "3,4") return false;
+    const [first, last] = span.map((group) => digitsOf([group]));
+    if (last[0] === "0") return false; // no range ends there
+
+    const start = span[0][0].start;
+    const { end } = lastItem(span[1]);
+    const before = text.slice(Math.max(0, start - PHONE_WORD_LOOK), start);
+    const proven =
+      joinedAsSum(gapBefore(text, span, 1)) ||
+      moneyOrCount(before, text.slice(end, end + 30), last) ||
+      (CLOCK_TIMES.test(`${first} ${last}`) && HOURS_BEFORE.test(before)) ||
+      onScale(before, last);
+    return proven && !saidToBePhone(text, before, start, end, inPhoneColumn);
+  }
+
   // "Linhas 681, 646, 943" is a list, not one phone. A phone word before still wins
   // ("call me at 202, 555, 0136"), and so does a spelled-out number.
   function commaSplit(text, span) {
@@ -669,11 +958,14 @@
     inHexGroups,
     logTimestampRanges,
     rangeLookup,
+    phoneColumnRanges,
+    piecesAfterCodes,
     PHONE_LABEL_NEAR,
     SSN_LABEL_NEAR,
     wrappedNumbers,
     partOfOtherNumber,
     amountOrCount,
+    rangeOrSum,
     commaSplit,
   };
 })();

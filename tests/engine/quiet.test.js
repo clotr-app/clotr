@@ -1077,6 +1077,58 @@ const assert = require("node:assert/strict");
     ]);
   });
 
+  test("hosts that look like a .env file or a storage area are still found", () => {
+    const hosts = [
+      ["ssh env.acme.corp", "env.acme.corp"],
+      ["ping env.local", "env.local"],
+      ["*.env.acme.corp", "env.acme.corp"],
+      ["Domain=.env.acme.corp", "env.acme.corp"],
+      ["<stage>.env.corp", "env.corp"],
+      ["Connecting to...env.corp", "env.corp"],
+      ["nas.storage.local", "nas.storage.local"],
+      ["Connecting to...db01.corp", "db01.corp"],
+      ["NO_PROXY=localhost,.acme.corp", "acme.corp"],
+      ["no_proxy=.corp.local", "corp.local"],
+      ["Domain=.acme.corp", "acme.corp"],
+      ["*.apps.acme.corp", "apps.acme.corp"],
+      ["_ldap._tcp.dc.corp", "dc.corp"],
+      ["db_master.corp.internal", "corp.internal"],
+      ["my_server.build-01.corp", "build-01.corp"],
+    ];
+    const bareHosts = [
+      "build-01.corp",
+      "build-01.local",
+      "printer.local",
+      "raspberrypi.local",
+      "homeassistant.local",
+      "storage.local",
+      "db01.corp.internal",
+      "grafana.internal",
+      "DC01.CORP.local",
+    ];
+    for (const host of bareHosts) hosts.push([host, host]);
+    for (const [text, host] of hosts) assert.deepEqual(detect(text), { internal_host: [host] }, text);
+  });
+
+  test("a .env file or a storage area in code is not an internal hostname", () => {
+    expectQuiet([
+      "cp .env.example .env.local",
+      "add .env.local to .gitignore",
+      "edit .env.development.local",
+      "node_modules\n.env.local\n.env.development.local\n.env.test.local\n.env.production.local",
+      "packages/web/.env.local",
+      "packages\\web\\.env.local",
+      "require('dotenv').config({ path: '.env.local' })",
+      "+.env.local\n!.env.local",
+      "cp .env.internal .env",
+      "chrome.storage.local",
+      "data = threading.local()",
+      "chrome.storage.local.get('k')",
+      "browser.storage.local.set({a:1})",
+      "const area = browser.storage.local;",
+    ]);
+  });
+
   test("a git SSH remote is not an email address", () => {
     expectQuiet([
       "git clone git@github.com:acme/app.git",
@@ -1617,5 +1669,250 @@ const assert = require("node:assert/strict");
 
   test("an email next to a size-mark image name is still found", () => {
     assert.deepEqual(emails("icon@2x.png was sent by robin5@example.com"), ["robin5@example.com"]);
+  });
+}
+
+// ---------- Link user names, code and file names that look like emails ----------
+{
+  require("../load-engine.js")("rules", "detect");
+
+  function found(text) {
+    return globalThis.Clotr.detect(text).map((r) => [r.id, ...r.matches]);
+  }
+
+  function assertEmailFound(text, email) {
+    const emails = found(text).find(([id]) => id === "email") || [];
+    assert.ok(emails.includes(email), `${JSON.stringify(text)} → ${JSON.stringify(emails)}`);
+  }
+
+  test("an email is still found next to git, link and code shapes", () => {
+    const cases = [
+      ["git@acme-mail.com wrote:", "git@acme-mail.com"],
+      ["contact: git@acme-mail.com: see above", "git@acme-mail.com"],
+      ["sam@acme-mail.com: Permission denied", "sam@acme-mail.com"],
+      ["sam@github.com", "sam@github.com"],
+      ["git@notgithub.com", "git@notgithub.com"],
+      ["git@github.com is the user, write to sam@example.org", "sam@example.org"],
+      ["sam@example.org", "sam@example.org"],
+      ["return@example.org", "return@example.org"],
+      ["this.person@example.org", "this.person@example.org"],
+      ["sam@example.services", "sam@example.services"],
+      ["sam@sentry.io", "sam@sentry.io"],
+      ["https://example.com/u?email=sam@example.org", "sam@example.org"],
+      ["mailto:sam@example.org", "sam@example.org"],
+      ["mailto://sam@example.org", "sam@example.org"],
+      ["mailto://sam@example.org/hello", "sam@example.org"],
+    ];
+    for (const [text, email] of cases) assertEmailFound(text, email);
+  });
+
+  test("an email used as a link's user name is still found, whatever stands in for the password", () => {
+    const email = "pat.lee@widgets-mail.com";
+    for (const afterEmail of [
+      ":' + pw + '@smtp.gmail.com:587'",
+      ":'\n  + encodeURIComponent(pw)\n  + '@smtp.gmail.com:587'",
+      ':" & pw & "@smtp.gmail.com:587"',
+      ':"your password"@smtp.gmail.com:587',
+      ":16-digit app password@smtp.gmail.com:587",
+      ":your password (16 characters)@smtp.gmail.com:587",
+      ":<app-password>@smtp.gmail.com:587",
+      ":<password>/<token>@smtp.gmail.com:587",
+      ":12345/<token>@smtp.gmail.com:587",
+      ":${SMTP_PASSWORD}@smtp.gmail.com:587",
+      ":${{ secrets.SMTP_PASSWORD }}@smtp.gmail.com:587",
+      ":$(cat /run/secrets/smtp)@smtp.gmail.com:587",
+      ":$(cat $(dirname $0)/smtp.txt)@smtp.gmail.com:587",
+      ":@smtp.gmail.com:587",
+      ":password@smtp.gmail.com:587",
+      "@smtp.gmail.com/inbox",
+    ]) {
+      assertEmailFound(`smtp://${email}${afterEmail}`, email);
+    }
+    assertEmailFound("https://sam%40example.org@git.example.com/x", "sam%40example.org");
+    assertEmailFound("https://pat-lee%40my-shop.org@git.example.com/x", "pat-lee%40my-shop.org");
+  });
+
+  test("an email typed as a link is still found", () => {
+    const email = "pat.lee@widgets-mail.com";
+    for (const afterEmail of [
+      "",
+      "/",
+      " is my address",
+      ".",
+      '"',
+      ":",
+      ": write to me",
+      "?subject=hello",
+      "/\nThanks",
+    ]) {
+      assertEmailFound(`http://${email}${afterEmail}`, email);
+    }
+    assertEmailFound("http://jane.doe@gmail.com/x", "jane.doe@gmail.com");
+    assertEmailFound("https://jane@yahoo.co.uk/x", "jane@yahoo.co.uk");
+  });
+
+  test("a link's user name is still found when the line runs on too far to check", () => {
+    const longPath = "/a".repeat(200);
+    assertEmailFound(`https://pat.lee@widgets-mail.com:12345${longPath}@smtp.gmail.com`, "pat.lee@widgets-mail.com");
+    assertEmailFound(`https://pat.lee@widgets-mail.com${longPath}`, "pat.lee@widgets-mail.com");
+  });
+
+  test("a token used as a link's user name is still found", () => {
+    const cases = [
+      ["9f2c4e1a7b3d5f6e8a0c1b2d4e6f7a83b5c7d9e1@github.com", "/acme/app.git"],
+      ["9f2c4e1a7b3d5f6e8a0c1b2d4e6f7a83@git.example.com", "/x"],
+      ["R8mQ2xV7pT4zK9nB6cY5dL3g@github.com", "/acme/app.git"],
+      // Dashes and underscores, one case only, a UUID, and a short one.
+      ["R8mQ2xV7-T4zK9nB6cY5@gitlab.com", "/acme/app.git"],
+      ["xK7_pR2mWq9-Tz4LbV8s@gitlab.com", "/acme/app.git"],
+      ["w9Kd3-RtX5vQz7_LmP2b@pypi.example.com", "/simple"],
+      ["q7x2_mk9vr-4tz8bw3c_h6p@git.example.com", "/a.git"],
+      ["7c9e6b2f-4d1a-4f83-9b05-e2a86d3c1f74@git.example.com", "/a.git"],
+      ["vR4-kT9mZ2_xQ7bL@git.example.com", "/a.git"],
+    ];
+    for (const [email, path] of cases) {
+      const text = `https://${email}${path}`;
+      assert.deepEqual(found(text), [["email", email]], text);
+    }
+  });
+
+  test("an email further along the line than a link's user name is still found", () => {
+    for (const text of [
+      "https://buildbot@git.example.com/acme/app.git is down, tell sam@example.org",
+      "https://buildbot@git.example.com:8443/x,smtp://sam@example.org:${PW}@smtp.example.org",
+      "ssh://git@git.example.com:2222/acme/app.git and mail sam@example.org",
+    ]) {
+      assertEmailFound(text, "sam@example.org");
+    }
+  });
+
+  test("a git login is not an email", () => {
+    for (const text of [
+      "git@github.com: Permission denied (publickey).",
+      "git@git.example.com: Permission denied (publickey).",
+      "ssh -T git@github.com",
+      "git@gitlab.com",
+      "ssh -T hg@bitbucket.org",
+      "ssh://git@git.example.com:2222/acme/app.git",
+      "ssh://git@git.example.com",
+    ]) {
+      assert.deepEqual(found(text), [], text);
+    }
+  });
+
+  test("an address that starts super@ or this@ is an email", () => {
+    for (const address of ["super@example.org", "this@example.org"]) {
+      assert.deepEqual(found(`Please email ${address}`), [["email", address]]);
+    }
+  });
+
+  test("a Sentry address, a code label, a systemd unit and a package file are not emails", () => {
+    for (const text of [
+      "SENTRY_DSN=https://9f2c4e1a7b3d5f6e8a0c1b2d4e6f7a83@o123456.ingest.sentry.io/4501234",
+      "this@MainActivity.finish",
+      "this@launch.cancel()",
+      "super@Outer.toString()",
+      "systemctl status getty@tty1.service",
+      "user@1000.service",
+      "patches/react@npm-18.2.0.patch",
+      "https://cdn.example.com/npm/vue@next.js",
+    ]) {
+      assert.deepEqual(found(text), [], text);
+    }
+  });
+
+  test("a link's user name with a path after the host is not an email", () => {
+    for (const text of [
+      "https://acmeteam@bitbucket.org/acmeteam/app.git",
+      "https://acmeorg@dev.azure.com/acmeorg/proj/_git/app",
+      "git+https://buildbot@git.example.com/acme/app.git",
+      "https://buildbot@git.example.com:8443/acme/app.git",
+      "https://jane-smith-1984@bitbucket.org/acme/app.git",
+      "https://acme-platform-engineering@dev.azure.com/acme/proj/_git/app",
+      "https://AcmeCorp-Build-2024@bitbucket.org/acme/app.git",
+      "https://k8s-cluster-admin@git.example.com/acme/app.git",
+      "https://deploy_user_us_east_1a@git.example.com/acme/app.git",
+      "git clone https://acmeteam@bitbucket.org/acmeteam/app.git\nThen ask @sam for access.",
+    ]) {
+      assert.deepEqual(found(text), [], text);
+    }
+  });
+}
+
+// ---------- Everyday phrases that end like a street ----------
+{
+  function addresses(text) {
+    const found = globalThis.Clotr.detect(text).find((r) => r.id === "street_address");
+    return found ? found.matches : [];
+  }
+
+  function expectNoAddress(lines) {
+    const loud = lines.filter((line) => addresses(line).length);
+    assert.deepEqual(loud, [], "these aren't street addresses");
+  }
+
+  test("a distance to a street isn't an address", () => {
+    expectNoAddress([
+      "2 blocks down 5th Avenue",
+      "3 city blocks down Elm Street",
+      "5 doors down Elm Street",
+      "1 in 50 either way",
+    ]);
+    assert.deepEqual(addresses("It's 2 blocks past 42 Oak Street"), ["42 Oak Street"]);
+    assert.deepEqual(addresses("5 doors down 12 Elm Street"), ["12 Elm Street"]);
+  });
+
+  test("a measure right before square, circle, drive, circuit or place isn't an address", () => {
+    expectNoAddress([
+      "8 inch square baking dish",
+      "9 inches square",
+      "10 cm circle",
+      "10 foot circle",
+      "20 feet square",
+      "a 5 meter circle",
+      "300 px square",
+      "500 GB drive",
+      "a 2 tb drive in Denver, CO",
+      "4 wheel drive",
+      "Do I need 4 wheel drive in Denver, CO in winter?",
+      '["4 wheel drive","Toyota","manual"]',
+      "20 amp circuit",
+      "350 degrees F. Place the dough",
+      "Bake at 180 degrees C. Place it on a rack.",
+    ]);
+  });
+
+  test("a time and what someone does then isn't an address", () => {
+    expectNoAddress([
+      "At 6 we drive to the airport",
+      "At 9 they close",
+      "At 7 I drive home",
+      "at 6 we drive to tucson, az",
+    ]);
+  });
+
+  test("one easy way, one main loop or two changes close together isn't an address", () => {
+    expectNoAddress([
+      "What is one easy way to learn Python?",
+      "One easy way to learn Python is to build something.",
+      "one simple way",
+      "one cheap place to stay",
+      "This is the one and only way",
+      "This program has one main loop.",
+      "This program has one main loop. It runs twice.",
+      "one event loop",
+      "I have one external drive",
+      "Two changes close together",
+    ]);
+  });
+
+  test("a top list and a Supreme Court ruling aren't addresses", () => {
+    expectNoAddress(["top 10 best place", "2021 Supreme Court ruling", "9 Supreme Court justices"]);
+  });
+
+  test("next to an everyday phrase, only the real address is warned about", () => {
+    assert.deepEqual(addresses("At 6 we drive to 42 Oak Street"), ["42 Oak Street"]);
+    assert.deepEqual(addresses("one easy way to 42 Oak Drive"), ["42 Oak Drive"]);
+    assert.deepEqual(addresses("a 500 GB drive, mailed to 12 event place"), ["12 event place"]);
   });
 }

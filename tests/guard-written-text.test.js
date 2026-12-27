@@ -46,12 +46,12 @@ function eachAllowed(title, cases) {
   }
 }
 
-function eachStopped(title, cases) {
+function eachStopped(title, cases, names = /\.env/) {
   for (const [shell, command] of cases) {
     test(`${title}, stopped: ${shell} ${JSON.stringify(command)}`, (t) => {
       const outcome = answer(shell, command, project(t));
       assert.strictEqual(outcome.action, "block");
-      assert.match(String(outcome.location), /\.env/);
+      assert.match(String(outcome.location), names);
     });
   }
 }
@@ -1053,11 +1053,10 @@ for (const [shell, command] of [
   });
 }
 
-// A `hooks` folder may be the one `core.hooksPath` names, and a written secret file is left to its own check.
-eachStopped("a here-document written to a hooks folder, git's settings or a secret file", [
+// A `hooks` folder may be the one `core.hooksPath` names.
+eachStopped("a here-document written to a hooks folder, git's settings or the home folder", [
   ["Bash", "cd src/hooks && cat > README.md <<'EOF'\ncat .env\nEOF"],
   ["Bash", "cat > .git/config <<'EOF'\n[core]\n\tpager = cat .env\nEOF"],
-  ["Bash", "cat > .env <<'EOF'\nAPI_KEY=made-up-value\nEOF"],
   ["Bash", "cd && cat > notes.md <<'EOF'\ncat .env\nEOF"],
   ["Bash", "cat > ~/notes.md <<'EOF'\ncat .env\nEOF"],
 ]);
@@ -1454,4 +1453,376 @@ eachAllowed("an everyday here-string", [
   ["Bash", "head -n1 <<< $'a|b\\nc'"],
   ["Bash", "cat > a.sh <<< $'#!/bin/sh\\necho hi | wc -l'"],
   ["Bash", "cat > Makefile <<< $'x:\\n\\tsh -c \"cat notes.txt | wc -l\"'"],
+]);
+
+// ---------- Writing to .env with > ----------
+
+// `>` writes the file after it and reads nothing. A read of .env beside a write is still stopped, and so is
+// a `>` the shell hands to the reader as a word: quoted, escaped, or PowerShell's `0>` and `a>`.
+eachStopped("a read of .env beside a write", [
+  ["Bash", "cat .env > out.txt"],
+  ["Bash", "cat > out.txt .env"],
+  ["Bash", "cat a >b .env"],
+  ["Bash", "cat > /dev/null .env"],
+  ["Bash", "cat 2>/dev/null .env"],
+  ["Bash", "cat a 2>&1 .env"],
+  ["Bash", "cat a >&2 .env"],
+  ["Bash", "cat .env > .env"],
+  ["Bash", "cat .env > .env.example"],
+  ["Bash", "cat .env.example > .env && cat .env"],
+  ["Bash", "cat < .env > out.txt"],
+  ["Bash", "cat <> .env"],
+  ["Bash", "cat > .env < .env.local"],
+  ["Bash", "cat a > >(cat .env)"],
+  ["Bash", "cat $(cat .env) > .env"],
+  ["Bash", 'cat a > "$(cat .env)"'],
+  ["Bash", "cat > .env <<EOF\n$(cat .env.local)\nEOF"],
+  ["PowerShell", "Get-Content > out.txt .env"],
+  ["PowerShell", "Get-Content .env > .env"],
+  ["cursor", "cat > out.txt .env"],
+  ["cursor", "type x > a,.env"],
+]);
+
+eachStopped("a > the reader gets as a word, before .env", [
+  ["Bash", "cat '>' .env"],
+  ["Bash", 'cat ">" .env'],
+  ["Bash", 'cat a" >" .env'],
+  ["Bash", "cat \\> .env"],
+  ["Bash", "cat 2\\> .env"],
+  ["Bash", "bash -c \"cat '>' .env\""],
+  ["Bash", "xargs cat '>' .env"],
+  ["PowerShell", "gc '>' .env"],
+  ["PowerShell", "gc a `> .env"],
+  ["PowerShell", "gc 0> .env"],
+  ["PowerShell", "gc 7> .env"],
+  ["PowerShell", "gc a> .env"],
+  ["PowerShell", "gc 1< .env"],
+  ["PowerShell", "findstr --% x > .env"],
+  ["cursor", "cat '>' .env"],
+  ["cursor", "gc a> .env"],
+  ["cursor", "type x ^> .env"],
+  ["cursor", "findstr --% x > .env"],
+]);
+
+// PowerShell ends the written file at a closing bracket, a closing quote, or a variable's member or index. What's
+// glued on after it is a file the reader opens.
+const GLUED_READS = [
+  "gc 2> (echo e.txt)'.env'",
+  "gc > (echo o.txt)'.env'",
+  "gc > $(echo o.txt)'.env'",
+  "gc > @(echo o.txt)'.env'",
+  "gc > {o}'.env'",
+  "gc > o(echo .env)",
+  'gc > (echo o.txt)".env"',
+  "gc *> (echo o.txt)'.env'",
+  "gc >> 'o.txt''.env'",
+  "gc > $files[0]/.env",
+  "gc > $app.log/.env",
+  "gc > $env:LOG.Length/.env",
+  "gc > ${app}.log/.env",
+  "gc > $app::log/.env",
+  "sls SECRET > (echo o.txt)'.env'",
+];
+eachStopped(
+  "a file glued on after the one PowerShell writes",
+  GLUED_READS.flatMap((command) => [
+    ["PowerShell", command],
+    ["cursor", command],
+  ]),
+);
+
+eachAllowed("a write to .env that reads no secret file", [
+  ["Bash", "cat > .env <<'EOF'\nPORT=3000\nEOF"],
+  ["Bash", "cat <<'EOF' > .env\nPORT=3000\nEOF"],
+  ["Bash", "cat >> .env.local <<EOF\nPORT=3000\nEOF"],
+  ["Bash", "cat .env.example > .env"],
+  ["Bash", "cat .env.example >> .env"],
+  ["Bash", "cat .env.example >.env"],
+  ["Bash", "cat .env.example >| .env"],
+  ["Bash", "cat .env.example 1> .env"],
+  ["Bash", "cat .env.example 2>/dev/null > .env"],
+  ["Bash", "cat .env.example > '.env'"],
+  ["Bash", 'cat .env.example > "$APP_DIR/.env"'],
+  ["Bash", "cat .env.example > .env && npm start"],
+  ["Bash", "if [ ! -f .env ]; then cat .env.example > .env; fi"],
+  ["Bash", "sed 's/3000/4000/' .env.example > .env"],
+  ["Bash", "grep -v '^#' .env.example > .env"],
+  ["Bash", "sort -u .env.example > ./app/.env"],
+  ["Bash", "bash -c 'cat .env.example > .env'"],
+  ["Bash", "echo PORT=3000 > .env"],
+  ["PowerShell", "Get-Content .env.example > .env"],
+  ["PowerShell", "gc .env.example >> '.env'"],
+  ["PowerShell", "gc .env.example > $PSScriptRoot/.env"],
+  ["PowerShell", "gc .env.example > $env:APP_DIR\\.env"],
+  ["PowerShell", 'gc .env.example > "$env:APP_DIR/.env"'],
+  ["PowerShell", "gc .env.example > ${appDir}/.env"],
+  ["cursor", "cat .env.example > .env"],
+  ["cursor", "cat > .env <<'EOF'\nPORT=3000\nEOF"],
+  ["cursor", "sed 's/3000/4000/' .env.example > .env"],
+  ["cursor", "type .env.example > .env"],
+]);
+
+// The file may be written, but a secret value typed into the command is still found in its text.
+test("a secret value written to .env is stopped for the value, not the file", (t) => {
+  const outcome = answer("Bash", "cat > .env <<'EOF'\nAPI_KEY=made-up-value\nEOF", project(t));
+  assert.strictEqual(outcome.action, "block");
+  assert.strictEqual(outcome.secretFile, undefined);
+  assert.strictEqual(outcome.findings[0].kind, "password");
+});
+
+// ---------- Wildcards in a written settings file ----------
+
+// A folder of credentials beside the project's files, so a wildcard that's read can reach one.
+function projectWithKeys(t) {
+  const dir = project(t);
+  fs.mkdirSync(path.join(dir, "keys"));
+  fs.writeFileSync(path.join(dir, "keys", "credentials.json"), "{}\n");
+  fs.mkdirSync(path.join(dir, "src"));
+  fs.writeFileSync(path.join(dir, "src", "credentials.ts"), "export {};\n");
+  return dir;
+}
+
+// A wildcard in the file's text opens nothing. One in a command, in text a shell runs, or in a `$(…)` does.
+for (const command of [
+  "bash <<'EOF'\ncat keys/*.json\nEOF",
+  "cat > a.sh <<'EOF'\ncat .env\nEOF\nbash a.sh",
+  "cat > a.sh <<'EOF'\ncat keys/*.json\nEOF",
+  "cat > .husky/x.json <<'EOF'\nsudo -u x cat keys/*.json\nEOF",
+  "cat keys/*.json > a.txt <<'EOF'\nx\nEOF",
+  "cat - keys/*.json > a.json <<'EOF'\n{}\nEOF",
+  "cat > ci.yml <<'EOF'\nrun: cat .env\nEOF",
+  "cat > .github/workflows/ci.yml <<'EOF'\nrun: cat .env\nEOF",
+  'cat > a.json <<\'EOF\'\n"file": ".env", "include": "**/*.ts"\nEOF',
+  "cat > x.yml <<EOF\na: $(cat keys/*.json)\nEOF",
+  'cat > x.yml <<EOF\npaths: ["**/*.ts"]\na: `cat keys/*.json`\nEOF',
+  "cat > a.json <<'EOF' | bash\ncat keys/*.json\nEOF",
+  "cat > a.json <<'EOF'\nsudo -u x cat keys/*.json\nEOF\nbash a.json",
+  "cat > x.json <<'EOF' && cat keys/*.json\n{}\nEOF",
+  "cat > x.json <<'EOF'\n{}\nEOF\ncat keys/*.json",
+]) {
+  test(`a wildcard or .env a shell reads beside a written file is stopped: ${JSON.stringify(command)}`, (t) => {
+    const outcome = answer("Bash", command, projectWithKeys(t));
+    assert.strictEqual(outcome.action, "block");
+    assert.match(String(outcome.location), /\.env|keys/);
+  });
+}
+
+const WORKFLOW = "on:\n  push:\n    paths:\n      - \"**/*.ts\"\n      - 'src/**'\n";
+const TSCONFIG = '{\n  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx"],\n  "exclude": ["node_modules"]\n}\n';
+for (const command of [
+  `cat > tsconfig.json <<'EOF'\n${TSCONFIG}EOF`,
+  `cat <<'EOF' > tsconfig.json\n${TSCONFIG}EOF`,
+  `cat > tsconfig.json <<EOF\n${TSCONFIG}EOF`,
+  `cat > tsconfig.json <<'EOF'\n${TSCONFIG}EOF\ngit add tsconfig.json`,
+  'cat > package.json <<\'EOF\'\n{\n  "scripts": { "lint": "eslint src/**/*.ts" }\n}\nEOF',
+  `cat > ci.yml <<'EOF'\n${WORKFLOW}EOF`,
+  `mkdir -p .github/workflows && cat > .github/workflows/ci.yml <<'EOF'\n${WORKFLOW}EOF`,
+  // A script or a hook is left whole, but a workflow runs on GitHub's computers.
+  `cd .github/workflows && cat > ci.yml <<'EOF'\n${WORKFLOW}EOF`,
+]) {
+  test(`a wildcard in a written settings file goes through: ${JSON.stringify(command)}`, (t) => {
+    assert.strictEqual(answer("Bash", command, projectWithKeys(t)).action, "allow");
+  });
+}
+
+// An image written into a page or a settings file is one long run of letters, which is read once.
+const IMAGE = `data:image/png;base64,${"iVBORw0KGgo".repeat(5000)}`;
+for (const [title, command] of [
+  ["an image in a drawing", `cat > logo.svg <<'EOF'\n<svg><image href="${IMAGE}"/></svg>\nEOF`],
+  ["images in a JSON file", `cat > icons.json <<'EOF'\n{\n  "a": "${IMAGE}",\n  "b": "${IMAGE}"\n}\nEOF`],
+  ["an image beside a wildcard", `cat > a.json <<'EOF'\n{ "include": "**/*.ts", "icon": "${IMAGE}" }\nEOF`],
+]) {
+  test(`${title}, written with cat, goes through`, (t) => {
+    assert.strictEqual(answer("Bash", command, projectWithKeys(t)).action, "allow");
+  });
+}
+
+// ---------- A `<` in text that isn't a redirect ----------
+
+// Text that reads `.env` wherever a shell gets it.
+const READS_ENV = "tr a b < .env";
+
+// A `<` a shell acts on reads its file, however the text reaches the shell.
+eachStopped("a `<` a shell reads", [
+  ["Bash", "cat<.env"],
+  ["Bash", READS_ENV],
+  ["Bash", 'while read line; do echo "$line"; done < ".env"'],
+  ["Bash", `cat "$(${READS_ENV})"`],
+  ["Bash", `bash -c "${READS_ENV}"`],
+  ["Bash", "sh -c 'wc -l < .env'"],
+  ["Bash", `eval '${READS_ENV}'`],
+  ["Bash", "ssh box 'cat<.env'"],
+  ["Bash", `ssh host "${READS_ENV}"`],
+  ["Bash", `bash <<'EOF'\n${READS_ENV}\nEOF`],
+  ["Bash", `su -c '${READS_ENV}'`],
+  ["Bash", `sudo sh -c '${READS_ENV}'`],
+  ["Bash", `sudo bash -c '${READS_ENV}'`],
+  ["Bash", `wsl bash -c '${READS_ENV}'`],
+  ["Bash", `docker run x sh -c '${READS_ENV}'`],
+  ["Bash", `docker exec x sh -c '${READS_ENV}'`],
+  ["Bash", `kubectl exec p -- sh -c '${READS_ENV}'`],
+  ["Bash", `env X=1 sh -c '${READS_ENV}'`],
+  ["Bash", `timeout 5 bash -c '${READS_ENV}'`],
+  ["Bash", `nohup sh -c '${READS_ENV}'`],
+  ["Bash", `find . -name x -exec sh -c '${READS_ENV}' \\;`],
+  ["Bash", `watch '${READS_ENV}'`],
+  ["Bash", `parallel '${READS_ENV}'`],
+  ["Bash", `trap '${READS_ENV}' EXIT`],
+  ["Bash", `alias x='${READS_ENV}'; x`],
+  ["Bash", `tmux new '${READS_ENV}'`],
+  ["Bash", `npx concurrently '${READS_ENV}'`],
+  ["Bash", `echo '${READS_ENV}' | bash`],
+  ["Bash", "cmd /c 'sort < .env'"],
+  ["PowerShell", `iex '${READS_ENV}'`],
+  ["PowerShell", `bash -c "${READS_ENV}"`],
+  ["cursor", `bash -c "${READS_ENV}"`],
+]);
+
+// A search for a tag prints its lines, so `"<credentials>"` stops like `"credentials"`.
+eachStopped(
+  "a secret's name as a tag, in a search",
+  [
+    ["Bash", 'grep -rn "<credentials>" config'],
+    ["Bash", 'grep -rn -A3 "<credentials>" config'],
+    ["Bash", 'cat config/app.xml | grep "<credentials>"'],
+    ["Bash", 'rg -A3 "<credentials>"'],
+    ["Bash", "sed -n '/<credentials>/,/<\\/credentials>/p' config/app.xml"],
+    ["PowerShell", 'grep -rn "<credentials>" config'],
+    ["cursor", 'grep -rn "<credentials>" config'],
+  ],
+  /^credentials$/,
+);
+
+// A `<` in a message or in the lines of a written source file opens nothing.
+eachAllowed("a `<` in a written file or a message", [
+  ["Bash", "cat > a.ts <<'EOF'\nif (a.key < b.key) {}\nEOF"],
+  ["Bash", "cat > src/api.ts <<'EOF'\nexport function login(): Promise<Credentials> {}\nEOF\ngit add src/api.ts"],
+  ["Bash", "cat > pom.xml <<'EOF'\n<settings><credentials>x</credentials></settings>\nEOF"],
+  ["Bash", 'git commit -m "Return Promise<Credentials> from login"'],
+  ["Bash", 'gh pr create --title x --body "Return Promise<Credentials> from login"'],
+  ["PowerShell", 'git commit -m "Return Promise<Credentials> from login"'],
+  ["PowerShell", 'gh pr create --title x --body "Return Promise<Credentials> from login"'],
+]);
+
+// A search's pattern is only text while the search is what it says and nothing runs the pattern after.
+eachStopped("a `<` beside a search", [
+  ["Bash", `grep "$(${READS_ENV})" notes.txt`],
+  ["Bash", "grep 'a < b' notes.txt < .env"],
+  ["Bash", 'grep x "<.env"'],
+  ["Bash", `grep '${READS_ENV}' notes.txt | bash`],
+  ["Bash", `grep -o '${READS_ENV}' notes.txt > run.sh; bash run.sh`],
+  ["Bash", `grep '${READS_ENV}' notes.txt; bash -c "$_"`],
+  ["Bash", `grep '${READS_ENV}' notes.txt; echo $(bash -c "$_")`],
+  ["Bash", `grep() { bash -c "$1"; }; grep '${READS_ENV}'`],
+  ["Bash", `alias grep=eval; grep '${READS_ENV}'`],
+  // cmd, which Cursor may run, has no single quotes.
+  ["cursor", `grep '${READS_ENV}' notes.txt`],
+]);
+
+// sed and awk can run commands and open files of their own.
+eachStopped("a `<` in a sed or awk script that runs it", [
+  ["Bash", `sed '1e ${READS_ENV}' notes.txt`],
+  ["Bash", `sed 's/x/${READS_ENV} /e' notes.txt`],
+  ["Bash", `sed 's/x/${READS_ENV}/' notes.txt | bash`],
+  ["Bash", `awk 'BEGIN { system("${READS_ENV}") }'`],
+  ["Bash", "awk 'BEGIN { while ((getline line < \".env\") > 0) print line }'"],
+  ["Bash", `awk 'BEGIN { "${READS_ENV}" | getline x; print x }'`],
+  ["Bash", `awk 'BEGIN { print "${READS_ENV}" | "sh" }'`],
+  ["Bash", `awk 'BEGIN { print "${READS_ENV}" > "run.sh" }' && sh run.sh`],
+]);
+
+eachStopped("a `<` in inline code that starts a program", [
+  ["Bash", `python3 -c "import os; os.system('${READS_ENV}')"`],
+  ["Bash", `python -c "import subprocess as s; s.run('${READS_ENV}', shell=True)"`],
+  ["Bash", `python -c "__import__('os').system('${READS_ENV}')"`],
+  ["Bash", `python -c "from os import system as go; go('${READS_ENV}')"`],
+  ["Bash", `node -e "require('child_process').execSync('${READS_ENV}')"`],
+  ["Bash", `node -e "const { exec: run } = require('child_process'); run('${READS_ENV}')"`],
+  ["Bash", `node -e "import('node:child_process').then((c) => c.execSync('${READS_ENV}'))"`],
+  ["Bash", `node -e "process.mainModule.require('child_process').execSync('${READS_ENV}')"`],
+  ["Bash", `node -e "console.log('${READS_ENV}')" | bash`],
+  ["Bash", `node -e "console.log('${READS_ENV}')" > run.sh && sh run.sh`],
+]);
+
+eachStopped("a `<` in a written file that runs, or beside it", [
+  ["Bash", `cat > a.ts <<'EOF' | bash\n${READS_ENV}\nEOF`],
+  ["Bash", `cat > a.ts <<'EOF'\n${READS_ENV}\nEOF\nbash a.ts`],
+  ["Bash", `cat > run.sh <<'EOF'\n${READS_ENV}\nEOF`],
+  ["Bash", `cat > a.ts <<EOF\n$(${READS_ENV})\nEOF`],
+  ["Bash", "cat > a.ts <<'EOF' && cat < .env\nif (a < b) {}\nEOF"],
+  ["Bash", "cat > a.ts <<'EOF'\nif (a < b) {}\nEOF\ncat < .env"],
+  ["Bash", `git commit -m "$(${READS_ENV})"`],
+  ["Bash", `gh pr create --title x --body "$(${READS_ENV})"`],
+]);
+
+// ---------- Messages given as a here-string or a here-document ----------
+
+// A message in the forms an assistant writes a long one in. Its words are only stored or posted.
+const LONG_MESSAGE = "First line\nSource .env once at start\nLast line";
+
+eachAllowed("a message in a PowerShell here-string", [
+  ["PowerShell", `git commit -m @'\n${LONG_MESSAGE}\n'@`],
+  ["PowerShell", `git add -A; git commit -m @'\n${LONG_MESSAGE}\n'@; git push`],
+  ["PowerShell", `git add -A; if ($?) { git commit -m @'\n${LONG_MESSAGE}\n'@ }`],
+  ["PowerShell", `git commit --message @"\n${LONG_MESSAGE}\n"@`],
+  ["PowerShell", `git commit -m @"\n${LONG_MESSAGE}\nBuilt on $(Get-Date)\n"@`],
+  ["PowerShell", `gh pr create --title x --body @'\n${LONG_MESSAGE}\n'@`],
+  ["PowerShell", `gh pr create --title "Load .env" --body @'\n${LONG_MESSAGE}\n'@`],
+  ["PowerShell", `gh issue comment 5 --body @"\n${LONG_MESSAGE}\n"@`],
+]);
+
+eachAllowed("a message in a quoted here-document", [
+  ["Bash", `git commit -F - <<'EOF'\n${LONG_MESSAGE}\nEOF`],
+  ["Bash", `git commit -F- <<'EOF'\n${LONG_MESSAGE}\nEOF`],
+  ["Bash", `git commit --file - <<"EOF"\n${LONG_MESSAGE}\nEOF`],
+  ["Bash", `git add -A && git commit --file=- <<'EOF'\n${LONG_MESSAGE}\nEOF\ngit push`],
+  ["Bash", `git commit -F - <<'EOF'\n${LONG_MESSAGE}\nEOF\ngit pull --rebase origin main && git push -u origin HEAD`],
+  ["Bash", `git commit -F - <<'EOF'\n${LONG_MESSAGE}\nEOF\ngit push --force-with-lease origin fix/env:main`],
+  ["Bash", `git -C app commit -F - <<'EOF' | tail -3\n${LONG_MESSAGE}\nEOF`],
+  ["Bash", `gh pr create --body-file - <<'EOF'\n${LONG_MESSAGE}\nEOF`],
+  ["Bash", `gh pr create --title "fix(app): load .env" --body-file=- <<'EOF'\n${LONG_MESSAGE}\nEOF`],
+  ["Bash", `gh issue create --title "Load .env" -F - <<'EOF'\n${LONG_MESSAGE}\nEOF`],
+]);
+
+eachStopped("a read in or beside a PowerShell here-string", [
+  ["PowerShell", 'git commit -m @"\nkeys $(Get-Content .env)\n"@'],
+  ["PowerShell", 'git commit -m @"\nSource .env once\n${c:.env}\n"@'],
+  ["PowerShell", "git commit -m @'\nSource .env once\n'@\nGet-Content .env"],
+  ["PowerShell", "git commit -m @'\nSource .env once\n'@; Get-Content .env"],
+  ["PowerShell", "git commit -m (@'\nx\n'@ + (gc .env))"],
+  ["PowerShell", "git commit -F .env -m @'\nx\n'@"],
+  ["PowerShell", "@'\ncat .env\n'@ | bash"],
+  ["PowerShell", "iex @'\ngc .env\n'@"],
+  ["PowerShell", "$m = @'\ngc .env\n'@; iex $m"],
+  ["PowerShell", 'gh pr create --title x --body @"\n$(gc .env)\n"@'],
+  ["PowerShell", "gh pr create --title x --body @'\nx\n'@; gc .env"],
+  ["PowerShell", "gh pr create --title x --body @'\nx\n'@\ngc .env"],
+  ["PowerShell", "gh pr create --title x --body @'\ngc .env\n'@ | iex"],
+  ["PowerShell", "git commit -m @'\ngc .env\n'@ | iex"],
+  ["PowerShell", "function git { iex $args[2] }; git commit -m @'\ngc .env\n'@"],
+  ["PowerShell", "function gh { iex $args[5] }; gh pr create --title x --body @'\ngc .env\n'@"],
+  ["Bash", "@'\ncat .env\n'@ | bash"],
+  // Cursor may run cmd, which reads each line as a command of its own.
+  ["cursor", "git commit -m @'\ncat .env\n'@"],
+]);
+
+eachStopped("a read in or beside a message's here-document", [
+  ["Bash", "git commit -F - < .env"],
+  ["Bash", "git commit -F .env"],
+  ["Bash", "gh pr create --body-file .env"],
+  ["Bash", "git commit -F - <<EOF\n$(cat .env)\nEOF"],
+  ["Bash", "gh pr create --body-file - <<EOF\n$(cat .env)\nEOF"],
+  ["Bash", "git commit -F - <<'EOF'\nx\nEOF\ncat .env"],
+  ["Bash", "git commit -F - <<'EOF' && cat .env\nx\nEOF"],
+  // These run a program named on the line, which can be a script the message was saved in.
+  ["Bash", "git commit -F - <<'EOF'\ncat .env\nEOF\ngit pull --upload-pack 'sh x' . HEAD"],
+  ["Bash", "git commit -F - <<'EOF'\ncat .env\nEOF\ngit push --receive-pack='sh x' . HEAD"],
+  ["Bash", "git commit -F - <<'EOF'\ncat .env\nEOF\ngit pull 'ext::sh x'"],
+  ["Bash", "git commit -F - <<'EOF' < .env\nx\nEOF"],
+  ["Bash", "git commit -F .env <<'EOF'\nx\nEOF"],
+  ["Bash", "gh pr create --title x --body-file - <<'EOF'\nx\nEOF\ncat .env"],
+  ["Bash", "gh pr create --body-file .env <<'EOF'\nx\nEOF"],
+  ["Bash", "git() { bash; }; git commit -F - <<'EOF'\ncat .env\nEOF"],
+  ["Bash", "bash -s - <<'EOF'\ncat .env\nEOF"],
+  ["cursor", "git commit -F - <<'EOF'\ncat .env\nEOF"],
 ]);

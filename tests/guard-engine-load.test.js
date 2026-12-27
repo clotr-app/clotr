@@ -402,3 +402,61 @@ test("with no user ids, saved code is used only inside the user's own profile fo
     }
   }
 });
+
+// ---------- A package.json halfway through a merge ----------
+
+const CLI = path.join(GUARD_DIR, "bin", "clotr-guard.js");
+const MERGE_MARKS = '{\n<<<<<<< HEAD\n  "name": "ours"\n=======\n  "name": "theirs"\n>>>>>>> feature\n}\n';
+
+// A project folder with `packageJson` and a secret file, and Guard's hook running in it.
+function projectWith(packageJson, run) {
+  const root = folder();
+  try {
+    fs.writeFileSync(path.join(root, "package.json"), packageJson);
+    fs.writeFileSync(path.join(root, ".env"), "PORT=3000\n");
+    run((action, event) => {
+      const input = JSON.stringify({ session_id: "made-up", cwd: root, ...event });
+      const env = { ...process.env, CLOTR_GUARD_DATA_DIR: path.join(root, "data") };
+      const answered = spawnSync(process.execPath, [CLI, action, "claude"], {
+        cwd: root,
+        input,
+        env,
+        encoding: "utf8",
+      });
+      assert.equal(answered.status, 0, answered.stderr);
+      return answered.stdout;
+    });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function shellEvent(command) {
+  return { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } };
+}
+
+for (const [label, packageJson] of [
+  ["a healthy package.json", '{ "name": "ours" }\n'],
+  ["merge marks in package.json", MERGE_MARKS],
+]) {
+  test(`with ${label}, the shell hook runs ls and stops cat .env for the file`, () => {
+    projectWith(packageJson, (runHook) => {
+      assert.deepEqual(JSON.parse(runHook("shell", shellEvent("ls"))), {});
+      const stopped = runHook("shell", shellEvent("cat .env"));
+      assert.match(stopped, /"permissionDecision":"deny"/);
+      assert.match(stopped, /\.env/);
+    });
+  });
+
+  test(`with ${label}, a long prompt is checked and a key in it is stopped for the key`, () => {
+    projectWith(packageJson, (runHook) => {
+      // Long enough to be checked in a worker thread (CHECK_WORKER_MIN_CHARS).
+      const longText = "The build finished and the report is in the usual folder.\n".repeat(1500);
+      const prompt = (text) => ({ hook_event_name: "UserPromptSubmit", prompt: text });
+      assert.equal(runHook("hook", prompt(longText)), "");
+      const stopped = runHook("hook", prompt(`${longText}aws_access_key_id = ${MADE_UP_KEY}\n`));
+      assert.match(stopped, /"decision":"block"/);
+      assert.match(stopped, /AWS/);
+    });
+  });
+}

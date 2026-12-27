@@ -15,6 +15,9 @@ const { withoutWrittenText } = require("../shell-reading/written-text.js");
 const { searchTextWords } = require("../shell-reading/search-pattern-words.js");
 const { emptiedCommand, withTrimmedVariablesPlain } = require("../shell-reading/empty-variable-spellings.js");
 const { builtCodeTexts } = require("../shell-reading/built-code.js");
+const { withProjectFolders } = require("../path-forms/windows-paths.js");
+const { lineWithOrdinaryNames } = require("../shell-reading/lookalike-lines.js");
+const { isLookalikeName } = require("../secret-paths/secret-lookalikes.js");
 const { inspectText } = require("../text-checks/check-text.js");
 const { ordinaryInCommand } = require("../text-checks/ordinary-word-findings.js");
 const {
@@ -37,15 +40,42 @@ const ELEVATED_COMMAND = /(?:^|[;&|(`\s])(?:sudo|doas|gsudo|runas|pkexec|su)(?=\
 // A command that changes its working folder, so a glob may be read from another one.
 const CHANGES_FOLDER = /(?:^|[;&|(`\s])(?:cd|pushd|chdir|Set-Location|Push-Location|sl)(?=\s|$)/im;
 
+// A command stopped by a file that's only named like a secret one (`secrets.ts`) gets a second look when all it does
+// is read: the same check, on the same deadline, with an ordinary name in that file's place. Git's answer from the first
+// look serves both (see askGitOnce), since starting Git is most of what a look costs.
+// `options.projectFolders` are the project's own folders (see withProjectFolders).
 function inspectShell(tool, event, options = {}) {
+  return withProjectFolders(options.projectFolders || [], () => inspectShellTwice(tool, event, options));
+}
+
+function inspectShellTwice(tool, event, options) {
+  const startedAt = options.startedAt ?? Date.now();
+  const gitAnswer = {};
+  const outcome = inspectCommand(tool, event, { ...options, gitAnswer });
+  if (!outcome.secretFile || !isLookalikeName(String(outcome.location))) return outcome;
+  const { command, cwd } = commandOf(tool, event, options);
+  const ordinaryLine = lineWithOrdinaryNames(command, { cwd, kind: shellKindOf(tool, event) });
+  if (ordinaryLine === null) return outcome;
+  const second = inspectCommand(tool, event, { ...options, startedAt, ordinaryLine, gitAnswer });
+  return second.secretFile ? outcome : second;
+}
+
+function commandOf(tool, event, options) {
+  const fallbackCwd = options.cwd || process.cwd();
+  if (tool === "cursor") return { command: event?.command, cwd: event?.cwd || fallbackCwd };
+  return { command: event?.tool_input?.command, cwd: event?.tool_input?.cwd || fallbackCwd };
+}
+
+// `options.ordinaryLine` is the second look's line, for the path checks to read. The content check always reads the
+// command as it was given.
+function inspectCommand(tool, event, options) {
   const claudeShell = tool === "claude" && ["Bash", "PowerShell"].includes(event?.tool_name);
   if ((tool !== "claude" && tool !== "cursor") || (tool === "claude" && !claudeShell)) {
     return { action: "allow" };
   }
-  const command = tool === "cursor" ? event?.command : event?.tool_input?.command;
-  if (typeof command !== "string") return { action: "allow", internalError: true };
-  const fallbackCwd = options.cwd || process.cwd();
-  const cwd = tool === "cursor" ? event.cwd || fallbackCwd : event?.tool_input?.cwd || fallbackCwd;
+  const { command: givenCommand, cwd } = commandOf(tool, event, options);
+  if (typeof givenCommand !== "string") return { action: "allow", internalError: true };
+  const command = options.ordinaryLine ?? givenCommand;
   const dump = dumpsEnvironment(tool, event, command);
   if (dump === "failed") return { ...SHELL_FAILED_OUTCOME };
   if (dump) return { action: "block", secretFile: true, boundary: "shell", location: ENVIRONMENT_LOCATIONS[dump] };
@@ -88,17 +118,18 @@ function inspectShell(tool, event, options = {}) {
   // A doskey macro's `$T` runs the next command, as a `;` does (see doskeySeparated). That reading only adds
   // to the line as written: a file the line reads stays found. The parsed reading alone reads it. It reads
   // the line with its written text left in, so text taken out can't hide a macro's next command.
-  function readingsOf(text, readingContext) {
-    const readings = shellReadings(text, readingContext, options.shellReading);
+  function readingsOf(text, readingContext, firstText = text) {
+    const readings = shellReadings(text, readingContext, options.shellReading, firstText);
     const separated = doskeySeparated(kept, dialects);
     if (separated !== kept) {
       readings.push(...shellReadings(separated, readingContext, options.shellReading || "new"));
     }
     return readings;
   }
-  const read = trimmedFor(withoutWrittenText(withoutMessages, { kind: shellGlobs.kind, dialects, budget, cwd }));
+  const written = withoutWrittenText(withoutMessages, { kind: shellGlobs.kind, dialects, budget, cwd });
+  const read = trimmedFor(written.text);
   const context = { cwd, shellGlobs, dialects, cmd, bash };
-  const readOutcome = shellReadingsOutcome(readingsOf(read, context), deadline);
+  const readOutcome = shellReadingsOutcome(readingsOf(read, context, trimmedFor(written.firstText)), deadline);
   // Taking text out may only let a command through, never stop one: where the command with the text left in
   // reads no secret file (a search's words in a comment, `grep -rn #TODO notes.txt`), it goes through.
   const keptOutcome =
@@ -110,8 +141,8 @@ function inspectShell(tool, event, options = {}) {
     options.shellReading === "first" ? null : secretInUnverifiedCommits(command, cwd, shellGlobs, dialects);
   if (commit) return { action: "block", secretFile: true, boundary: "shell", location: commit };
   const textOptions = { ...options, cwd, key: "tool", repeat: false, deadline, repositoryIgnoreFile };
-  textOptions.isOrdinary = ordinaryInCommand(command, shellGlobs.kind);
-  const outcome = contentOutcome(tool, command, textOptions);
+  textOptions.isOrdinary = ordinaryInCommand(givenCommand, shellGlobs.kind);
+  const outcome = contentOutcome(tool, givenCommand, textOptions);
   // A drive wildcard whose files Guard couldn't list in time runs, as an unchecked read on another computer
   // does, with the "couldn't check" note, unless the content check stops or asks.
   if (budget.uncheckedDriveGlob && outcome.action === "allow") return { ...outcome, internalError: true };
@@ -122,14 +153,23 @@ function inspectShell(tool, event, options = {}) {
 // finding Git looks in each PATH folder: those lookups come out of the path check's, so a long PATH can't take
 // the check past its lookups.
 function shellCheckBudget(options, cwd, command, deadline) {
-  const gitLookups = { count: 0 };
-  const gitLateBefore = gitLateCount();
-  const repositoryIgnoreFile = repositoryIgnore(cwd, gitLookups) ?? { root: null, config: parseClotrIgnore("") };
+  const { repositoryIgnoreFile, lookups, gitLateBefore } = askGitOnce(options.gitAnswer, cwd);
   const budget = shellWalkBudgetBy(options, command, deadline);
   // Git that ran out of time finding the repository isn't asked again in this check (see runReadOnlyGit).
   budget.gitLateBefore = gitLateBefore;
-  budget.lookups -= gitLookups.count;
+  budget.lookups -= lookups;
   return { budget, repositoryIgnoreFile };
+}
+
+// Finds the folder's .clotrignore, or gives the answer already kept in `gitAnswer`.
+function askGitOnce(gitAnswer, cwd) {
+  if (!gitAnswer.repositoryIgnoreFile) {
+    const gitLookups = { count: 0 };
+    gitAnswer.gitLateBefore = gitLateCount();
+    gitAnswer.repositoryIgnoreFile = repositoryIgnore(cwd, gitLookups) ?? { root: null, config: parseClotrIgnore("") };
+    gitAnswer.lookups = gitLookups.count;
+  }
+  return gitAnswer;
 }
 
 // A walk budget that stops by the hook's deadline.
@@ -239,9 +279,9 @@ function shellKindOf(tool, event) {
 // first reading stopped the command unlooked-up. The first reading takes cp's last word as where it copies
 // to, as it always did; it's read once more with that word's glob as files cp copies too (see
 // copyLastIsSource) after the others, so walking it can't spend what they need. `only` "new" or "first" runs
-// only one, for tests.
-function shellReadings(read, { cwd, shellGlobs, dialects, cmd, bash }, only) {
-  const firstReading = () => secretInShellReads(read, cwd, shellGlobs, bash);
+// only one, for tests. `firstRead` is the text the first reading gets (see withoutWrittenText).
+function shellReadings(read, { cwd, shellGlobs, dialects, cmd, bash }, only, firstRead = read) {
+  const firstReading = () => secretInShellReads(firstRead, cwd, shellGlobs, bash);
   // The new reading also reads the command with a variable inside a word taken out, as it runs when that's
   // empty. It's marked, since that also empties PowerShell's `$_` (see namesThroughPipe).
   const emptied = emptiedCommand(read, shellGlobs.kind);
@@ -251,7 +291,7 @@ function shellReadings(read, { cwd, shellGlobs, dialects, cmd, bash }, only) {
     return secretInParsedShell(emptied, cwd, { ...shellGlobs, emptied: true }, dialects, cmd.midWord);
   }
   function copyLastReading() {
-    return /\bcp\b/i.test(read) ? secretInShellReads(read, cwd, shellGlobs, bash, true) : null;
+    return /\bcp\b/i.test(firstRead) ? secretInShellReads(firstRead, cwd, shellGlobs, bash, true) : null;
   }
   // Code the command builds or decodes and then runs, read as the shell that runs it would read it.
   function builtCodeReading() {

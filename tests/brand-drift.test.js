@@ -1,5 +1,5 @@
 // One mark everywhere: the extension's toolbar icon, the website's icons and the stores' logos (tools/brand.js)
-// draw themselves from the same source drawing Clotr for Windows and Android render their own icons from. This
+// draw themselves from one source drawing, tools/brand-mark.svg. This
 // fails if tools/brand.js ever stops reading that exact file (an embedded copy going stale instead of the shared
 // one), or if the committed extension icons fall behind what make-icons.js would draw from it right now.
 "use strict";
@@ -88,6 +88,13 @@ function pixelDiff(a, b) {
   return { mean: Math.round((total / a.length) * 100) / 100, farOff: Math.round((far / count) * 1000) / 1000 };
 }
 
+// The square from `from` to `to` (inclusive, both axes) of a square RGBA image `size` pixels wide.
+function cropSquare(pixels, size, from, to) {
+  const rows = [];
+  for (let y = from; y <= to; y++) rows.push(pixels.subarray((y * size + from) * 4, (y * size + to + 1) * 4));
+  return Buffer.concat(rows);
+}
+
 function findBrowser() {
   const candidates = [
     "C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe",
@@ -103,20 +110,6 @@ function findBrowser() {
   ];
   return candidates.find((p) => p && fs.existsSync(p)) || null;
 }
-
-test("brand drift: tools/brand-mark.svg still matches the apps' own icon source", (t) => {
-  const appSource = path.join(ROOT, "apps", "desktop", "icon-source", "clotr-app-icon.svg");
-  if (!fs.existsSync(appSource)) {
-    t.skip("this checkout has no apps folder");
-    return;
-  }
-  const { APP_MARK_SOURCE } = require(path.join(ROOT, "tools", "brand.js"));
-  assert.equal(
-    APP_MARK_SOURCE,
-    fs.readFileSync(appSource, "utf8").trim(),
-    "tools/brand-mark.svg no longer matches the apps' icon source; copy it over and rerun npm run icons",
-  );
-});
 
 test("brand drift: the extension's icons match tools/make-icons.js's own output", async (t) => {
   const browserPath = findBrowser();
@@ -157,7 +150,7 @@ test("brand drift: the extension's icons match tools/make-icons.js's own output"
           drawn.width === committed.width && drawn.height === committed.height,
           `extension/icons/${name} is stale: re-run npm run icons`,
         );
-        // Loose on purpose: a 16-pixel icon smoothed by another browser is off by about 7 on average, as much as
+        // Loose, since a 16-pixel icon smoothed by another browser is off by about 7 on average, as much as
         // the small spotted dot. The fingerprint test below catches a small change exactly; this catches an icon
         // that doesn't match its drawing at all (the on, off and spot icons are 32 to 54 apart).
         const diff = pixelDiff(drawn.pixels, committed.pixels);
@@ -167,6 +160,51 @@ test("brand drift: the extension's icons match tools/make-icons.js's own output"
         );
       }
     }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// The VS Code icon carries the corner disc, which only make-icons.js draws. A browser's PNG writer isn't byte-stable
+// across machines, so pixels are compared, more tightly than the toolbar icons above. At 128 px another machine's
+// smoothing gives a mean of about 1 and 1% of pixels far off; a missing or old disc gives about 9 and 9%. The disc
+// is a tenth of the image, so a lost or swapped glyph hides in that average: the disc's own square is checked too,
+// where smoothing gives at most about 1.8 and 1.6% and a wrong glyph 5 and 7% or more.
+test("brand drift: apps/vscode/icon.png matches what make-icons.js draws", async (t) => {
+  if (!fs.existsSync(path.join(ROOT, "apps", "vscode", "icon.png"))) {
+    t.skip("this checkout has no apps folder");
+    return;
+  }
+  if (!findBrowser()) {
+    t.skip("no Brave/Chrome/Edge found to drive");
+    return;
+  }
+  try {
+    require("puppeteer-core");
+  } catch {
+    t.skip("puppeteer-core isn't installed");
+    return;
+  }
+
+  const { renderPng } = require(path.join(ROOT, "tools", "brand.js"));
+  const { vscodeIconJob, VSCODE_ICON } = require(path.join(ROOT, "tools", "make-icons.js"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-icon-test-"));
+  try {
+    const fresh = path.join(tmp, "icon.png");
+    await renderPng([vscodeIconJob(fresh)]);
+    const drawn = decodePng(fs.readFileSync(fresh));
+    const committed = decodePng(fs.readFileSync(VSCODE_ICON));
+    assert.ok(drawn.width === committed.width && drawn.height === committed.height, "apps/vscode/icon.png is stale");
+    const diff = pixelDiff(drawn.pixels, committed.pixels);
+    assert.ok(
+      diff.mean <= 3 && diff.farOff <= 0.04,
+      `apps/vscode/icon.png is stale: re-run npm run icons (${JSON.stringify(diff)})`,
+    );
+    const disc = pixelDiff(cropSquare(drawn.pixels, 128, 74, 126), cropSquare(committed.pixels, 128, 74, 126));
+    assert.ok(
+      disc.mean <= 4 && disc.farOff <= 0.05,
+      `apps/vscode/icon.png's corner disc is stale: re-run npm run icons (${JSON.stringify(disc)})`,
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -347,6 +347,19 @@ test("card: random bare numbers almost never pass once a real network is require
   assert.ok(hits <= 400, `${hits} of ${count} random numbers read as a card`);
 });
 
+// A product barcode is 13 digits with its own check digit, and about 1 in 10 passes a card's check too. These start
+// with 4, like a German or Japanese barcode and like a Visa.
+test("card: a made-up 13-digit barcode never passes with no card word nearby", () => {
+  const random = seeded(20261222);
+  const count = 3300;
+  const hits = codes(count, () => {
+    const body = `4${chars(random, DIGITS, 11)}`;
+    const sum = [...body].reduce((total, digit, i) => total + Number(digit) * (i % 2 ? 3 : 1), 0);
+    return body + ((10 - (sum % 10)) % 10);
+  }).filter((barcode) => detect(`Barcode: ${barcode}`).credit_card);
+  assert.equal(hits.length, 0, `${hits.length} of ${count} barcodes read as a card`);
+});
+
 // ---------- US tax numbers (ITIN): no check digit at all ----------
 
 // An ITIN is shaped like a Social Security number but starts with 9, and it has no check digit, so 1 in 23

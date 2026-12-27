@@ -2,6 +2,8 @@
 (() => {
   "use strict";
 
+  const { looksRandom, looksRandomHex } = globalThis.ClotrInternal;
+
   // ---------- Emails, including spelled-out forms ----------
 
   // Each part is bounded by its real limit: 64 for the local part, 253 for the domain, 63 for a label.
@@ -47,13 +49,87 @@
   // them in place of a private address.
   const NO_MAIL_ADDRESS = /\.invalid$|@users\.noreply\.(?:github|gitlab)\.com$/i;
 
-  // "git@github.com:acme/app.git" or "ssh://git@gitlab.com/…" is a server login. "git@acme-mail.com wrote:"
-  // is still an email.
-  function gitRemote(text, match) {
+  const GIT_HOST = /@(?:github\.com|gitlab\.com|bitbucket\.org|ssh\.dev\.azure\.com|codeberg\.org|heroku\.com)$/i;
+
+  // "git@github.com", "git@git.example.com:acme/app.git", "git@git.example.com: Permission denied" and
+  // "ssh://git@git.example.com" are server logins. "git@acme-mail.com wrote:" is still an email.
+  function gitLogin(text, match) {
     if (!/^(?:git|hg)@/i.test(match[0])) return false;
+    if (GIT_HOST.test(match[0])) return true;
     const end = match.index + match[0].length;
-    if (/^:[\w.~-]+\/[\w.-]+/.test(text.slice(end, end + 200))) return true;
+    if (/^:(?:[\w.~-]+\/[\w.-]+| Permission denied\b)/i.test(text.slice(end, end + 200))) return true;
     return /ssh:\/\/$/i.test(text.slice(Math.max(0, match.index - 6), match.index));
+  }
+
+  // "https://<32 hex characters>@o123456.ingest.sentry.io/…": the key in a Sentry address is public.
+  const SENTRY_KEY_LENGTH = 32;
+  const SENTRY_ADDRESS = /^[0-9a-f]{32}@(?:[a-z0-9-]+\.)*sentry\.io$/i;
+
+  function sentryKey(address) {
+    return address.indexOf("@") === SENTRY_KEY_LENGTH && SENTRY_ADDRESS.test(address);
+  }
+
+  // Kotlin's "this@MainActivity.title" and "this@launch.cancel()": a capital inside the name, or a call right after it.
+  // "super@example.org" is someone's address.
+  const KOTLIN_LABELS = ["this@", "super@"];
+  const KOTLIN_CLASS_NAME = /@\w*[a-z][A-Z]/;
+  // Files and units like "getty@tty1.service", "react@npm-18.2.0.patch" and "vue@next.js". None of these endings is a
+  // real mail domain's.
+  const FILE_AND_UNIT_ENDINGS = new Set("service socket timer target patch tgz bundle css js".split(" "));
+
+  function codeName(address, after) {
+    const isLabelled = KOTLIN_LABELS.some((label) => address.startsWith(label));
+    if (isLabelled && (after === "(" || KOTLIN_CLASS_NAME.test(address))) return true;
+    return FILE_AND_UNIT_ENDINGS.has(address.slice(address.lastIndexOf(".") + 1).toLowerCase());
+  }
+
+  const PERSONAL_MAIL_HOST = new RegExp(String.raw`@(?:${PROVIDERS})(?:\.(?:${TLDS})){1,2}$`, "i");
+
+  // looksRandom() needs 12 characters in a row with no dash, and a token like "R8mQ2xV7-T4zK9nB6cY5" has none. Its
+  // runs of letters or digits are only 1 or 2 characters long. In a name like "jane-smith-1984" they're words.
+  const LETTER_OR_DIGIT_RUN = /[A-Z]?[a-z]+|[A-Z]+|\d+/g;
+  const SHORTEST_TOKEN = 12;
+  const SHORTEST_NAME_RUN = 3;
+
+  function shortRunToken(userName) {
+    const runs = userName.match(LETTER_OR_DIGIT_RUN) || [];
+    const length = runs.join("").length;
+    return length >= SHORTEST_TOKEN && length / runs.length < SHORTEST_NAME_RUN;
+  }
+
+  // A token can stand in the user name's place, and this may be the only rule that sees it.
+  function looksLikeToken(userName) {
+    return looksRandom(userName) || looksRandomHex(userName) || shortRunToken(userName);
+  }
+
+  // "/acme/app.git" or ":8443/acme" after the host.
+  const PORT_AND_PATH = /^(?::\d{1,5})?\/\w/;
+  // An "@", or the "%40" a link writes for one.
+  const AT_SIGN = /@|%40/;
+  const LINE_LOOK_AHEAD = 300;
+
+  // What's left of the line, or null when it's too long to check.
+  function restOfLine(text, start) {
+    const ahead = text.slice(start, start + LINE_LOOK_AHEAD);
+    const lineEnd = ahead.indexOf("\n");
+    if (lineEnd !== -1) return ahead.slice(0, lineEnd);
+    return start + LINE_LOOK_AHEAD < text.length ? null : ahead;
+  }
+
+  // "https://acmeteam@bitbucket.org/…": the name right after "://" logs in to the link's server. It only counts when
+  // a path follows the host and there's no other "@" on the line. An email used as the user name, as in
+  // "smtp://sam@example.org:password@smtp.example.org", always has the link's own "@" further on.
+  function linkUserName(text, match) {
+    const beforeMatch = text.slice(Math.max(0, match.index - 9), match.index).toLowerCase();
+    if (!beforeMatch.endsWith("://") || beforeMatch === "mailto://") return false;
+
+    const rest = restOfLine(text, match.index + match[0].length);
+    if (rest === null || !PORT_AND_PATH.test(rest)) return false;
+    const userName = match[0].slice(0, match[0].indexOf("@"));
+    if (AT_SIGN.test(userName) || AT_SIGN.test(rest)) return false;
+
+    // "http://jane.doe@gmail.com/x" is an email typed where a link goes.
+    return !PERSONAL_MAIL_HOST.test(match[0]) && !looksLikeToken(userName);
   }
 
   // "icon@2x.png" is an image file. Only the last "@" can start the pattern, so a digit check after it
@@ -73,10 +149,14 @@
     // That rule loads after this file, so it's looked up here, not at load.
     let passwordEnds = null;
     for (const match of text.matchAll(EMAIL_RE)) {
-      if (gitRemote(text, match) || sizeMarkImage(match[0])) continue;
+      const address = match[0];
+      if (sizeMarkImage(address) || codeName(address, text[match.index + address.length]) || sentryKey(address)) {
+        continue;
+      }
+      if (gitLogin(text, match) || linkUserName(text, match)) continue;
       if (passwordEnds === null) passwordEnds = globalThis.ClotrInternal.linkPasswordEnds(text);
-      if (passwordEnds.has(match.index + match[0].indexOf("@"))) continue;
-      emails.push(match[0]);
+      if (passwordEnds.has(match.index + address.indexOf("@"))) continue;
+      emails.push(address);
     }
     return emails;
   }

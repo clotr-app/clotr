@@ -478,7 +478,7 @@
   // Whether a value told after a secret's label isn't the secret, from the name's role and the value's kind in
   // VALUE_TABLE. A name about the secret (password_hint) is quiet whatever its value, so its value isn't read.
   function labelledNotSecret(record) {
-    const reading = readName(record.name);
+    const reading = readName(record.name, undefined, record.value);
     const role = valueRole(reading);
     if (QUIET_ROLES.has(role)) return true;
     return valueAnswer(role, readValue(record, reading)) === QUIET;
@@ -493,4 +493,151 @@
     readValue,
     labelledNotSecret,
   };
+})();
+
+// Every password found after a label or in a sentence comes here before Clotr warns.
+// In program code, what follows a label is most often a name or a type ("password: String,"). So this looks at the
+// value and at the place it stands in, and throws the find out only on proof. When it can't tell, the find stays.
+(() => {
+  "use strict";
+
+  const { readName } = globalThis.ClotrInternal;
+
+  // ---------- The last look at a password ----------
+
+  // ── The place ──
+
+  const CHARS_EACH_SIDE = 160;
+
+  // The value's line before and after it, and the last written line above it.
+  function placeOf(text, start, end) {
+    const above = text.slice(Math.max(0, start - CHARS_EACH_SIDE), start).split("\n");
+    const before = above.pop();
+    const [after] = text.slice(end, end + CHARS_EACH_SIDE).split("\n", 1);
+    return { before, after: after.trimEnd(), above: (above.filter((line) => line.trim()).pop() || "").trim() };
+  }
+
+  // Program code: a line that sets or declares a name the way only a program does, and nothing after it but its end.
+  // Braces and semicolons alone prove nothing, router settings have them too. "public password: …" can be a note.
+  const PUB = String.raw`pub(?:\(\w+\))?`;
+  const MODIFIERS = String.raw`(?:(?:export|private|public|protected|static|readonly|final|${PUB})\s+)*`;
+  // "const password = …;", "private String password = …;", "this.password = …;"
+  const SETS_NAME = new RegExp(
+    String.raw`^\s*(?:${MODIFIERS}(?:const|let|var|val|[Ss]tring)\s+(?:mut\s+)?\w+(?:: \w+)?|(?:this|self)\.\w+) = $`,
+  );
+  const setsName = ({ before, after }) => SETS_NAME.test(before) && /^;?$/.test(after);
+  // "pub password: …,", "let password: … = read();"
+  const DECLARES_NAME = new RegExp(
+    String.raw`^\s*(?:${PUB}|${MODIFIERS}(?:const|let|var|val)(?:\s+mut)?)\s+\w+\s*:\s*$`,
+  );
+  const declaresName = ({ before, after }) => DECLARES_NAME.test(before) && /^(?:[,;]| =.*)$/.test(after);
+
+  // ── The value ──
+
+  // Code by itself, whatever is around it.
+  const CODE_VALUES = [
+    /^(?:vec|Token)!\[/, // a macro: Token![struct], vec![0u8
+    /^[a-z_:]{5,}!\s?[[({]"|^(?:syn::)?(?:braced|bracketed|parenthesized)!/, // format!("a"), braced!(content in input)
+    /^[a-z]\w*::(?:\w+::)*\w*\(/, // a path and a call: url::quirks::password(&url)
+    /^[A-Z]?[a-z_]+\[(?:-?\d*:-?\d*)?\]$/, // a list, or a part of one: char[], token[:-1]
+    /^[&*](?:mut|const|self)(?:\.|$)|^&(?:\w+\.)?(?:[A-Z][a-z]+)+\{(?:\w+:)?$/, // a reference: &mut token, &Token{
+    /^Token\(\d*\)?$/, // a type made from a number: Token(0)
+    /^yield\*$/,
+  ];
+
+  // The text in quotes was typed too: Password::new("sunshine"). Not the name in env::var("DB_PASSWORD"), nor a piece
+  // of a program's own text: Token::Str("name"), Token::Str("time_2"), Token::Str("12:34").
+  const QUOTED_IN_CALL = /:(\w+)\(b?["']([^"']+)$/;
+  function quotedInCall({ before }, value) {
+    const call = QUOTED_IN_CALL.exec(value);
+    if (!call || /\benv::var\(/.test(value)) return false;
+    const [, name, inside] = call;
+    return !/token:?$/i.test(before) || /^(?:new|from)/.test(name) || (/\d/.test(inside) && !/[_:]/.test(inside));
+  }
+
+  // The rest of a path in code, found after a name's "::": Token::Number(n), pin::Pin<T>, crate::token::Brace.
+  // "password::Maple" is a password after a colon typed twice.
+  const PATH_START = /(::)?([\p{L}\d_]+)::$/u;
+  function restOfPath({ before, after }, value) {
+    const start = value.startsWith(":") ? `${before}:` : before;
+    const path = start.endsWith("::") && PATH_START.exec(start);
+    if (!path || !/^(?:token|pin)$/.test(readName(path[2]).word)) return false;
+    const longer = path[1] || /[(<:{]/.test(value.slice(1));
+    return Boolean(longer) || /^\s*[)(<>{};,:=\]]|^\w/.test(after);
+  }
+
+  // A type: "password: String,", or a name only code writes where only a type can stand: "pub token: token::Brace,",
+  // "let key: Secret<String> =", "pub token: __u64,".
+  const COMMON_TYPES = [
+    String.raw`(?:LONG|BP|N)?(?:VAR)?CHAR(?:\(\d*)?|(?:LONG|MEDIUM|TINY|CI|N)?TEXT(?:\(\d*)?|[a-z]*char\(\d+`,
+    String.raw`String|Str|(?:std::)?(?:string|str)\??`,
+    String.raw`(?:Option|Vec|Box)<.*|\w+<'[a-z_]+(?:[,>].*)?`,
+  ];
+  const COMMON_TYPE = new RegExp(String.raw`^&?(?:${COMMON_TYPES.join("|")})(?:!?[),][),;:]*|[?;:]*)$`);
+  const NAME_OF_TYPE = /^(?:[&*_]\w*|\w+(?=::|<))(?:::\w+)*(?:[<([{].*|[),:;]*)$/;
+  // Words joined the way code joins them: velvetKayak, maple_river. A plain word can still be a password in code.
+  const JOINED_WORDS = /^(?=[A-Za-z_]+;?$).*(?:[a-z][A-Z]|[A-Za-z]_[A-Za-z])/;
+  // The password can come after its type: password VARCHAR(20) DEFAULT 'Maple'. So that warning stays.
+  const SET_TO_TEXT = /^\s*(?:=|DEFAULT\b)[^"',;]*["'][^"'\s]/i;
+  function isName(place, value) {
+    if (COMMON_TYPE.test(value)) return !SET_TO_TEXT.test(place.after);
+    if (NAME_OF_TYPE.test(value)) return declaresName(place);
+    return JOINED_WORDS.test(value) && (setsName(place) || declaresName(place));
+  }
+
+  // Has a space or a digit and isn't code: "hunter2", "Maple7!", "4821". A person typed it.
+  // The last two shapes are __u64, and what follows Token: in "Token::U64(42)".
+  const CODE_WITH_DIGITS = [...CODE_VALUES, COMMON_TYPE, /^_(?:_|[a-z]+_[a-z]+_)/, /^:\w+!?[(<]/];
+  const looksTyped = (value) =>
+    /\s/.test(value) || (/\d/.test(value) && !CODE_WITH_DIGITS.some((shape) => shape.test(value)));
+
+  // In quotes, or in backticks with no slot to fill in: "Maple", `Maple`, not `Bearer ${jwt}`.
+  const inQuotes = ({ before }, value) =>
+    /["'`“‘]$/.test(before) || (/^`(?:[^`$]|\$(?!\{))+`/.test(value) && /[:=]\s*$/.test(before));
+
+  // ── The line ──
+
+  // A sentence: "the password is …". A state ("none", "valid", "sent over HTTPS") says something about the password.
+  const TOLD = /\b(?:password|passwd|passcode|pin|token|secret)s?\s+(?:is|was)\s+$/i;
+  const STATE_WORDS = [
+    "none|null|undefined|valid|invalid|correct|incorrect|mandatory|optional",
+    "never|less|more|sent|stolen|hidden|kept|set",
+  ];
+  const STATE_WORD = new RegExp(`^:?(?:${STATE_WORDS.join("|")})\\W*$`, "i");
+
+  // A setting: "password: …" or "password=…". A place it's kept or a slot in a query isn't the password.
+  const SET = /[\w"'\]]\s*(?::=?|=>?)\s*$/;
+  const KEPT_ELSEWHERE = /^(?:op|vault|aws|gcp|file):\/\/|^(?:env|vault|secret):[A-Z_]+$|^\/run\/secrets\//;
+  const QUERY_SLOT = /\b(?:SET|WHERE)\b.*\s(\w+) = [:@]\1\W*$/i; // "WHERE email = :email AND password = :password"
+
+  // The line under a label. The password stands alone there, or a note comes after it: "Maple: 2nd floor". It's a
+  // setting only when it's indented and a setting's value is all that follows: "minLength: 8", "existingSecret: ''".
+  const SETTING_VALUE = /^\s*(?::|[-+|]?=)\s*(?:-?[\d.]*|""|''|true|false|string|number|integer|boolean)$/i;
+  const DECORATOR = /^@[A-Za-z_][\w.]*(?:\(.*)?$/; // "@property", "@app.route("
+  function isSettingUnderLabel({ before, after, above }, value) {
+    if (/^``[`\w-]*$/.test(value)) return true; // "```yaml"
+    if (/^\s+$/.test(before) && SETTING_VALUE.test(value.endsWith(":") ? `:${after}` : after)) return true;
+    // "return password" and "@property" below it. A line that ends in ":" asks for what's under it.
+    if (!DECORATOR.test(value)) return false;
+    return /^def\s|^return \S+$/.test(above) || (/ = | import /.test(above) && !/:\s*$/.test(above));
+  }
+
+  // ── The answer ──
+
+  // Whether a value a reader found stands as a password there. `from` is where the reader began.
+  function isPassword(text, value, from) {
+    const start = text.indexOf(value, from);
+    if (start < 0 || looksTyped(value)) return true;
+    const place = placeOf(text, start, start + value.length);
+    const { before, above } = place;
+    if (quotedInCall(place, value) || inQuotes(place, value)) return true;
+    if (TOLD.test(before)) return !STATE_WORD.test(value);
+    if (CODE_VALUES.some((shape) => shape.test(value))) return false;
+    if (restOfPath(place, value) || isName(place, value)) return false;
+    if (SET.test(before)) return !KEPT_ELSEWHERE.test(value) && !QUERY_SLOT.test(before + value);
+    if (above && /^\s*(?:[-*>]\s+)?$/.test(before)) return !isSettingUnderLabel(place, value);
+    return !STATE_WORD.test(value);
+  }
+
+  globalThis.ClotrInternal = { ...globalThis.ClotrInternal, isPassword };
 })();

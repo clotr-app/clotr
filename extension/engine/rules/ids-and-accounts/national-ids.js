@@ -25,6 +25,7 @@
     IRD_LABELLED,
     irdValid,
     NHI_LABELLED,
+    NHI_SHAPE,
     NHI_BARE,
     nhiValid,
     CPF_VALUE,
@@ -465,6 +466,36 @@
       .map((match) => match[0]);
   }
 
+  // ── New Zealand health numbers on their own ───────
+  // Three letters and four digits is also a standard ("RFC8259"), a lint rule or a course code, and about one in
+  // eleven passes the check by luck. So a bare one counts when the message is nothing but health numbers, or when
+  // one of them has a health word close by. Then the rest of the list counts too.
+
+  const HEALTH_WORD = /\b(?:nhis?|(?:in|out)?patients?|health(?:care)?|hospitals?)\b/;
+
+  function healthWordNear(text, from, to) {
+    return HEALTH_WORD.test(nameWords(text.slice(Math.max(0, from - 60), to + 60)));
+  }
+
+  function onlyHealthNumbers(text) {
+    const rest = text.replace(NHI_BARE, (value) => (nhiValid(value) ? "" : value));
+    return !/[\p{L}\d]/u.test(rest);
+  }
+
+  function bareHealthNumbers(text) {
+    const found = bareIds(NHI_BARE, text, nhiValid);
+    if (!found.length || onlyHealthNumbers(text)) return found;
+    const near = [...text.matchAll(NHI_BARE)].some(
+      (match) => nhiValid(match[0]) && healthWordNear(text, match.index, match.index + match[0].length),
+    );
+    return near ? found : [];
+  }
+
+  // Under a column or key called "patient" or "hospital", only in capitals, the way they're written on their own.
+  function nhiInCapitals(value) {
+    return value === value.toUpperCase() && nhiValid(value);
+  }
+
   // ── IDs under a key or column name ────────────────
   // The IDs that only count after their label, also found under a CSV or table column of that name, or as the
   // value of a JSON, YAML or URL key named for them ("cpfNumber", "nr_pesel", "steuerIdNr"). The column or key
@@ -494,6 +525,8 @@
     [/\b(?:my ?number|individual number)\b|マイナンバー|個人番号/, MY_NUMBER_VALUE, myNumberValid],
     ...EU_IDS.map((kind) => [kind.key, kind.value, kind.ok, kind.acronym]),
     [/\bnip\b/, NIP_VALUE, nipValid, true],
+    [/\bnhi\b|\bnational health index\b/, NHI_SHAPE, nhiValid],
+    [HEALTH_WORD, NHI_SHAPE, nhiInCapitals],
   ].map(labelOnlyKind);
   const ID_NAME_WORDS = [
     String.raw`cpf|cnpj|pan|nir|insee|s[eé]cu|vitale|bsn|burgerservice|sofi|pesel`,
@@ -502,14 +535,19 @@
     String.raw`kennitala|nif|nipc|contribuinte|cnp|numeric|egn|егн|rodn|oib`,
     String.raw`amka|αμκα|afm|αφμ|svnr|vsnr|sv ?nr|rvnr|isikukood|asmens`,
     String.raw`emso|emšo|jmbg|taj|ad[oó] ?azonos|nip|주민|マイナンバー|個人番号`,
+    String.raw`nhi|patient|health|hospital`,
   ].join("|");
   const ID_NAME_HINT = new RegExp(ID_NAME_WORDS, "i");
   const ID_KEY_RE = /(?<![\p{L}\d_])["']?(\p{L}[\p{L}\d_.-]{0,40}?)["']?[ \t]*[:=][ \t]*["']?(?=[\dA-Za-z])/gu;
 
-  // "cpfNumber", "nr_pesel" or "Steuer-ID" as lowercase words: "cpf number", "nr pesel", "steuer id".
+  // "cpfNumber", "nr_pesel" or "Steuer-ID" as lowercase words: "cpf number", "nr pesel", "steuer id". "NHIValue" has
+  // no small letter to split after, so NHI comes off before a capitalized word. In one case, like "NHINUMBER", the
+  // word after it is named.
   function nameWords(name) {
     return name
       .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+      .replace(/(?<![\p{L}])NHI(?=[A-Z][a-z])/gu, "NHI ")
+      .replace(/(?<![\p{L}])(nhi)(?=(?:number|num|no|id|code)s?(?![\p{L}]))/giu, "$1 ")
       .replace(/[_.\-\s]+/g, " ")
       .trim()
       .toLowerCase();
@@ -667,7 +705,7 @@
       ...bareIds(PPS_BARE, text, ppsValid),
       ...valuesOf(IRD_LABELLED, text, irdValid),
       ...valuesOf(NHI_LABELLED, text, nhiValid),
-      ...bareIds(NHI_BARE, text, nhiValid),
+      ...bareHealthNumbers(text),
       ...valuesOf(CPF_LABELLED, text, cpfValid),
       ...bareIds(CPF_DOTTED, text, cpfValid),
       ...valuesOf(CNPJ_LABELLED, text, cnpjValid),
