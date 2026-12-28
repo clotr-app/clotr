@@ -1,0 +1,1 @@
+- Clotr no longer misses a card because its expiry date or security code sits right after it, as in "4111 1111 1111 1111 12/28". A card number with no spaces needs a word like "card" or "Visa" right before it, since an invoice number and a date look the same. Without such a word, a text about an order or an invoice stays quiet.
