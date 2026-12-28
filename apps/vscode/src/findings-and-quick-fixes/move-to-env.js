@@ -83,6 +83,14 @@ function moveToEnvFix({
 }) {
   // ---------- Move to .env ----------
 
+  // The projects whose loading note was shown in this window.
+  const saidToLoad = new Set();
+  function sayToLoad(root) {
+    if (saidToLoad.has(root)) return;
+    saidToLoad.add(root);
+    void vscode.window.showInformationMessage(t("moveToEnvLoad"));
+  }
+
   // Moves a quoted secret into the project's .env and leaves process.env.<NAME> in its place.
   async function moveToEnv(uri, occurrence) {
     const document = documentFor(uri);
@@ -119,6 +127,7 @@ function moveToEnvFix({
       analyze(document);
       findingEmitter.fire();
       updateStatus();
+      sayToLoad(root);
     } catch (_error) {
       await vscode.window.showWarningMessage(t("moveToEnvError"));
       return;

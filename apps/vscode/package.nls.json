@@ -56,6 +56,7 @@
   "guardRemoved": "Clotr Guard hooks were removed.",
   "guardMoved": "Clotr Guard moved since the last update. Set it up again?",
   "guardMovedAction": "Set it up again",
+  "moveToEnvLoad": "Your code now reads this from .env, so your app has to load that file. With Node.js 20.6 or later, node --env-file=.env does it. Code that runs in a browser can't read it this way.",
   "ignoreOne": "Ignore this occurrence",
   "addFingerprintToIgnore": "Add fingerprint to .clotrignore",
   "clotrIgnoreWriteError": "Clotr couldn't update .clotrignore safely.",

@@ -1473,6 +1473,32 @@ test("VS Code keeps each split ID with its own ignore fingerprint and file range
   }
 });
 
+test("Move to .env says once in each window that the app has to load .env itself", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-move-env-load-"));
+  try {
+    fs.writeFileSync(path.join(root, ".gitignore"), ".env\n");
+    const fake = fakeVscode([], {}, {}, root);
+    const doc = fake.mkDocument(path.join(root, "app.js"), `run("${KEY}", "${KEY.slice(0, -1)}P");`);
+    doc.languageId = "javascript";
+    fake.vscode.workspace.textDocuments.push(doc);
+    await activateExtension(fake);
+    for (let move = 0; move < 2; move += 1) {
+      const diagnostic = fake.entries.get(doc.uri.toString())[0];
+      const actions = fake.codeActionProviders[0].provider.provideCodeActions(doc, diagnostic.range, {
+        diagnostics: [diagnostic],
+      });
+      const action = actions.find((item) => item.title === "Move to .env");
+      await fake.commands.get(action.command.command)(...action.command.arguments);
+    }
+    assert.equal(doc.getText(), "run(process.env.CLOTR_AWS_ACCESS_KEY, process.env.CLOTR_AWS_ACCESS_KEY_2);");
+    assert.deepEqual(fake.vscode.window.messages, [
+      "Your code now reads this from .env, so your app has to load that file. With Node.js 20.6 or later, node --env-file=.env does it. Code that runs in a browser can't read it this way.",
+    ]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("VS Code refuses raw value lines and shows one command message", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-raw-ignore-"));
   fs.writeFileSync(path.join(root, ".clotrignore"), `value: ${KEY}\n`);
@@ -3992,13 +4018,15 @@ test("Move to .env offers to add .env to .gitignore when Git doesn't ignore it y
       await fake.commands.get(move.command.command)(...move.command.arguments);
       assert.equal(doc.getText(), "const token = process.env.CLOTR_AWS_ACCESS_KEY;");
       const gitignore = fs.readFileSync(path.join(root, ".gitignore"), "utf8");
+      // Apart from the line about loading .env, which comes either way.
+      const notes = fake.vscode.window.messageCalls.filter((call) => !call.message.includes("has to load"));
       if (ignored) {
-        assert.deepEqual(fake.vscode.window.messages, []);
+        assert.deepEqual(notes, []);
         assert.equal(gitignore, "node_modules/\n.env\n");
       } else {
-        assert.equal(fake.vscode.window.messageCalls.length, 1);
-        assert.match(fake.vscode.window.messageCalls[0].message, /\.env.*Git doesn't ignore/);
-        assert.deepEqual(fake.vscode.window.messageCalls[0].choices, ["Add it to .gitignore"]);
+        assert.equal(notes.length, 1);
+        assert.match(notes[0].message, /\.env.*Git doesn't ignore/);
+        assert.deepEqual(notes[0].choices, ["Add it to .gitignore"]);
         assert.equal(gitignore, "node_modules/\n.env\n");
       }
       assert.equal(JSON.stringify(fake.vscode.window.messages).includes(KEY), false);
