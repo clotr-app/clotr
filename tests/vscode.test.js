@@ -262,7 +262,7 @@ test("the VS Code README opens as a store page and keeps build steps behind a li
   // The packager points a relative link at the repository's root, which this folder isn't,
   // so the listing would get a dead link. Every link here is a full one.
   assert.doesNotMatch(readme, /\]\((?!https?:|#|mailto:)/);
-  assert.match(readme, /no network calls/);
+  assert.match(readme, /File checks run on this computer, and Clotr has no server or account\./);
   assert.match(readme, /without showing its value/);
   assert.match(readme, /\.clotrignore/);
   assert.match(readme, /salted fingerprint/);

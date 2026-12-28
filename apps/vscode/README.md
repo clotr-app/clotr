@@ -24,7 +24,7 @@ Clotr Guard adds hooks to supported assistants' setup files. After you set it up
 
 ## Local checks
 
-File checks run on this computer. The extension makes no network calls and needs no account. Diagnostics and clipboard results name the kind of finding without showing its value. Workspace state stores a random salt, skipped-file URIs, and whether Clotr showed the workspace secret-file note. Global state stores the one-time welcome choice and Guard update-prompt version. Neither state contains detected values. `.clotrignore` stores salted fingerprints only when you choose to ignore a value. These states stay in local storage and are not registered for Settings Sync; extension settings are machine-scoped.
+File checks run on this computer, and Clotr has no server or account. Diagnostics and clipboard results name the kind of finding without showing its value. Workspace state stores a random salt, skipped-file URIs, and whether Clotr showed the workspace secret-file note. Global state stores the one-time welcome choice and Guard update-prompt version. Neither state contains detected values. `.clotrignore` stores salted fingerprints only when you choose to ignore a value. These states stay in local storage and are not registered for Settings Sync; extension settings are machine-scoped.
 
 To check this yourself, disconnect from the network, install Clotr, then choose **Try it**. The warning still appears. You can inspect the extension source and its network rules in the [Clotr repository](https://github.com/clotr-app/clotr).
 
