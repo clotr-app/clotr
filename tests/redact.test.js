@@ -384,3 +384,59 @@ test("Keep just the town: a lettered suite, unit or apartment part isn't taken f
   assert.equal(town("I live at 12 Oak St, Flat Rock, MI 48134"), "I live at Flat Rock");
   assert.equal(town("I live at Flat 3, 12 Oak Street, London SW1A 1AA"), "I live at London");
 });
+
+// Each row is a text, and the part of the detail that used to stay in the covered copy.
+const COVERED_WHOLE = {
+  "a card code joined to its label, with the same digits elsewhere": ["CVV2123, room 123", "123"],
+  "a card code joined to CVC2": ["cvc2456 and id: 456", "456"],
+  "a street with an accent, again in a link": [
+    "Vivo en Calle Alcalá 12, https://maps.google.com/?q=Calle+Alcal%C3%A1+12",
+    "Alcal%C3%A1",
+  ],
+  "a phone, again in its WhatsApp link": ["My number is 9876543210, https://wa.me/919876543210", "9876543210"],
+  "a spaced phone, again in its WhatsApp link": ["Mi número es 612 345 678, https://wa.me/34612345678", "612345678"],
+  "a CSV password with a quote in it": ['name,username,password\nx,sam,"kT7""vQ9!mZ2x"\n', "vQ9"],
+  "a password told with an exclamation mark, then without": [
+    "my password is Harbor2031xq! I typed Harbor2031xq three times",
+    "Harbor2031xq",
+  ],
+};
+for (const [name, [text, rest]] of Object.entries(COVERED_WHOLE)) {
+  test(`Hide it covers the whole detail: ${name}`, () => {
+    const out = redact(text, detect(text));
+    assert.ok(!out.includes(rest), `${rest} is still in ${out}`);
+    assert.deepEqual(detect(out), [], `a second check of ${out}`);
+  });
+}
+
+test("Hide it covers every copy it covered before a value was also found in another form", () => {
+  const hidden = (text) => redact(text, detect(text));
+  // The ID and the birth date are found with the same words as before, so what you saved still matches.
+  const first = (text) => detect(text).flatMap(({ matches }) => matches)[0];
+  assert.equal(first("Member ID 1234 5678 9012"), "1234");
+  assert.equal(first("DOB 14 Mar 88"), "14 Mar");
+  // A code joined to its label doesn't count as a copy on its own, so the other joined copies go as before.
+  assert.equal(hidden("pin2202 CVV2202"), "pin2[REDACTED CARD SECURITY CODE] CVV2[REDACTED CARD SECURITY CODE]");
+});
+
+test("Hide it leaves the text around a detail alone", () => {
+  const hidden = (text) => redact(text, detect(text));
+  assert.equal(hidden("CVV2 is 123, order #12345"), "CVV2 is [REDACTED CARD SECURITY CODE], order #12345");
+  // A password without its "!" is covered only where it stands alone, not inside a longer word.
+  const longer = "Garden1234, garden_Garden123, Garden123_old, Garden123-b and x.Garden123";
+  assert.equal(
+    hidden(`my password is Garden123! not ${longer}. I typed Garden123.`),
+    `my password is [REDACTED PASSWORD OR SECRET] not ${longer}. I typed [REDACTED PASSWORD OR SECRET].`,
+  );
+  // Someone else's WhatsApp link isn't taken for the number above it.
+  const links = [{ id: "phone_number", name: "Phone number", matches: ["9876543210"] }];
+  assert.equal(
+    redact("9876543210, theirs is https://wa.me/14155550132", links),
+    "[REDACTED PHONE NUMBER], theirs is https://wa.me/14155550132",
+  );
+  // An emoji written as escapes is two units long, and what comes after it is still covered in the right place.
+  assert.equal(
+    hidden("password: Harbor2031xq then ?a=%F0%9F%98%80&p=Harbor2031%78q&z=1"),
+    "password: [REDACTED PASSWORD OR SECRET] then ?a=%F0%9F%98%80&p=[REDACTED PASSWORD OR SECRET]&z=1",
+  );
+});
