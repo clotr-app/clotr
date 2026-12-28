@@ -66,7 +66,7 @@ Run the setup line for each tool you use.
 
 Out of the box Guard stops passwords, keys and card numbers. Phone numbers, street addresses, birth dates and Social Security numbers go through unless you add `--personal-details` to the setup line. Guard can't spot names, and it lets email addresses through unless you also add `--min-severity low` when you set up an assistant. The Git check doesn't take that option. The shell command check is a preview too. Cursor became Grok Build on 30 November, and Guard hasn't been tested under the new name yet.
 
-Guard also comes with an MCP server, `clotr-mcp`, so an assistant can ask Clotr to check or clean some text itself. It only checks when the assistant calls it, and `clotr-mcp --print-config claude` prints the settings to paste in. Both run on your computer and make no network calls.
+Guard also comes with an MCP server, `clotr-mcp`, so an assistant can ask Clotr to check or clean some text itself. It only checks when the assistant calls it, and `clotr-mcp --print-config claude` prints the settings to paste in. Both run on your computer, and Clotr has no server or account.
 
 Guard is made for the accidental leaks that happen in normal work, and [its README](https://github.com/clotr-app/clotr/tree/main/apps/guard#readme) lists what it can't catch.
 

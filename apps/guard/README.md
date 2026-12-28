@@ -12,15 +12,14 @@ Clotr Guard supports Claude Code, Cursor, Gemini CLI and Codex CLI. Its Cline ho
 In Antigravity it checks file reads, an MCP server's file reads and terminal commands.
 Cursor became Grok Build on 30 November 2026, and Guard hasn't been tested there yet. Windsurf became Devin Desktop,
 whose docs name other hook files than the ones Guard writes, so don't count on Guard's Windsurf hooks there.
-Its checks run on your computer. Clotr Guard makes no network calls or sends text to a Clotr server. A prompt that the
-assistant is allowed to send still goes to that assistant's AI service as usual. Guard needs Node.js 20 or newer.
+Its checks run on your computer, and Clotr has no server to send your text to. A prompt that the assistant is allowed
+to send still goes to that assistant's AI service as usual. Guard needs Node.js 20 or newer.
 
 ## Runs locally
 
 Guard, including `clotr-mcp`, runs as a local child process and talks to your AI client over stdio (standard input
 and output). Prompt hooks keep salted fingerprints of findings for two minutes so you can resend a paused prompt.
-They never store prompt text. The MCP server makes no network calls; in MCP, "server" means the process that offers
-tools.
+They never store prompt text. In MCP, "server" means the process that offers tools.
 
 ## Stable and preview
 
@@ -42,7 +41,7 @@ are tested as well, but they may still change, and the reasons are under the tab
 | `check`, `commit-check` and the Git pre-commit hook | Stable | [guard.test.js][guard-tests] |
 | `clotr-mcp` (or `clotr-guard mcp`) and its three tools | Preview | [mcp.test.js][mcp-tests] |
 | The assistant skill | Preview | [guard.test.js][guard-tests] |
-| No network calls | Stable | [rules.test.js][rules-tests] |
+| No web request code in Guard's JavaScript | Stable | [rules.test.js][rules-tests] |
 
 The shell check is a preview because it knows the usual ways to print a file or the environment, and a command it
 doesn't know can still print one. `clotr-mcp` runs only when the assistant decides to call it, and its tools may change as assistants use them. The
