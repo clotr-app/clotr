@@ -30,8 +30,8 @@ the newest one from Releases.
 1. I reply within 7 days to say I've got it, and ask anything I need to reproduce it.
 2. I reproduce it on the newest release and decide how serious it is, mainly whether it could expose what someone
    typed, and I tell you what I found.
-3. I write a test that fails because of the problem, then the fix, in a private fork attached to the advisory, so
-   nothing about it is public before the fix is.
+3. I write a test that fails because of the problem, then the fix, in a private repository, so nothing about it is
+   public before the fix is.
 4. The fix ships in a release to GitHub and all three stores, on its own and straight away when it's serious.
 5. I publish the advisory with the affected and fixed versions, ask GitHub for a CVE when it warrants one, and credit
    you unless you'd rather stay anonymous. The release notes point to it.
