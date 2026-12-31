@@ -3650,16 +3650,13 @@ test("Guard documents exact fingerprints and local repeat state without promisin
     flatReadme,
     /internal error while checking a prompt, a file read or an MCP tool call, Guard lets it through/,
   );
-  // The public CONTRIBUTING.md keeps the earlier wording until the next public release changes it.
+  // CONTRIBUTING.md gives the same answers in fewer words.
   const flatContributing = contributing.replace(/\s+/g, " ");
   assert.match(
     flatContributing,
-    /internal error while checking a prompt, a file read or a tool call to a connected server, Guard lets it through with a visible note/,
+    /internal error while checking a prompt or a shell command, Guard stops it and says so\. A file read or a tool call to a connected server is put to the person, or stopped where the assistant can't ask\. A check that doesn't finish in time is treated the same way\./,
   );
-  assert.match(
-    flatContributing,
-    /A shell command is stopped instead: when its check hits an internal error or doesn't finish in time, the message says which, and a hook that crashes once it has started stops it as a check that didn't finish\./,
-  );
+  assert.doesNotMatch(flatContributing, /Guard lets it through/);
   for (const [file, text] of [
     ["apps/guard/README.md", readme],
     ["public/CONTRIBUTING.md", contributing],

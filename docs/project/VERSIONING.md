@@ -29,4 +29,4 @@ My ambition and learning are finally coming together, and as such I'm changing r
 
 ## Builds between releases
 
-Development builds add a fourth number (1.2.0.3) now, so testers can tell one build from the next. They are never tagged, published or sent to a store; their notes collect under "Unreleased" at the top of the product's changelog until the release.
+Development builds add a fourth number (1.2.0.3) now, so testers can tell one build from the next. They are never tagged, published or sent to a store; their notes collect in `changes/<product>/` until the release moves them into the product's changelog.
