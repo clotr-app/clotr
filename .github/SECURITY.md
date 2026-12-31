@@ -11,8 +11,8 @@ Clotr handles the most sensitive thing people type: what they almost sent. Its d
 - Releases are reproducible. `npm run package` rebuilds any release byte for byte, so you can compare it with the
   published SHA-256.
 
-The full review, with every issue found and fixed and the accepted limits, is in
-[docs/security-review.md](../docs/security-review.md).
+The security reviews on record, with what they found and the accepted limits, are in
+[docs/security-review.md](../docs/security-review.md). It also says which releases have no review on record.
 
 ## Reporting a vulnerability
 Please don't open a public issue for a security problem. Use GitHub's

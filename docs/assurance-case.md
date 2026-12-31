@@ -84,6 +84,6 @@ The checklist is Saltzer and Schroeder's.
 Clotr can't defend against a compromised computer or browser, which can read what's typed without it, or see an AI
 assistant that sends your data on by itself, outside any chat box. Of the limits in SECURITY.md and
 security-review.md's "Accepted limits", the biggest is that a hostile AI site can defeat Clotr on its own pages,
-though it learns nothing it wasn't already about to receive. Releases that change what Clotr reads or stores get a
-security review first, recorded in security-review.md. In between, the full test suite runs on every pull request,
-and CodeQL and OpenSSF Scorecard scan the public repo.
+though it learns nothing it wasn't already about to receive. The security reviews on record are in security-review.md,
+which also says which releases have none. The full test suite runs on every pull request, and CodeQL and OpenSSF
+Scorecard scan the public repo.
