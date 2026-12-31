@@ -2,12 +2,12 @@
 
 Clotr MCP is a local server an AI tool can call to check or clean text. It runs only when the tool calls it, so it's
 not an automatic send guard. The text is already in that tool, so Clotr MCP cannot keep it from the tool's own AI service.
-It returns kinds and masked forms, and saves no copy of the text.
+It returns kinds and masked forms, and writes no scanned text to disk.
 
 ## Runs locally
 
 Clotr MCP runs locally as a child process and talks to your AI client over stdio (standard input and output). It
-stores no scanned text, and Clotr has no server to send it to. In MCP, "server" means the process that offers tools.
+can keep the last text it scanned, with what it found, in memory until the next one or until it stops. Clotr has no server to send it to. In MCP, "server" means the process that offers tools.
 
 The `clotr-mcp` command ships with Clotr Guard and uses Guard's engine and secret-file rules. It implements MCP
 2026-07-28 and accepts the older `initialize` handshake for existing clients.
@@ -22,7 +22,7 @@ forms. Credentials stay checked, while personal details are left out unless `inc
 text is capped at 64 KiB per call.
 
 The MCP server does not read `.clotrignore` and has no ignore option. Each submitted text is checked as sent. It keeps
-no salt or finding state.
+no ignore salt or persistent finding history.
 
 `is_secret_file` checks a path with Guard's secret-file rules. It does not read the file.
 
