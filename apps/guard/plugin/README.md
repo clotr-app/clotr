@@ -13,6 +13,11 @@ warm the cache once:
 npx -y clotr-guard@0.1.7 --version
 ```
 
+The hook starts npx in your home folder. npx looks in the folder it starts in first, so in your project it could run a
+copy of Guard the project brought along, or ask the registry the project's `.npmrc` names. Run the line above from
+your home folder for the same reason. If your home folder is itself the project, that can still happen. A copy of the
+same Guard version installed in your home folder is used in place of a download.
+
 To try it from a clone, start Claude Code with `claude --plugin-dir apps/guard/plugin`.
 
 The plugin has the prompt check only. `clotr-guard setup claude` adds the file-read, Bash and MCP tool-call checks as

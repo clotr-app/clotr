@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated 2026-12-24, for Clotr 1.6.7, Clotr Guard 0.1.7 and Clotr for Windows 1.6.6.
+Last updated 2026-12-28, for Clotr 1.6.7, Clotr Guard 0.1.7 and Clotr for Windows 1.6.6.
 
 Clotr checks what you type into AI chats on your computer and warns you before a private detail goes out. Clotr does
 not store the text you type or the files it checks. If you choose to send a message, the AI service gets it as usual;
@@ -134,15 +134,16 @@ who can read the file and tries every possibility.
 
 ### What it sends
 
-Guard's own code makes no network calls, and Clotr has no server. A prompt or file that goes through still reaches your
-assistant's AI service as usual. When Guard stops something, your assistant can be told what kind of thing it was, and
-never its full value. It can also be told the full path of the file it was stopped from reading or searching. So your
-computer's username, or a personal detail in a file name, can reach the assistant that way. If your assistant asks
-Clotr's MCP server to check or clean some text, it gets the answer back.
+Guard checks your prompts and files on your computer, and Clotr has no server. A prompt or file that goes through still
+reaches your assistant's AI service as usual. When Guard stops something, your assistant can be told what kind of thing
+it was, and never its full value. It can also be told the full path of the file it was stopped from reading or
+searching. So your computer's username, or a personal detail in a file name, can reach the assistant that way. If your
+assistant asks Clotr's MCP server to check or clean some text, it gets the answer back.
 
-npm is separate. Installing Guard downloads it from npm. Guard's plugin for Claude Code starts it through `npx`, which can
-contact npm each time a prompt is checked. The same goes for the MCP server if you set it up through `npx`. npm sees a
-request for the package, and nothing from your prompt is in it.
+npm is separate. Installing Guard downloads it from npm. Guard's plugin for Claude Code starts it through `npx` in your
+home folder, and `npx` can contact npm each time a prompt is checked. An MCP server that starts through `npx` can do the
+same. npm, or another registry your npm settings name, sees a request for the package, and nothing from your prompt is
+in it.
 
 ## Clotr for Windows
 

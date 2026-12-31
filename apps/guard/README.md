@@ -12,15 +12,14 @@ Clotr Guard supports Claude Code, Cursor, Gemini CLI and Codex CLI. Its Cline ho
 In Antigravity it checks file reads, an MCP server's file reads and terminal commands.
 Cursor became Grok Build on 30 November 2026, and Guard hasn't been tested there yet. Windsurf became Devin Desktop,
 whose docs name other hook files than the ones Guard writes, so don't count on Guard's Windsurf hooks there.
-Its checks run on your computer. Clotr Guard makes no network calls or sends text to a Clotr server. A prompt that the
-assistant is allowed to send still goes to that assistant's AI service as usual. Guard needs Node.js 20 or newer.
+Its checks run on your computer, and Clotr has no server to send your text to. A prompt that the assistant is allowed
+to send still goes to that assistant's AI service as usual. Guard needs Node.js 20 or newer.
 
 ## Runs locally
 
 Guard, including `clotr-mcp`, runs as a local child process and talks to your AI client over stdio (standard input
 and output). Prompt hooks keep salted fingerprints of findings for two minutes so you can resend a paused prompt.
-They never store prompt text. The MCP server makes no network calls; in MCP, "server" means the process that offers
-tools.
+They never store prompt text. In MCP, "server" means the process that offers tools.
 
 ## Stable and preview
 
@@ -42,7 +41,7 @@ are tested as well, but they may still change, and the reasons are under the tab
 | `check`, `commit-check` and the Git pre-commit hook | Stable | [guard.test.js][guard-tests] |
 | `clotr-mcp` (or `clotr-guard mcp`) and its three tools | Preview | [mcp.test.js][mcp-tests] |
 | The assistant skill | Preview | [guard.test.js][guard-tests] |
-| No network calls | Stable | [rules.test.js][rules-tests] |
+| No web request code in Guard's JavaScript | Stable | [rules.test.js][rules-tests] |
 
 The shell check is a preview because it knows the usual ways to print a file or the environment, and a command it
 doesn't know can still print one. `clotr-mcp` runs only when the assistant decides to call it, and its tools may change as assistants use them. The
@@ -64,7 +63,7 @@ npm install -g clotr-guard
 ```
 
 Hook setup and `clotr-mcp --print-config` stop when run through npx, and tell you to install Guard globally first.
-The MCP server is the one part that runs straight from npx, as `npx -y clotr-guard mcp`.
+Start the MCP server from the installed copy too (see [Add Clotr MCP to an assistant](#add-clotr-mcp-to-an-assistant)).
 
 ## Install from a clone
 
@@ -107,19 +106,14 @@ tool's own MCP settings, and `clotr-guard remove <tool> --mcp` takes both out ag
 gemini, codex, windsurf, cline and antigravity. Cline on Windows gets the server only, since its hooks don't run
 there. Antigravity gets its hooks and the server. Codex gets the same block `--print-config codex` prints, added at the end of
 `~/.codex/config.toml`. Claude Code's server goes in `~/.claude.json`, which gets no backup copy because it holds your
-account details, so Guard changes the `clotr` key and nothing else. A `clotr` server you wrote yourself, like the npx
-one below, stays as it is. Add `--json` to setup or remove to get the answer as JSON.
+account details, so Guard changes the `clotr` key and nothing else. A `clotr` server you wrote yourself stays as
+it is. Add `--json` to setup or remove to get the answer as JSON.
 
-To skip the global install, point the assistant at npx instead, and npm downloads Guard into its cache the first time
-the server starts:
-
-```json
-{
-  "mcpServers": {
-    "clotr": { "command": "npx", "args": ["-y", "clotr-guard", "mcp"] }
-  }
-}
-```
+Earlier versions of this page also showed `npx -y clotr-guard mcp`. If your assistant starts the server that way,
+install Guard globally and run `clotr-mcp --print-config claude`, with your assistant's name in place of `claude`, for
+the snippet to use in its place. Most assistants start a server in the project you have open, and npx looks there first,
+so a project could bring its own program named `clotr-guard` or name its own npm registry, and that program would get the
+text you wanted checked.
 
 The server runs on this computer over standard input and output. It checks only when the assistant calls it and
 returns finding kinds and masked forms. `include_personal_details` adds personal details to `check_text` and

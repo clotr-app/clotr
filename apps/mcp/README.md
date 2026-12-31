@@ -2,12 +2,12 @@
 
 Clotr MCP is a local server an AI tool can call to check or clean text. It runs only when the tool calls it, so it's
 not an automatic send guard. The text is already in that tool, so Clotr MCP cannot keep it from the tool's own AI service.
-It returns kinds and masked forms, and makes no network requests or saved copy of the text.
+It returns kinds and masked forms, and saves no copy of the text.
 
 ## Runs locally
 
 Clotr MCP runs locally as a child process and talks to your AI client over stdio (standard input and output). It
-makes no network calls and stores no scanned text. In MCP, "server" means the process that offers tools.
+stores no scanned text, and Clotr has no server to send it to. In MCP, "server" means the process that offers tools.
 
 The `clotr-mcp` command ships with Clotr Guard and uses Guard's engine and secret-file rules. It implements MCP
 2026-07-28 and accepts the older `initialize` handshake for existing clients.

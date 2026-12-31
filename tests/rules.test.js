@@ -2919,7 +2919,7 @@ test("Clotr Guard has no network calls in its JavaScript", () => {
       const file = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (entry.name !== "dist") visit(file);
-      } else if (entry.isFile() && entry.name.endsWith(".js")) files.push(file);
+      } else if (entry.isFile() && /\.c?js$/.test(entry.name)) files.push(file);
     }
   };
   visit(root);
