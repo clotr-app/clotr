@@ -1,7 +1,7 @@
 # What's next for Clotr
 
 This is what I plan to work on through October 2027, and what Clotr won't turn into. The order can change, and things
-can slip, since one student builds all of it. A release comes when its fixes are done and
+can slip, since one student runs all of it. A release comes when its fixes are done and
 reviewed, as [VERSIONING.md](project/VERSIONING.md) describes, and each one's notes go in [CHANGELOG.md](../CHANGELOG.md).
 
 ## What I'm working on
