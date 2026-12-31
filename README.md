@@ -9,7 +9,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/readme/clotr-header-dark.svg">
-  <img src="docs/brand/readme/clotr-header-light.svg" width="812" alt="Clotr. Helps keep your secrets and private data from leaking to AI. Free, runs on your device, for coding assistants and AI chats. Veteran owned.">
+  <img src="docs/brand/readme/clotr-header-light.svg" width="812" alt="Clotr. Helps keep your secrets and private data from leaking to AI. Free, runs on your device, for coding assistants and AI chats.">
 </picture>
 
 <picture>
