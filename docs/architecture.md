@@ -1,7 +1,8 @@
-# How Clotr is put together
+# How the browser extension is put together
 
-This is for contributors who want to know where things live, how the parts talk to each other, and what gets
-stored. Security findings are in [security-review.md](security-review.md).
+This is for contributors who want to know where things live in the extension, how its parts talk to each other, and what
+gets stored. How the engine reaches Guard and the editor plugins is in [how-clotr-is-built.md](how-clotr-is-built.md).
+Security findings are in [security-review.md](security-review.md).
 
 ## The extension (`extension/`, the folder you load unpacked)
 
@@ -105,7 +106,8 @@ since Firefox can take a few seconds to wake a background worker it had suspende
   `clotr-pages/warn-less/warn-less.js`'s "Warn you less on every site?" page, exists because a chat page could otherwise
   restyle or cover a warning and steer a click onto a looser response: the background holds the choice
   (`askOnClotrPage`) and only a yes typed on this separate page actually applies it.
-- Once its feature is switched on (it's off in this build), the popup asks for optional `nativeMessaging` when you click Connect, and the browser talks only to the Windows app's pinned host.
+- `one-clotr/` was the link to Clotr for Windows, which isn't developed anymore. It's off in every build and the shipped
+  package leaves it out, so nothing asks for the optional `nativeMessaging` permission.
 - `_locales/` holds the Spanish strings; pages mark text with `data-i18n` and keep the English readable in the HTML.
 - `icons/` is generated from the brand tile in `tools/brand.js`. The README image, social card and store pictures
   come from that same tile.

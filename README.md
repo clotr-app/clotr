@@ -92,10 +92,27 @@ Clotr also has a [VS Code extension](https://marketplace.visualstudio.com/items?
 
 Clotr spots private details with plain pattern matching that anyone can read in `extension/engine/`. Guard and the extension share it. The checks run on your device, without asking an AI service to do them. The extension reads what you type into the chat box and keeps a short record in this browser profile: the kind of thing it found, the site, your choice, and a scrambled code so it can tell when the same thing comes up again, without storing what it was. Clotr has no server or account. If you choose to send a message, the AI service gets it as usual. Every change to the extension goes through a test that looks for network calls. You can see, export or delete that record in Clotr's Settings. The full details are in [PRIVACY.md](PRIVACY.md), and how well it does on my test set is on [clotr.app](https://clotr.app/how-it-works.html#results-title).
 
+## How it's built
+
+Every Clotr product runs the same engine. A miss or a false alarm gets fixed there first, then each product picks it up in its own release.
+
+```mermaid
+flowchart LR
+    rule["A rule and its test"] --> engine["Clotr engine"]
+    engine --> guard["Clotr Guard, with the MCP server inside"]
+    engine --> browsers["Clotr for browsers"]
+    engine --> vscode["Clotr for VS Code"]
+    engine --> jetbrains["Clotr for JetBrains IDEs"]
+```
+
+Each finished change gets a review, and I decide what gets merged and what ships. [How Clotr is built](docs/how-clotr-is-built.md) follows a real fix from the engine into three products, and shows the two sign-off lines to look for in the commits.
+
 ## Permissions
 
-The install screen shows these as plain-language warnings. Here's what each one is actually for, and what it never
-does.
+The install screen shows these as plain-language warnings. Open the table to see what each one is actually for, and what it never does.
+
+<details>
+<summary>What each browser permission is for</summary>
 
 | Permission | What Clotr uses it for | What it never does |
 | --- | --- | --- |
@@ -109,9 +126,11 @@ does.
 | `management` (optional, not asked for yet) | Held for a feature that isn't switched on yet. | Do anything in this build. Nothing asks you for it until that feature ships. |
 | Any other site (optional `https://*/*`) | Asked for only when you choose to add a site yourself, one at a time from Settings, or all at once with the "Everywhere I type" switch, which stays off until you turn it on. | Get granted when you install Clotr, or reach a site on its own. |
 
+</details>
+
 ## Free, and staying that way
 
-Clotr is free for everyone. Its checks run on your device, and it keeps settings and a short history there; it has no account or Clotr server collecting them. Anything people contribute stays free and open under the same license, and I keep none of the rights to relicense it. If I ever charge for something, it's my own time or a separate tool I wrote myself, never Clotr itself or anyone's code but mine. The promises, and how the project is funded, are in [COMMITMENTS.md](docs/project/COMMITMENTS.md).
+Clotr is free for everyone. Its checks run on your device, and it keeps settings and a short history there; it has no account or Clotr server collecting them. Anything people contribute stays free and open under the same license, and I keep none of the rights to relicense it. If I ever charge for something, it's my own time or a separate tool, never Clotr itself or code someone contributed. The promises, and how the project is funded, are in [COMMITMENTS.md](docs/project/COMMITMENTS.md).
 
 ## Found a problem?
 
@@ -119,13 +138,13 @@ Open an issue for a false alarm, something it missed, or a bug. Please describe 
 
 ## Want to help?
 
-I'm the only maintainer, so replies can take a couple days but a first pull request, a missing AI site, or a false alarm with a test is always welcome. You keep your copyright and you sign off each commit; [CONTRIBUTING.md](CONTRIBUTING.md) shows how and lists good first things to try.
+I'm the only maintainer, so replies can take a couple days but a first pull request, a missing AI site, or a false alarm with a test is always welcome. You keep your copyright and you sign off each commit; [CONTRIBUTING.md](CONTRIBUTING.md) shows how and lists good first things to try. If an AI tool is doing the work, have it read [AGENTS.md](AGENTS.md) first.
 
 Using Clotr at work? Adding your team to [ADOPTERS.md](docs/project/ADOPTERS.md) helps more than you'd think.
 
 ## Building it
 
-`npm install`, then `npm test` and `npm run lint`. `npm run test:e2e` drives a real browser with the extension loaded, and `npm run package` builds the release zip. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest, [docs/architecture.md](docs/architecture.md) shows how the parts fit together, and [docs/project/VERSIONING.md](docs/project/VERSIONING.md) explains the version numbers.
+`npm install`, then `npm test` and `npm run lint`. `npm run test:e2e` drives a real browser with the extension loaded, and `npm run package` builds the release zip. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest, [docs/architecture.md](docs/architecture.md) shows how the extension's parts fit together, and [docs/project/VERSIONING.md](docs/project/VERSIONING.md) explains the version numbers.
 
 ## License
 

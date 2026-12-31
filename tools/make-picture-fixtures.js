@@ -1,7 +1,7 @@
 // Builds the picture fixtures the tests use, not part of the extension itself. Each one is a small picture built
 // byte by byte, some carrying a GPS location the way a camera or phone would save it, and some deliberately broken
 // so I can check that a bad file never stalls the chat. Every location is a public landmark, never a real address,
-// and nothing here is an actual photo or ID. tests/pictures.test.js and the browser checks PIC5 to PIC8 and PIC13
+// and nothing here is an actual photo or ID. tests/attached-pictures.test.js and the browser checks PIC5 to PIC8 and PIC13
 // build what they need straight from the functions below, so none of these files get committed.
 //
 // Usage: node tools/make-picture-fixtures.js [folder] writes every fixture to that folder, or to
