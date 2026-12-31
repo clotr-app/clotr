@@ -3,8 +3,10 @@
 Clotr Guard checks prompts and file reads through hooks for supported AI coding assistants. You can also check a text
 file yourself or set up the Git pre-commit check. It uses the same on-device engine as Clotr's other apps. A clean
 prompt passes. Medium and high findings pause that prompt and show their kind. Low findings pass with one short note in
-the assistant's window. The default lets email addresses, license plates, gamer tags and share links through. Send the
-same prompt again in the same session within two minutes to send it anyway. A hook event with no session id counts in any session of that assistant. A new finding pauses it again.
+the assistant's window. The default lets email addresses, license plates, gamer tags and share links through. To
+send a paused prompt anyway, send it again in the same session. For two minutes after the warning, another prompt in
+that session goes through if it has the same blocking findings, and a new finding pauses it again. A hook event with no
+session id counts in any session of that assistant.
 
 Guard is a seatbelt, not a vault. It stops the accidental reads of your secrets that happen in normal work. Reads crafted to dodge it are tracked as hardening.
 
@@ -218,10 +220,10 @@ there's none, setup stops and says so. Other project settings files are `.claude
 `.cursor/hooks.json`, `.gemini/settings.json` and `.codex/hooks.json` in the current directory.
 
 Prompt, file-read, shell, MCP tool and commit checks leave personal details out by default while credentials stay
-checked. Personal details are the kinds the engine groups as personal, such as names, email addresses, phone numbers,
+checked. Personal details are the kinds the engine groups as personal, such as email addresses, phone numbers,
 street addresses, national ID and passport numbers, and dates of birth. Card numbers, card security codes, gift-card
 codes and bank account numbers sit in that group too, but they're money, so Guard always checks them like a
-credential. Add `--personal-details` to Guard hook setup or `commit-check` to include the rest. An internal network
+credential. Guard can't spot people's names. Add `--personal-details` to Guard hook setup or `commit-check` to include the rest. An internal network
 address or host name
 counts as a personal detail here. With the option on, Guard names it in a short line but lets the prompt, read or
 commit through, since telling an assistant about your own server is ordinary work.
