@@ -247,12 +247,12 @@ test("VS Code is 0.3.5 and its README leaves version numbers to the extension li
   assert.doesNotMatch(readme, /engine \d+\.\d+\.\d+/i);
 });
 
-test("the VS Code README reads as a store page in the first person and keeps build steps behind a link", () => {
+test("the VS Code README opens as a store page and keeps build steps behind a link", () => {
   const readme = fs.readFileSync(path.join(APP, "README.md"), "utf8");
   const expectedOpening = [
     "# Clotr for VS Code-compatible editors",
     "",
-    "I built Clotr for people who code with AI assistants in VS Code, Cursor, Windsurf and VSCodium. It underlines API keys, tokens and passwords in the files you have open, so you know they're there before they end up in a prompt. It names the kind of credential and never shows the value.",
+    "Clotr for VS Code is for people who code with AI assistants in VS Code, Cursor, Windsurf and VSCodium. It underlines API keys, tokens and passwords in the files you have open, so you know they're there before they end up in a prompt. It names the kind of credential and never shows the value.",
     "",
     "Clotr Guard, which you can set up from the extension, goes further: it checks your prompts before they're sent and stops supported assistants from reading secret files such as `.env`.",
     "",

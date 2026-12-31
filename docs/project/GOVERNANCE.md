@@ -1,7 +1,9 @@
 # How Clotr is run
 
-Clotr is a one-person project. I'm Alex, BilliamBaSH on GitHub, a student who builds it in my own time, and I make
+Clotr is a one-person project. I'm Alex, BilliamBaSH on GitHub, a student who runs it in my own time, and I make
 the final call on what goes in, what ships and when.
+
+[How Clotr is built](../how-clotr-is-built.md) shows how a change gets reviewed and reaches each product.
 
 ## How decisions get made
 

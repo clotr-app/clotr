@@ -3,8 +3,8 @@
 // It is the extension's own files, byte for byte, in the content scripts' order, between what a bare engine lacks
 // (apps/engine/host-shim.js) and the app's way in (apps/engine/host.js, ClotrHost); no page, no browser call.
 // A header names the engine's version and each part's SHA-256. Each app's build writes it; it is never edited by hand
-// or committed (dist/ is ignored). A bundle written here that falls behind the files fails npm test
-// (tests/engine/host.test.js), naming this command.
+// or committed (dist/ is ignored). A Guard bundle that falls behind the files fails npm test
+// (tests/guard.test.js).
 // Usage: node tools/engine-bundle.js               → apps/engine/dist/clotr-engine.js
 //        node tools/engine-bundle.js --out <file>  e.g. into an app's build folder (that file only)
 "use strict";

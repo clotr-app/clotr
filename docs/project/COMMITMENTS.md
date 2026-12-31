@@ -16,7 +16,7 @@ I'm a solo developer and I pay for Clotr out of pocket. I'd like it to help pay 
 I may charge for:
 
 - My own time and know-how: helping a small office get set up, privacy check-ups, training and support.
-- Separate tools and services I write myself, with no outside code in them, that sit on top of Clotr and talk to it through a documented and public  interface.
+- Separate tools and services, with no outside code in them, that sit on top of Clotr and talk to it through a documented and public  interface.
 
 Donations and sponsorships are gifts, not sales.
 
@@ -29,7 +29,7 @@ Donations and sponsorships are gifts, not sales.
 
 ## 4. The paid tools stay separate
 
-The team and developer tools I sell live apart from Clotr's free code, and are written only by me, with no outside contributions. They don't copy Clotr's code. They only work with it through its public interface, so the free tools stay checkable for network code and for every promise above.
+The team and developer tools I sell live apart from Clotr's free code, and have no outside contributions in them. They don't copy Clotr's code. They only work with it through its public interface, so the free tools stay checkable for network code and for every promise above.
 
 ## 5. The name and the logo
 

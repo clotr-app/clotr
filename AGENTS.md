@@ -23,14 +23,15 @@ So a change to what gets found starts in the engine, on its own branch. Once it'
 its own branch and its own pull request, which links the engine's. That order is what the history should show. Fix a
 problem in the lowest part that has it, and don't patch the same miss in four products.
 
-[docs/architecture.md](docs/architecture.md) explains how the parts fit together. Read it before you touch storage,
-messages or the order the content scripts load in.
+[docs/how-clotr-is-built.md](docs/how-clotr-is-built.md) follows one real fix from the engine into three products.
+[docs/architecture.md](docs/architecture.md) explains the browser extension. Read it before you touch storage, messages or
+the order the content scripts load in.
 
 ## Rules for the code
 
 `npm test` checks many of these, and a change that breaks one isn't merged.
 
-- The extension makes no network requests, and Guard's checks don't either.
+- The extension makes no network requests, and Guard's JavaScript has no web request code.
 - What someone typed is never stored, logged or shown in full. Log the kind of thing found, never the value.
 - The extension warns and offers edits. If it hits an error of its own, the message goes through.
 - A new AI site goes in `extension/ai-sites.json` with its exact address, and then `npm run sites`. Ordinary sites are
@@ -93,8 +94,16 @@ adding a sign-off later would mean settling the same conflict again.
 
 ## Sign-offs
 
-The history should show who wrote a change and who checked it. A draft has only the `Worker` line. By the time it's ready
-to merge, every commit and the pull request's text end with these two, in Eastern time.
+The history should show who wrote a change and who checked it.
+
+| Name | What it is |
+| --- | --- |
+| `clotr-builder` | The project's GitHub app. AI workers commit and open pull requests through it, and the model that did the work is in brackets |
+| Lead Reviewer | A second AI that reads the finished branch. It never signs its own work |
+| Astra | The Lead Reviewer right now, a model from OpenAI |
+
+A draft has only the `Worker` line. By the time it's ready to merge, every commit and the pull request's text end with
+these two, in Eastern time.
 
 ```
 Worker: clotr-builder (Claude), 12 Jan 2027, 8:15 AM ET

@@ -1,6 +1,6 @@
 # Contributors
 
-I write and maintain Clotr. This page lists everyone else whose work is in it or shaped it, with the issues and pull
+I maintain Clotr and decide what goes into it. This page lists everyone else whose work is in it or shaped it, with the issues and pull
 requests where it happened. If you're missing, open an issue and I'll add you.
 
 ## gilnett

@@ -134,7 +134,7 @@ function wordmarkTight() {
 
 // The clotr-app organisation's avatar, which GitHub also puts on the repo's link previews. GitHub shows it as small
 // as 20 px and crops it to a circle, so the tile is drawn round here instead of its usual rounded square: a
-// square's corners would be cut off by that crop (tests/site-icons.test.js checks this directly).
+// square's corners would be cut off by that crop.
 function githubAvatarSvg() {
   const size = GITHUB_AVATAR.size;
   const markSize = 470; // its radius (235) stays inside the 240 px GitHub crops to, with a hair of margin

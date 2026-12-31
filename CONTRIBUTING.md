@@ -42,8 +42,12 @@ npm run package     # the release zip (reproducible) and its SHA-256
   and the license inside its folder, then `npm run vscode:try` and paste the command it prints into a terminal that
   has VS Code's `code` command, which opens it in an Extension Development Host. To make a `.vsix`, run
   `npx --yes @vscode/vsce package --no-dependencies` from `apps/vscode`.
-- [docs/architecture.md](docs/architecture.md) shows how the parts fit together, what's stored, and which checks guard it.
+- [docs/how-clotr-is-built.md](docs/how-clotr-is-built.md) shows how one engine becomes each product and where each one
+  lives. If your fix is about what gets found, it belongs in the engine, and the products pick it up later.
+- [docs/architecture.md](docs/architecture.md) shows how the extension's parts fit together, what's stored, and which checks guard it.
 - Content scripts are plain classic scripts that share code through `globalThis.Clotr`, so no `import` or `export` there.
+- If an AI is doing the work, have it read [AGENTS.md](AGENTS.md) first. It has the branch names and the checks. A pull
+  request from your own fork doesn't need those branch names or the worker lines, only your sign-off.
 - Every bug fix comes with a test that failed before the fix. No exceptions, that's how old bugs stay gone.
 - Please don't edit a `CHANGELOG.md` in your pull request. Put your changelog line in a new file of its own,
   `changes/<product>/<short-name>.md`, where the product is the part you changed, like `extension`, `engine`,
@@ -126,7 +130,7 @@ By making a contribution to this project, I certify that:
 
 ## What's not accepted here
 
-Everything in this repository is free and stays free. Any paid tools I offer live somewhere else, I write them alone, and they don't take outside contributions. See [COMMITMENTS.md](docs/project/COMMITMENTS.md).
+Everything in this repository is free and stays free. Any paid tools I offer live somewhere else, and they don't take outside contributions. See [COMMITMENTS.md](docs/project/COMMITMENTS.md).
 
 ## Using AI tools
 
