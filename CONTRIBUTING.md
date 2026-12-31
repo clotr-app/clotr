@@ -14,11 +14,9 @@ These are checked automatically (`npm test`); a change that breaks one won't be 
 - Everything runs on the device, with no network requests of any kind from the extension.
 - Never store what someone typed. Only the kind of thing found, the site, the time, what they chose and a scrambled code.
 - The browser extension informs and offers edits, and lets a message through if it has an internal error. If Clotr hits
-  an internal error while checking a prompt, a file read or a tool call to a connected server, Guard lets it through
-  with a visible note.
-  A shell command is stopped instead: when its check hits an internal error or doesn't finish in time, the message says
-  which, and a hook that crashes once it has started stops it as a check that didn't finish. Guard stops input
-  it can't read, including malformed hook input and text over the size limit.
+  an internal error while checking a prompt or a shell command, Guard stops it and says so. A file read or a tool call to
+  a connected server is put to the person, or stopped where the assistant can't ask. A check that doesn't finish in time
+  is treated the same way. Guard stops input it can't read, including malformed hook input and text over the size limit.
 
 ## Good first contributions
 
@@ -48,7 +46,7 @@ npm run package     # the release zip (reproducible) and its SHA-256
 - Content scripts are plain classic scripts that share code through `globalThis.Clotr`, so no `import` or `export` there.
 - Every bug fix comes with a test that failed before the fix. No exceptions, that's how old bugs stay gone.
 - Please don't edit a `CHANGELOG.md` in your pull request. Put your changelog line in a new file of its own,
-  `changes/<product>/<branch-name>.md`, where the product is the part you changed, like `extension`, `engine`,
+  `changes/<product>/<short-name>.md`, where the product is the part you changed, like `extension`, `engine`,
   `guard` or `vscode`. Write it the way that changelog does, usually one `- ` line with no heading. That way two
   pull requests never fight over the same lines, and your line moves into the changelog when that product is released.
 
