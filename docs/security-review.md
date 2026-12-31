@@ -2,18 +2,22 @@
 
 ## Summary
 
-This page records each security review of Clotr, from 0.9 to extension 1.6.1 and Guard 0.1.2. The first read every
-entry point in `extension/` and the update tooling in `tools/`, and later ones added Clotr for Windows, the detection
-engine, Guard and its tool server, the VS Code and JetBrains plugins and the website. Each pairs a code read with
-hostile-input and timing tests.
+This page records Clotr's security reviews from 0.9 to extension 1.6.1 and Guard 0.1.2, and the December 2026 review of
+extension 1.6.7, Guard 0.1.7 and the products released with them. The first read every entry point in `extension/` and
+the update tooling in `tools/`, and later ones added Clotr for Windows, the detection engine, Guard and its tool server,
+the VS Code and JetBrains plugins and the website. Each one up to 1.6.1 pairs a code read with hostile-input and timing
+tests.
 
-Every review ended with nothing release-blocking open, and each fix came with a regression test, most seen failing
-first. Still waiting are 15 low findings from 1.5.0, reported for a later fix, and nine problems open since 1.6.0,
-listed under 1.6.1.
+Every review up to 1.6.1 ended with nothing release-blocking open, and each fix came with a regression test, most
+seen failing first. The December 2026 review was narrower. It checked each release against the version people already
+had, and didn't read all of Clotr again from the start. Of the nine problems listed as open under 1.6.1, two are
+fixed and five partly, and "Since 1.6.1" says which. The 15 low findings from 1.5.0 were reported for a later fix.
 
-Findings 1 to 25 come first, in tables, then a section per release from the team pack to 1.6.1. "Events a page's
+AI models did these reviews, not an outside security firm.
+
+Findings 1 to 25 come first, in tables, then a section per release from the team pack on. "Events a page's
 script can cause" explains how Clotr tells a person's action from a script's, "Accepted limits" lists what Clotr
-can't fix, and "Automated from now on" names the checks run on every change.
+can't fix, and "Automated from now on" names the automated checks.
 
 ## Found and fixed
 | # | Finding | Impact | Fix | Test |
@@ -298,7 +302,7 @@ A separate review covered the changes since 1.6.0 in the extension, the detectio
 and the apps. Each fix was written test-first, attacked by another reviewer and repaired until nothing
 release-blocking was left.
 
-Nine problems, all already in 1.6.0, are still open and wait for a later release.
+Nine problems, all already in 1.6.0, were still open when 1.6.1 came out.
 - Four are in Guard's preview shell check, which still misses a few less common command forms and can be held past
   its time limit.
 - File-reading tools from other tool servers aren't checked for secret files.
@@ -331,6 +335,71 @@ Three older problems sat in code this release changed and were fixed too, includ
 - Guard ignored the engine's sign that it had stopped before the end of a long text, so a secret after enough filler
   went through. Now a check that doesn't finish stops the action.
 - Hide it left URL-encoded copies outside a link, like in a form body or a request line.
+
+## Since 1.6.1
+
+### Up to extension 1.6.6 and Guard 0.1.6
+There is no security review recorded here for the releases after extension 1.6.1 and Guard 0.1.2 through extension 1.6.6
+and Guard 0.1.6. This part lists the main security fixes in them, and the changelogs have the rest.
+- A masked preview shows less. A password, PIN, recovery phrase or private key shows only dots, and anything else
+  longer than 8 characters shows at most a quarter of itself. It's in engine 1.6.2, and in extension 1.6.4 and Guard
+  0.1.4.
+- An error inside Guard stops the prompt instead of letting it through, since 0.1.4.
+- Guard 0.1.4 limits each Git call to two seconds and handles a network share that stalls on its first file. 0.1.5 fixed
+  more checks that could run late and ends Git when the shell check times out.
+- Guard never starts a program your project ships just because it's named `git` or `rg`, since 0.1.5.
+- The commit check finds a key stored as text inside a staged image or database of up to 16 MiB, since 0.1.5. It doesn't
+  read a key you can only see in a screenshot.
+- Since 0.1.6, Guard's shell hook in Claude Code and Cursor can stop a direct `git commit --no-verify` that would add a
+  secret file. A chained command, like `npm test && git commit --no-verify`, still goes through.
+- Cover it in the extension hides the whole of a database link that has both a password and a key in it, since 1.6.6.
+
+Two of the nine problems left open at 1.6.1 are fixed.
+- An install path with a curly apostrophe works in Guard's Windows hooks since 0.1.4. If yours was set up before that,
+  run `clotr-guard setup <tool>` again with your original options, for example `clotr-guard setup claude`.
+- JetBrains 0.1.3 reads a folder-only `.gitignore` rule the way Git does.
+
+Five are partly fixed. A file read through another tool server is checked for secret files, in Claude Code and Cursor
+since Guard 0.1.4 and in Gemini CLI with hooks set up by Guard 0.1.5 or later. If you set them up earlier, run
+`clotr-guard setup gemini` again with your original options. An add-on's `read_files` in Claude Code can still miss a
+secret file outside your project. The other four are in Guard's shell check. It stops many more ways of reading a secret
+file, and 0.1.5 fixed more checks that could run late, but it still misses some less common command forms.
+
+The last two are still open. A search in count mode can tell whether a secret file matches, and one fingerprint step in
+the engine package has no time budget.
+
+### Extension 1.6.7, engine 1.6.7, Guard 0.1.7, VS Code 0.3.5 and JetBrains 0.1.6
+Astra, OpenAI's GPT-6.3 Astra at high effort, read each release and compared it with the one already published. Claude
+ran both versions to see which findings were real. All five products went back for fixes after their first review. The
+findings that would have left someone worse off in everyday use were fixed or taken out, and Astra signed the final
+commits on 25 December 2026. What each update stops catching, and what still goes wrong in everyday use, is in its
+release notes.
+
+Guard 0.1.7 carries two security fixes, described in
+[the security notice](https://github.com/clotr-app/clotr/security/advisories/GHSA-qchh-qwh6-j8w5).
+- The Claude Code hook that 0.1.5 and 0.1.6 set up had only a shell as its command, so another tool that read those
+  settings could have started a shell with your prompt as its input. Run `clotr-guard setup claude` again after you
+  update, with your original options, since updating doesn't change the hook.
+- Checking some commands made Guard look at a path on another computer, and on Windows that can hand over your sign-in
+  hash. 0.1.7 takes that lookup out for commands that change folder, list, write or run Git on a share the command
+  names. In a project that is itself on a share, Guard still looks on that share. This lowers the risk, and it isn't a
+  promise that Guard can't be led to contact a computer in some other way.
+
+The question was whether an update makes anything worse, so this wasn't a security review of everything Clotr does. It
+ran on made-up pages and files, without real Gmail or a real IDE.
+
+### Guard's plugin, after 0.1.7
+The Claude Code plugin started Guard with npx in the project you had open, so a project could bring its own program named
+`clotr-guard` and get your prompt. The fixed plugin, out since 31 December 2026, starts Guard from your home folder.
+Astra read the fix before it was merged, and
+[the security notice](https://github.com/clotr-app/clotr/security/advisories/GHSA-v9r9-j6cr-5vwg) has the details.
+- Update the plugin, then check that its hook calls `hooks/start-guard.cjs`. The version number won't tell you, since
+  both copies say 0.1.7.
+- The same risk stays if your home folder is itself the project.
+- Guard set up globally isn't affected.
+- An MCP server that starts with npx has the same problem, including an entry from the MCP registry. Run
+  `npm install -g clotr-guard`, then replace the entry with what `clotr-mcp --print-config claude` prints, using your
+  assistant's name. Run both commands outside the project you don't trust.
 
 ## Events a page's script can cause
 A security scan of 1.2.1 found two more ways around finding 23, and a second look found close relatives. The browser
