@@ -8,7 +8,7 @@ I'm a Navy veteran, Clotr is my contribution to those who paved my way, and gave
 
 ## The rules Clotr never breaks
 
-These are checked automatically (`npm test`); a change that breaks one won't be merged.
+`npm test` checks these, and I don't merge a change that I know breaks one. A pull request runs the tests picked from the files it changes, and each push to `main` runs them all.
 
 - AI chat sites by default, and nowhere else unless the person adds a site themselves or turns on "Everywhere I type", which starts off. New AI sites go in `extension/ai-sites.json`.
 - Everything runs on the device, with no network requests of any kind from the extension.
@@ -31,12 +31,17 @@ Here's the short version of getting set up:
 
 ```
 npm ci
-npm test            # detection tests and the rule checks above
+npm run test:changed   # the unit tests picked for your branch
+npm test            # every unit test, 20 to 30 minutes
 npm run format      # tidies JavaScript and CSS (Prettier); npm run lint checks it
-npm run test:e2e    # a real browser (Brave, Chrome or Edge) with Clotr loaded, against local test pages
+npm run test:e2e -- --only BN   # the browser checks whose ID starts with BN, against local test pages
 npm run package     # the release zip (reproducible) and its SHA-256
 ```
 
+- You rarely need the whole browser suite on your computer. While you work on the extension, run the checks for the part
+  you changed with `--only`, and the pull request runs a selection picked from its changed files. A change to Guard, the
+  MCP server, an editor plugin or the docs runs no browser checks at all, and `npm run test:browser` shows and runs the
+  ones picked for your branch.
 - The extension lives in `extension/`. Load it unpacked from `chrome://extensions` with Developer mode on.
 - The VS Code extension lives in `apps/vscode`. Run `node apps/vscode/build.js` to put its engine bundle, Guard files
   and the license inside its folder, then `npm run vscode:try` and paste the command it prints into a terminal that
@@ -68,7 +73,7 @@ The extension ships with zero dependencies, so nothing from outside this repo en
 
 ## Accessibility and languages
 
-Clotr is for everyone, so accessibility isn't optional. Clotr's pages and the on page warning are checked with axe-core in the browser suite, in light and dark themes, and a serious problem fails the build. Charts and the Activity table never rely on color alone. Clotr's words go through the browser's own translation system, `chrome.i18n`, with English as the default and a full Spanish translation in `extension/_locales/es/`. Want to add a language? It's a lot of words, so start with one page and send that.
+Clotr is for everyone, so accessibility isn't optional. Clotr's pages and the on page warning are checked with axe-core in the browser suite, in light and dark themes, and a serious problem fails those checks. Charts and the Activity table never rely on color alone. Clotr's words go through the browser's own translation system, `chrome.i18n`, with English as the default and a full Spanish translation in `extension/_locales/es/`. Want to add a language? It's a lot of words, so start with one page and send that.
 
 ## How your contribution is licensed
 

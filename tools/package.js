@@ -593,7 +593,8 @@ if (require.main === module) {
   const ft = process.argv.indexOf("--features");
   const safari = process.argv.includes("--safari");
   const noZip = process.argv.includes("--no-zip");
-  // --features all-on turns every held-back feature on, for the browser suite's all-on build (npm run test:e2e:all-on).
+  // --features all-on turns every held-back feature on. npm run coverage:all also builds and tests a copy with every
+  // feature switched on.
   const allOn = ft > 0 && process.argv[ft + 1] === "all-on";
   const r = build({
     firefox: process.argv.includes("--firefox"),

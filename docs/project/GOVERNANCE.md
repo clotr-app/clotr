@@ -10,10 +10,10 @@ the final call on what goes in, what ships and when.
 Anyone can suggest a change by opening an issue or a pull request. I read each one, ask what I need to know in the
 same thread, and say there what I decided and why, so the reasoning stays public next to the change.
 
-Some things don't come down to my mood on the day. The rules at the top of [CONTRIBUTING.md](../../CONTRIBUTING.md) are
-checked by the test suite on every pull request, mine included, so a change that sends data off the device or stores
-what someone typed fails before anyone has to argue about it. Security reports follow their own path, in
-[SECURITY.md](../../.github/SECURITY.md).
+Some things don't come down to my mood on the day. The rules at the top of [CONTRIBUTING.md](../../CONTRIBUTING.md) have
+tests. Every pull request, mine included, runs the ones picked from the files it changes, and each push to main runs
+them all. So a change that sends data off the device or stores what someone typed should fail a test before anyone has
+to argue about it. Security reports follow their own path, in [SECURITY.md](../../.github/SECURITY.md).
 
 When I disagree with a suggestion, I explain it in the thread and close it, and it can be reopened if something
 changes. Bigger changes of direction show up in [docs/plans.md](../plans.md) first.

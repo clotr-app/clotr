@@ -1,4 +1,5 @@
-// A smoke test for the Firefox build, part of every npm run check. It packages the extension, installs it as a
+// A smoke test for the Firefox build. npm run check runs it when browser checks are picked and Firefox is installed.
+// It packages the extension, installs it as a
 // temporary add-on, and checks that Clotr starts on an AI chat, warns about a key, and never blocks sending.
 //
 // Usage: npm run test:firefox                     (fails if no Firefox is found)

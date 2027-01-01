@@ -330,6 +330,9 @@ module.exports = async function (env) {
     }),
   );
 
+  // Known test problem in U2b and U2d: with Chrome 159, Clotr sometimes comes back from the reload still on the old
+  // version, about 1 run in 5 in a cloud container. Looking for a newer worker and asking for the update again didn't
+  // help. Only copies loaded from a folder update this way. If just these two fail, run the job again.
   await check("U2b", "An unpacked copy really restarts into the new version (no network)", () =>
     withChangedCopy(async (other, bump) => {
       if (await other.worker.evaluate(() => typeof navigator.brave === "object")) {

@@ -1,8 +1,8 @@
 // A held-back feature's own files never reach the shipped build. tools/package.js drops them from the zip,
 // not just the manifest, whenever its flag in extension/manifest.json's clotr_features is off. Nothing is
-// removed from the source tree, though: running npm run test:e2e:all-on turns every flag on and ships the
-// same files unchanged. Scam check, Command check, Tourniquet and Practice are on in this build; Look back,
-// Extension check, Office training and One Clotr stay held back.
+// removed from the source tree, though. npm run coverage:all also builds and tests a copy with every
+// feature switched on, with the same files unchanged. Scam check, Command check, Tourniquet and Practice are
+// on in this build; Look back, Extension check, Office training and One Clotr stay held back.
 "use strict";
 
 const test = require("node:test");

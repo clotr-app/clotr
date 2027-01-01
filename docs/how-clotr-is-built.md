@@ -57,8 +57,9 @@ That's also why a release here is one product at a time, with its own version nu
 The lead reviewer never signs its own work. There's one review and one recheck. A fix that still fails the recheck
 comes out of the release, and gets written down instead of starting another round.
 
-You don't have to take either one's word for it. The tests run on every pull request, whoever wrote it, and some of
-them only exist to hold a promise, like the one that fails on any network call in the extension. What ships, what gets
+You don't have to take either one's word for it. Every pull request runs a selection of the tests, picked from the files
+it changes, whoever wrote it. The full unit and browser suites run on each push to main and once a week. Some of the
+tests only exist to hold a promise, like the one that fails on any network call in the extension. What ships, what gets
 dropped, what Clotr says to people and what it will never do are my decisions.
 
 ### Where you can see it

@@ -29,7 +29,7 @@ the order the content scripts load in.
 
 ## Rules for the code
 
-`npm test` checks many of these, and a change that breaks one isn't merged.
+`npm test` checks many of these, and a change that's known to break one isn't merged.
 
 - The extension makes no network requests, and Guard's JavaScript has no web request code.
 - What someone typed is never stored, logged or shown in full. Log the kind of thing found, never the value.
@@ -67,10 +67,12 @@ The product is a name from the first table, or `docs` or `repo` for files that n
 1. Look at the open pull requests first. If one already changes the files you need, say so before you start.
 2. Run `git fetch origin`, then `git switch --no-track -c worker/guard-quoted-paths origin/main`, then `npm ci`. Set this
    clone to commit as the project's app (Sign-offs, below, has the two commands).
-3. Write the failing test, then the fix. Run the tests for the files you touched while you work, and `npm test` and
-   `npm run lint` once at the end. Run Guard's tests as a normal user, since some fail as root.
-   GitHub runs the browser checks on the pull request, so don't run the whole browser suite yourself.
-   For extension work, run `npm run test:e2e -- --only <IDs>` for the part you changed.
+3. Write the failing test, then the fix. Run the tests for the files you touched while you work, and
+   `npm run test:changed` and `npm run lint` once at the end. The first runs the unit tests picked for your branch. Run
+   Guard's tests as a normal user, since some fail as root.
+   A pull request picks its own checks from the files it changes, so don't run the whole browser suite yourself.
+   `npm run test:browser` shows and runs the ones picked for your branch. For extension work, run
+   `npm run test:e2e -- --only <IDs>` for the part you changed.
 4. If people will notice the change, put its changelog line in a new file, `changes/<product>/<short-name>.md`. A `docs`
    or `repo` branch doesn't need one. Leave the `CHANGELOG.md` files and version numbers to the `release/` branch, because
    every branch would edit the same lines.

@@ -127,8 +127,14 @@ the way in, whether it came from a chat page or from loading a backup.
 ## Tests and tools
 
 - `npm test` runs the detection unit tests, plus the automated checks that enforce the project's guard rails, like
-  no network code, no values in logs and classic scripts only.
+  no network code, no values in logs and classic scripts only. A pull request leaves out Guard's tests or the
+  engine's when `tools/unit-tests.js` skips them for every file it changes. Every push to main runs them all.
 - `npm run lint` runs Prettier and ESLint. `npm run format` fixes formatting automatically.
 - `npm run test:e2e` drives a real browser with the extension loaded against fake AI pages, blocking every other
-  request.
+  request. A pull request that changes the engine's source runs a short set. That can miss a check the change needed,
+  like the ones for clean links, keeping a detail general and covering saved names. Those run on main. One that changes
+  the rest of the extension, the checks, the dependencies, or the tools and test workflow that run them gets the whole
+  suite. The extension's own README files and any other change run none, and the exact lists are in
+  `tools/browser-checks.js`. The whole suite also runs on each push to main and once a week. On GitHub it loads the
+  packaged build, so a page left out of it, because its feature is switched off, isn't checked there.
 - `npm run package` builds the release zip and its SHA-256, reproducible from the tagged source.

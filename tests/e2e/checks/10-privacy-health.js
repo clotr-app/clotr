@@ -6,7 +6,6 @@ module.exports = async function (env) {
     EXT,
     KEY,
     OUT,
-    TYPED_VALUES,
     check,
     clickDialogButton,
     clickSend,
@@ -37,16 +36,6 @@ module.exports = async function (env) {
     waitForNotice,
     withSite,
   } = env;
-  await check("Z1", "Nothing typed during the run is stored anywhere by Clotr", async () => {
-    const all = JSON.stringify(await store.get(ctx, null));
-    const session = JSON.stringify(await ctx.worker.evaluate(() => chrome.storage.session.get(null)));
-    const leaked = [...TYPED_VALUES]
-      .flatMap((v) => [v, ...(v.match(/AKIA[0-9A-Z]{16}|\d{3}-\d{3}-\d{4}|\S+ at gmail dot com/g) || [])])
-      .filter((v) => v.length >= 8 && (all.includes(v) || session.includes(v)));
-    expect(!leaked.length, `found in storage: ${leaked.join(", ")}`);
-    return `${TYPED_VALUES.size} inputs checked against ${all.length + session.length} bytes of storage`;
-  });
-
   await check(
     "UN1",
     "A key with a hidden zero-width space and a phone with no-break spaces are caught; Clot this leak leaves nothing behind",

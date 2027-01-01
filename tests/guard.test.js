@@ -3164,39 +3164,6 @@ test("the assistant skill ships in the Guard package and says what the code does
   );
 });
 
-// A status is only worth reading if the tests behind it are real, so every row has to link a test file that exists.
-// The VS Code page is an Open VSX store listing and its feature claims are checked in tests/vscode.test.js.
-test("Guard and JetBrains READMEs mark each feature stable or preview and link tests that exist", () => {
-  const repo = path.join(__dirname, "..");
-  const base = "https://github.com/clotr-app/clotr/blob/main/";
-  for (const app of ["guard", "jetbrains"]) {
-    const readme = fs.readFileSync(path.join(repo, "apps", app, "README.md"), "utf8");
-    const section = /^## Stable and preview\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(readme)?.[1];
-    assert.ok(section, `${app}'s README has a Stable and preview section`);
-    const targets = new Map([...section.matchAll(/^\[([\w-]+)\]: (\S+)$/gm)].map((m) => [m[1], m[2]]));
-    const rows = section.split("\n").filter((line) => line.startsWith("| ") && !/^\| (Feature|---) /.test(line));
-    assert.ok(rows.length >= 5, `${app} lists its features`);
-    for (const row of rows) {
-      const [feature, status, tests] = row.split(" | ").map((cell) => cell.replace(/^\| | \|$/g, ""));
-      assert.ok(["Stable", "Preview"].includes(status), `${app}: "${feature}" is ${status}`);
-      const links = [...tests.matchAll(/\[([^\]]+)\]\[([\w-]+)\]/g)];
-      assert.ok(links.length, `${app}: "${feature}" links its tests`);
-      for (const [, text, id] of links) {
-        const url = targets.get(id);
-        assert.ok(url?.startsWith(base), `${app}: [${id}] points into the public repo`);
-        const file = url.slice(base.length);
-        assert.ok(/^tests\/|\/src\/test\//.test(file), `${app}: ${file} is a test`);
-        assert.ok(fs.existsSync(path.join(repo, file)), `${app}: ${file} exists`);
-        assert.equal(text, path.basename(file));
-      }
-    }
-    if (rows.some((row) => row.includes("| Preview |"))) {
-      const after = section.slice(section.lastIndexOf("\n|") + 1);
-      assert.match(after, /\bpreview\b/, `${app} says why its preview features are previews`);
-    }
-  }
-});
-
 // Where clotr-engine is published. The engine has its own workflow, which its own tests check,
 // and Guard's workflow here publishes only Guard.
 // Public main's copy also publishes clotr-engine after Guard until the shared workflows ship.

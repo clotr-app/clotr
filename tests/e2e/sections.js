@@ -10,8 +10,8 @@ const LAST = ["16-stress", "17-store-screenshots"];
 
 // These sections exercise a held-back feature's own doors, and only make sense once every flag named here is on
 // in the build under test (extension/manifest.json's clotr_features, read from whichever folder --ext points at).
-// A feature that ships for real runs its section against the normal build; npm run test:e2e:all-on turns every
-// flag on at once, so every section here runs there too.
+// A feature that ships for real runs its section against the normal build. npm run coverage:all also builds and
+// tests a copy with every feature switched on, so every section here runs there too.
 const SECTION_FLAGS = {
   "21-tourniquet": ["tourniquet"],
   "23-command-check": ["commandcheck"],
