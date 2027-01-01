@@ -1,6 +1,6 @@
 {
   "displayName": "Clotr para editores compatibles con VS Code",
-  "description": "Avisa si hay secretos, claves API, tokens, contraseñas o credenciales en archivos abiertos que puede leer un asistente de programación con IA. Clotr Guard revisa mensajes e impide que los asistentes lean archivos secretos.",
+  "description": "Avisa si hay secretos, claves API, tokens, contraseñas o credenciales en archivos abiertos que puede leer un asistente de programación con IA. Clotr Guard revisa mensajes e impide que los asistentes abran archivos secretos con sus herramientas de lectura de archivos.",
   "checkClipboard": "Clotr: Revisar mi portapapeles",
   "checkSelection": "Clotr: Revisar selección",
   "setupGuard": "Clotr: Configurar Clotr Guard para asistentes de programación con IA",

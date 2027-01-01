@@ -2,7 +2,7 @@
 
 Clotr for VS Code is for people who code with AI assistants in VS Code, Cursor, Windsurf and VSCodium. It underlines API keys, tokens and passwords in the files you have open, so you know they're there before they end up in a prompt. It names the kind of credential and never shows the value.
 
-Clotr Guard, which you can set up from the extension, goes further: it checks your prompts before they're sent and stops supported assistants from reading secret files such as `.env`.
+Clotr Guard, which you can set up from the extension, goes further: it checks your prompts before they're sent and stops supported assistants from opening secret files such as `.env` with their file-read tools.
 
 ![Clotr warning on an unsaved sample in Cursor](https://github.com/clotr-app/clotr/raw/HEAD/apps/vscode/images/open-file-warning.png)
 
@@ -20,7 +20,7 @@ Quick fixes let you ignore a finding while it stays in place; the ignore clears 
 
 ## Clotr Guard
 
-Clotr Guard adds hooks to supported assistants' setup files. After you set it up from the extension, Guard checks prompts before they are sent and stops supported assistants from reading secret files. It detects assistants available on your system, selects one matching your editor when it can, and previews the exact hook changes before you apply them. Setup needs Node.js 20 or newer and a trusted workspace. Clotr works without Guard.
+Clotr Guard adds hooks to supported assistants' setup files. After you set it up from the extension, Guard checks prompts before they are sent and stops supported assistants from opening secret files with their file-read tools. It detects assistants available on your system, selects one matching your editor when it can, and previews the exact hook changes before you apply them. Setup needs Node.js 20 or newer and a trusted workspace. Clotr works without Guard.
 
 ## Local checks
 

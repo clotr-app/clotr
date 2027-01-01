@@ -199,7 +199,7 @@ test(
   { skip: !fs.existsSync(VSIX) },
   () => {
     const manifest = JSON.parse(readZipEntry(VSIX, "extension/package.json"));
-    assert.equal(manifest.version, "0.3.5");
+    assert.equal(manifest.version, "0.3.6");
     assert.equal(manifest.engines.vscode, "^1.57.0");
     assert.deepEqual(manifest.extensionKind, ["workspace"]);
     assert.equal(manifest.icon, "icon.png");
@@ -239,10 +239,10 @@ test(
 
 // Open VSX shows the version beside the README, and the engine build changes often, so neither number is
 // typed into the README, where it would go stale.
-test("VS Code is 0.3.5 and its README leaves version numbers to the extension listing", () => {
+test("VS Code is 0.3.6 and its README leaves version numbers to the extension listing", () => {
   const editor = JSON.parse(fs.readFileSync(path.join(APP, "package.json"), "utf8"));
   const readme = fs.readFileSync(path.join(APP, "README.md"), "utf8");
-  assert.equal(editor.version, "0.3.5");
+  assert.equal(editor.version, "0.3.6");
   assert.doesNotMatch(readme, /^Version \d/m);
   assert.doesNotMatch(readme, /engine \d+\.\d+\.\d+/i);
 });
@@ -254,7 +254,7 @@ test("the VS Code README opens as a store page and keeps build steps behind a li
     "",
     "Clotr for VS Code is for people who code with AI assistants in VS Code, Cursor, Windsurf and VSCodium. It underlines API keys, tokens and passwords in the files you have open, so you know they're there before they end up in a prompt. It names the kind of credential and never shows the value.",
     "",
-    "Clotr Guard, which you can set up from the extension, goes further: it checks your prompts before they're sent and stops supported assistants from reading secret files such as `.env`.",
+    "Clotr Guard, which you can set up from the extension, goes further: it checks your prompts before they're sent and stops supported assistants from opening secret files such as `.env` with their file-read tools.",
     "",
     "![Clotr warning on an unsaved sample in Cursor](https://github.com/clotr-app/clotr/raw/HEAD/apps/vscode/images/open-file-warning.png)",
   ].join("\n");
