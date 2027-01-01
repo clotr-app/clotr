@@ -1,1 +1,0 @@
-- Copy a cleaned version and Cover it hide more copies of a detail. The code in "CVV2123" goes even when the same three digits stand somewhere else, and so do a phone inside its own WhatsApp or call link, an accented street inside a map link, a CSV password with a quote in it, and a password you repeat without its exclamation mark.
