@@ -57,3 +57,77 @@ test("the README and docs/how-clotr-is-built.md draw the same engine diagram", (
   assert.ok(diagram("README.md"));
   assert.equal(diagram("README.md"), diagram("docs/how-clotr-is-built.md"));
 });
+
+// Every link into this repo on GitHub from a page or a store listing, as the file or folder it names.
+function repoLinks(page) {
+  const found = read(page).matchAll(
+    /https:\/\/github\.com\/clotr-app\/clotr\/(?:blob|tree)\/main\/([^\s)"'<>`#]{1,300})/g,
+  );
+  return [...found].map((match) => match[1]);
+}
+
+const isThere = (file) => fs.existsSync(path.join(ROOT, file));
+
+function deadRepoLinks(exists = isThere) {
+  return PAGES.flatMap((page) =>
+    repoLinks(page)
+      .filter((file) => !exists(file))
+      .map((file) => `${page}: ${file}`),
+  );
+}
+
+test("every link to a file in the repo on GitHub leads to a file", () => {
+  assert.deepEqual(deadRepoLinks(), []);
+});
+
+// A status is only worth reading if the tests behind it are real, so every row has to link a test file that exists.
+// The VS Code page is an Open VSX store listing and its feature claims are checked in tests/vscode.test.js.
+// It's here and not with Guard's tests because this file runs on every pull request, and moving a JetBrains or a rule
+// test wouldn't run Guard's.
+function checkStatusTable(app, exists = isThere) {
+  const base = "https://github.com/clotr-app/clotr/blob/main/";
+  const readme = read(`apps/${app}/README.md`);
+  const section = /^## Stable and preview\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(readme)?.[1];
+  assert.ok(section, `${app}'s README has a Stable and preview section`);
+  const targets = new Map([...section.matchAll(/^\[([\w-]+)\]: (\S+)$/gm)].map((m) => [m[1], m[2]]));
+  const rows = section.split("\n").filter((line) => line.startsWith("| ") && !/^\| (Feature|---) /.test(line));
+  assert.ok(rows.length >= 5, `${app} lists its features`);
+  const linked = new Set();
+  for (const row of rows) {
+    const [feature, status, tests] = row.split(" | ").map((cell) => cell.replace(/^\| | \|$/g, ""));
+    assert.ok(["Stable", "Preview"].includes(status), `${app}: "${feature}" is ${status}`);
+    const links = [...tests.matchAll(/\[([^\]]+)\]\[([\w-]+)\]/g)];
+    assert.ok(links.length, `${app}: "${feature}" links its tests`);
+    for (const [, text, id] of links) {
+      const url = targets.get(id);
+      assert.ok(url?.startsWith(base), `${app}: [${id}] points into the public repo`);
+      const file = url.slice(base.length);
+      assert.ok(/^tests\/|\/src\/test\//.test(file), `${app}: ${file} is a test`);
+      assert.ok(exists(file), `${app}: ${file} exists`);
+      assert.equal(text, path.basename(file));
+      linked.add(file);
+    }
+  }
+  if (rows.some((row) => row.includes("| Preview |"))) {
+    const after = section.slice(section.lastIndexOf("\n|") + 1);
+    assert.match(after, /\bpreview\b/, `${app} says why its preview features are previews`);
+  }
+  return [...linked];
+}
+
+test("Guard and JetBrains READMEs mark each feature stable or preview and link tests that exist", () => {
+  for (const app of ["guard", "jetbrains"]) checkStatusTable(app);
+});
+
+test("renaming or deleting a test those READMEs link to fails here", () => {
+  for (const app of ["guard", "jetbrains"]) {
+    for (const file of checkStatusTable(app)) {
+      const without = (name) => name !== file && isThere(name);
+      assert.throws(() => checkStatusTable(app, without), new RegExp(`${path.basename(file)} exists`), file);
+      assert.ok(
+        deadRepoLinks(without).some((line) => line.endsWith(`: ${file}`)),
+        file,
+      );
+    }
+  }
+});

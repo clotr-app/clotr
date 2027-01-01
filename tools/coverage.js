@@ -5,9 +5,10 @@
 // (npm run test:e2e) is what runs them. npm run coverage:all runs that suite too, with V8's coverage switched on in
 // every page, frame, worker and service worker (tests/e2e/coverage.js), and counts a line as run when either suite
 // ran it. A held-back feature's own section (tests/e2e/sections.js's SECTION_FLAGS) only runs once its flag is on,
-// so coverage:all also builds and runs the all-on copy npm run test:e2e:all-on uses, the same way npm run check
-// does, and folds its lines in too: without it, a file like clotr-pages/look-back/look-back.js or clotr-pages/office-training/office-training.js reads as untested even
-// though real checks already run it, once the feature is on.
+// so npm run coverage:all also builds and tests a copy with every feature switched on, and folds its lines in too.
+// Without it, a file like clotr-pages/look-back/look-back.js or clotr-pages/office-training/office-training.js reads
+// as untested even though real checks already run it, once the feature is on. npm run check uses the default build and
+// runs only the browser checks picked for this branch.
 // It takes as long as the browser suite twice over, plus a build, and needs the same browser, so it stays out of
 // the required CI checks; a CI job can run it on its own and pass --min to hold the line.
 // Usage: npm run coverage                       every unit test, then a line per file and the total
@@ -170,12 +171,12 @@ function runOneBrowserSuite(out, ext) {
   return run.status === 0;
 }
 
-// Runs the browser suite with coverage on, against the plain build and the all-on build npm run test:e2e:all-on
-// uses (so a held-back feature's own section counts too), saving the merged lines to file. True when every check
-// in both runs passed.
+// Runs the browser suite with coverage on, against the plain build. npm run coverage:all also builds and tests a
+// copy with every feature switched on (so a held-back feature's own section counts too), saving the merged lines to
+// file. True when every check in both runs passed.
 function runBrowserSuite(file) {
   const allOnDir = path.join(ROOT, "dist", "e2e-all-on");
-  console.log("\nBuilding the all-on copy (npm run test:e2e:all-on's own) for coverage:");
+  console.log("\nBuilding the copy with every feature switched on, for coverage:");
   const build = spawnSync(
     process.execPath,
     [path.join("tools", "package.js"), "--no-zip", "--folder", path.relative(ROOT, allOnDir), "--features", "all-on"],

@@ -7,7 +7,7 @@ hold in the code that ships. What someone types, and what Clotr keeps about it, 
 or be read back as the original text, and Clotr never stops someone sending their own message.
 
 Below are who Clotr defends against, then the trust boundaries, design principles and weakness table, which tie
-each claim to its check, mostly tests that run on every pull request. "What's left" covers the limits. The findings, fixed and accepted, are in
+each claim to its check, mostly automated tests. "What's left" covers the limits. The findings, fixed and accepted, are in
 [security-review.md](security-review.md), and the parts in [architecture.md](architecture.md).
 
 ## What Clotr has to protect
@@ -85,5 +85,5 @@ Clotr can't defend against a compromised computer or browser, which can read wha
 assistant that sends your data on by itself, outside any chat box. Of the limits in SECURITY.md and
 security-review.md's "Accepted limits", the biggest is that a hostile AI site can defeat Clotr on its own pages,
 though it learns nothing it wasn't already about to receive. The security reviews on record are in security-review.md,
-which also says which releases have none. The full test suite runs on every pull request, and CodeQL and OpenSSF
-Scorecard scan the public repo.
+which also says which releases have none. Every pull request runs checks selected from its changed files, the full unit
+and browser suites run on each push to main and once a week, and CodeQL and OpenSSF Scorecard scan the public repo.

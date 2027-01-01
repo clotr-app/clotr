@@ -1155,10 +1155,6 @@ test("CI: read-only token and actions pinned to commits", () => {
       .map((file) => ({ file, path: path.join(dir, file) })),
   );
   assert.ok(workflows.some(({ file }) => file === "test.yml"));
-  assert.ok(
-    workflows.some(({ file }) => file === "nightly.yml"),
-    "the nightly workflow must be checked",
-  );
   for (const { path: workflowPath } of workflows) {
     const wf = fs.readFileSync(workflowPath, "utf8");
     const name = path.relative(root, workflowPath);

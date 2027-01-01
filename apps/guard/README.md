@@ -25,8 +25,8 @@ They never store prompt text. In MCP, "server" means the process that offers too
 
 ## Stable and preview
 
-Stable features have tests that run on every change and keep working the way this page describes. Preview features
-are tested as well, but they may still change, and the reasons are under the table.
+Stable features have automated tests and keep working the way this page describes. Preview features are tested as
+well, but they may still change, and the reasons are under the table.
 
 | Feature | Status | Tests |
 | --- | --- | --- |

@@ -7,8 +7,9 @@
 //   npm run test:e2e -- --part 1/3       the first third of the sections (then 2/3, 3/3)
 //   npm run test:e2e -- --shard 1        the sections tests/e2e/shards.js assigns to CI's shard 1 (then 2, 3)
 //   npm run test:e2e -- --browser "C:/path/to/chrome.exe"
-//   npm run test:e2e:all-on              every held-back feature's checks too, on an all-on build (sections.js)
-//   npm run test:e2e -- --coverage       also save which lines of extension/ ran (./coverage.js, npm run coverage:all)
+//   npm run test:e2e -- --coverage       also save which lines of extension/ ran (./coverage.js)
+//
+// npm run coverage:all also builds and tests a copy with every feature switched on (./sections.js).
 //
 // This also runs in a Linux container, so CI and cloud sessions fall back to the Playwright Chromium build and add
 // --no-sandbox when running as root.
@@ -32,6 +33,7 @@ process.env.TMPDIR = TMP_ROOT;
 const lib = require("./lib.js");
 const { sections } = require("./sections.js");
 const { sectionsForShard } = require("./shards.js");
+const { runSections } = require("./typed-values.js");
 
 const {
   EXT,
@@ -40,17 +42,19 @@ const {
   BROWSER,
   HEADED,
   COVERAGE_FILE,
+  TYPED_VALUES,
   coverage,
   argValue,
   launch,
   check,
   expect,
+  store,
   waitFor,
   writeReport,
 } = lib;
 // A held-back feature's section only runs once its flag is actually on in the build under test, read from
-// manifest.json in whichever folder --ext points at. npm run test:e2e:all-on builds that folder with every flag
-// on, so it runs every section; any other run picks up whatever the manifest already ships.
+// manifest.json in whichever folder --ext points at. npm run coverage:all also builds and tests a copy
+// with every feature switched on; any other run picks up whatever the manifest already ships.
 const manifestFeatures = JSON.parse(fs.readFileSync(path.join(EXT, "manifest.json"), "utf8")).clotr_features;
 const SECTIONS = sections(undefined, manifestFeatures);
 
@@ -137,7 +141,20 @@ async function main() {
   };
   const env = { ...lib, ctx, check: checkWithCleanup };
   try {
-    for (const name of RUN_SECTIONS) await require(`./checks/${name}.js`)(env);
+    const stored = await runSections(RUN_SECTIONS, {
+      runSection: (name) => require(`./checks/${name}.js`)(env),
+      readStorage: async () => {
+        const local = await store.get(ctx, null);
+        const session = await ctx.worker.evaluate(() => chrome.storage.session.get(null));
+        return JSON.stringify(local) + JSON.stringify(session);
+      },
+      typed: TYPED_VALUES,
+    });
+
+    await check("Z1", "Nothing typed during the run is stored anywhere by Clotr", async () => {
+      expect(!stored.problems.length, stored.problems.join(" | "));
+      return `${TYPED_VALUES.size} inputs checked against ${stored.bytes} bytes of storage`;
+    });
 
     await check("Z2", "No Clotr errors or warnings in any console", async () => {
       expect(!ctx.problems.length, ctx.problems.slice(0, 5).join(" | "));

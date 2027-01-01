@@ -2,9 +2,9 @@
 // a door anywhere, so no button, link, row, section or line leads to one, even though their code and pages still
 // exist. A later release turns one on by flipping its flag in manifest.json's clotr_features. The opposite case,
 // checking that each feature's door does show up once its flag is on, lives in 27-training.js, 31-look-back.js and
-// 32-extension-check.js (npm run test:e2e:all-on); Tourniquet, Command check, "Is this a scam?" and Practice are
-// already on in this build, and their own doors are checked by 21-tourniquet.js, 23-command-check.js,
-// 24-scam-check.js, 25-practice.js and 26-scam-shield.js.
+// 32-extension-check.js. npm run coverage:all also builds and tests a copy with every feature switched on.
+// Tourniquet, Command check, "Is this a scam?" and Practice are already on in this build, and their own doors are
+// checked by 21-tourniquet.js, 23-command-check.js, 24-scam-check.js, 25-practice.js and 26-scam-shield.js.
 "use strict";
 
 module.exports = async function (env) {

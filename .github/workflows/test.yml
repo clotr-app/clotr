@@ -1,14 +1,31 @@
-# Unit, rule and end-to-end tests, in headless Chrome (split across three parallel shards, tests/e2e/shards.js, so
-# the slowest one takes about a third of running it as one job) and Firefox, against the fake AI pages (no real
-# sites). The unit, browser and Firefox jobs run at once, each with its own checkout. The final "test" job needs
-# them all and is the one branch protection watches by that name: it runs even if an earlier job failed, and fails
-# only if one of them actually did.
+# A pull request runs a selection of the tests, picked from the files it changes. The full unit and browser suites
+# run on each push to main, in a merge queue, once a week and by hand, and the release workflows run every unit test
+# again.
+#
+# Unit tests (tools/unit-tests.js)
+#   Guard's and the MCP server's   when they, the engine or a file they share changes
+#   the engine's                   when the engine or its tests change
+#   all the others, and lint       always
+#   Guard's and the engine's are each split into two parallel jobs.
+#
+# Browser checks (tools/browser-checks.js), on the packaged build the stores get and fake AI pages, never a real site
+#   Extension README files alone run no browser checks. Engine source alone runs the short Chrome set and Firefox.
+#   Other extension files and the test or build files listed in tools/browser-checks.js run the full set.
+#   The full set is three parallel shards (tests/e2e/shards.js) and Firefox. It leaves out features that are switched
+#   off. Anything else runs no browser checks.
+#
+# The weekly run is there because a new Chrome or Firefox can break something with no change here. The final "test"
+# job is the one branch protection watches by that name. It always runs, and fails if a job that was picked failed
+# or never ran.
 name: Tests
 
 on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays
   workflow_dispatch:
 
 # A newer push to the same PR replaces its older run; runs on main always finish.
@@ -21,11 +38,36 @@ permissions:
   contents: read
 
 jobs:
-  unit:
+  scope:
     runs-on: ubuntu-latest
-    timeout-minutes: 45 # npm test takes about 30 minutes; this leaves room as tests grow
+    timeout-minutes: 5
+    outputs:
+      level: ${{ steps.pick.outputs.level }}
+      guard: ${{ steps.pick.outputs.guard }}
+      engine: ${{ steps.pick.outputs.engine }}
     steps:
       # Actions pinned to exact commits (a moved tag can't change what runs); the tag is in the comment.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the merge commit and the two it joins, so the tool can see what the change brings
+      - name: Pick the tests from the changed files
+        id: pick
+        env:
+          EVERYTHING: ${{ github.event_name != 'pull_request' }}
+        run: |
+          if [ "$EVERYTHING" = "true" ]; then
+            echo "level=full" | tee -a "$GITHUB_OUTPUT"
+            node tools/unit-tests.js --all
+          else
+            node tools/browser-checks.js --merge
+            node tools/unit-tests.js --merge
+          fi
+
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -36,8 +78,8 @@ jobs:
       - run: npm ci
       - name: Known vulnerabilities in dev dependencies
         run: npm audit --audit-level=high
-      # The unit tests include the developer tools' own, from Guard's to the editor plugins' rule tests.
-      - run: npm test
+      # Everything but Guard's tests and the engine's, which have jobs of their own below.
+      - run: node tools/unit-tests.js --group rest
       - name: Formatting and lint
         run: npm run lint
       # Packing runs each package's prepack, which builds its engine bundle and, for clotr-engine, runs its own tests.
@@ -48,13 +90,15 @@ jobs:
         working-directory: apps/guard
         run: npm pack --dry-run
 
-  browser:
+  guard:
+    needs: scope
+    if: needs.scope.outputs.guard != 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
-      fail-fast: false # one shard's failure shouldn't hide what the other shards found
+      fail-fast: false
       matrix:
-        shard: [1, 2, 3] # tests/e2e/shards.js; tests/e2e-shards.test.js fails if a check is missing or doubled
+        part: [1/2, 2/2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,8 +108,49 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: End-to-end (headless Chrome)
-        run: npm run test:e2e -- --browser /usr/bin/google-chrome --shard ${{ matrix.shard }}
+      - run: node tools/unit-tests.js --group guard --shard ${{ matrix.part }}
+
+  engine:
+    needs: scope
+    if: needs.scope.outputs.engine != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node tools/unit-tests.js --group engine --shard ${{ matrix.part }}
+
+  browser:
+    needs: scope
+    if: needs.scope.outputs.level != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false # one shard's failure shouldn't hide what the other shards found
+      matrix:
+        # tests/e2e/shards.js names the sections; tests/e2e-shards.test.js fails if a check is missing or doubled.
+        shard: ${{ fromJSON(needs.scope.outputs.level == 'quick' && '["quick"]' || '[1, 2, 3]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: End-to-end on the packaged build (headless Chrome)
+        run: npm run test:e2e:packaged -- --browser /usr/bin/google-chrome --shard ${{ matrix.shard }}
         env:
           # Ubuntu 24.04 runners block Chrome's user-namespace sandbox.
           PUPPETEER_DANGEROUS_NO_SANDBOX: "true"
@@ -84,6 +169,8 @@ jobs:
           retention-days: 7 # screenshots and reports: a week is enough to look
 
   firefox:
+    needs: scope
+    if: needs.scope.outputs.level != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -114,16 +201,35 @@ jobs:
           retention-days: 7
 
   test:
-    needs: [unit, browser, firefox]
+    needs: [scope, unit, guard, engine, browser, firefox]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every job that ran has to have succeeded
+      - name: Every job that was picked has to have succeeded
+        env:
+          LEVEL: ${{ needs.scope.outputs.level }}
+          NEEDS_GUARD: ${{ needs.scope.outputs.guard }}
+          NEEDS_ENGINE: ${{ needs.scope.outputs.engine }}
+          SCOPE: ${{ needs.scope.result }}
+          UNIT: ${{ needs.unit.result }}
+          GUARD: ${{ needs.guard.result }}
+          ENGINE: ${{ needs.engine.result }}
+          BROWSER: ${{ needs.browser.result }}
+          FIREFOX: ${{ needs.firefox.result }}
         run: |
-          for r in "${{ needs.unit.result }}" "${{ needs.browser.result }}" "${{ needs.firefox.result }}"; do
-            if [ "$r" != "success" ] && [ "$r" != "skipped" ]; then
-              echo "a required job's result was $r"
-              exit 1
-            fi
-          done
+          echo "browser checks: ${LEVEL:-unknown}, Guard: ${NEEDS_GUARD:-unknown}, engine: ${NEEDS_ENGINE:-unknown}"
+          failed=0
+          # check <job> <its result> <what the scope job said> <the answer that means it wasn't needed>
+          check() {
+            wanted=success
+            if [ "$3" = "$4" ]; then wanted=skipped; fi
+            if [ "$2" != "$wanted" ]; then echo "$1 was $2, not $wanted"; failed=1; fi
+          }
+          check scope "$SCOPE" always never
+          check unit "$UNIT" always never
+          check guard "$GUARD" "$NEEDS_GUARD" false
+          check engine "$ENGINE" "$NEEDS_ENGINE" false
+          check browser "$BROWSER" "$LEVEL" none
+          check firefox "$FIREFOX" "$LEVEL" none
+          exit "$failed"
