@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/start-guard.cjs\" npx -y clotr-guard@0.1.7 hook claude --min-severity medium",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/start-guard.cjs\" npx -y clotr-guard@0.1.8 hook claude --min-severity medium",
             "timeout": 15
           }
         ]

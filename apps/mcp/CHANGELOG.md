@@ -3,6 +3,22 @@
 What changed in each version of Clotr MCP. It ships inside Clotr Guard's npm package, so each version names the Guard
 release that carries it.
 
+## 0.1.8 (2027-01-02)
+
+Comes with Clotr Guard 0.1.8, which carries engine 1.6.8.
+
+Known issue: some sentences and code about a password still get a warning, like "the password was rejected". 0.1.7 does
+the same.
+
+Known issue: `is_secret_file` says yes for a file that's only named like a secret, such as `secrets.ts`, as 0.1.7 does.
+
+- `check_text` and `clean_text` find more cards that have an expiry date or a security code right after them.
+- `clean_text` hides more copies of a detail, like the code in "CVV2123" when the same three digits stand somewhere else.
+- If your assistant starts this server with npx, from the line Clotr's page used to show or from an MCP registry, updating
+  doesn't change that. An open project can still run its own copy through it. Install Guard with
+  `npm install -g clotr-guard` and put the snippet from `clotr-mcp --print-config claude` in its place, with your
+  assistant's name instead of `claude`.
+
 ## 0.1.7 (2026-12-27)
 
 Comes with Clotr Guard 0.1.7, which carries engine 1.6.7.

@@ -146,9 +146,9 @@ test("a clean check says Nothing found. in a terminal and stays silent when pipe
   assert.equal(run(["check"], "A clean prompt").stdout, "");
 });
 
-test("Guard 0.1.7 and the engine carry keywords, Guard's own folder and homepage, and the MCP registry name", () => {
+test("Guard 0.1.8 and the engine carry keywords, Guard's own folder and homepage, and the MCP registry name", () => {
   const guard = guardPackage();
-  assert.equal(guard.version, "0.1.7");
+  assert.equal(guard.version, "0.1.8");
   assert.deepEqual(guard.keywords, [
     "secrets",
     "credentials",

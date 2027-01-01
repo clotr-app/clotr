@@ -10,7 +10,7 @@ than the hook's 15 seconds, and Claude Code lets the prompt through unchecked wh
 warm the cache once:
 
 ```text
-npx -y clotr-guard@0.1.7 --version
+npx -y clotr-guard@0.1.8 --version
 ```
 
 The hook starts npx in your home folder. npx looks in the folder it starts in first, so in your project it could run a

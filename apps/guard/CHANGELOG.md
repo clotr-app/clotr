@@ -2,6 +2,42 @@
 
 What changed in each version of Clotr Guard and Clotr MCP, the MCP server that comes with it.
 
+## 0.1.8 (2027-01-02)
+
+Known issue: a search that only names a secret file still stops, like `grep -rn ".env" src`, and so does a wildcard
+after a `cd`, like `cd src && cat *.ts`. 0.1.7 stops both.
+
+Known issue: the newest Windsurf, now called Devin Desktop, may not load Guard's hooks. Its docs name other hook files
+than the ones setup writes, and I haven't tried it there yet.
+
+Known issue: on Windows, Claude Code's prompts and reads aren't checked while the `NODE_OPTIONS` variable names a script
+that's missing. 0.1.7 does the same.
+
+- The Claude Code plugin now starts Guard from your home folder. npx looks in the folder it starts in first, so an open
+  project could run its own copy in Guard's place, or have npm ask another registry for it. That can still happen when
+  your home folder is itself the project, and a Guard of the same version installed in your home folder is used.
+- If your assistant starts the MCP server with `npx -y clotr-guard mcp`, updating Guard doesn't change that line, and
+  an open project can still run its own copy through it. Install Guard with `npm install -g clotr-guard` and put the
+  snippet from `clotr-mcp --print-config claude` in its place, with your assistant's name instead of `claude`. The
+  README no longer suggests the npx line.
+- When Claude searches inside a file named like `secrets.ts`, Guard now checks the file's text first, as it does when
+  Claude reads it. A real key in there could show up in the search results before. In a file over 256 KiB, Guard checks
+  the first 256 KiB and a note says the rest wasn't checked. If the file only looks like a service account file, Guard
+  asks before the search. This makes such a search slower. On one Windows PC, searching a small file took 256 to 272 ms
+  in 0.1.7 and takes 595 to 688 ms now, over four runs each.
+- Running setup again keeps `--personal-details`, `--unattended` and `--min-severity low` and tells you it did. They
+  used to be dropped without a word. If your hooks had `--min-severity high`, setup goes back to medium and says so,
+  and typing the option again brings it back. Setup for the Git hook keeps `--personal-details` too.
+  To drop an option, add `--no-personal-details`, `--no-unattended` or `--min-severity medium`.
+- Clotr for JetBrains can't turn these options off yet, because it names one to Guard only when it's on. If you turn
+  off personal details or a low severity there, setting up again keeps it in Guard's hooks. To turn personal details
+  off, run `clotr-guard setup claude --no-personal-details`. To go back from low to medium, run
+  `clotr-guard setup claude --min-severity medium`. Put your assistant's name in place of `claude`. For Windsurf in a
+  JetBrains IDE, run `clotr-guard setup windsurf --windsurf-jetbrains --no-personal-details` or
+  `clotr-guard setup windsurf --windsurf-jetbrains --min-severity medium`.
+- The engine is 1.6.8, up from 1.6.7. It finds more cards that have an expiry date right after them, as in
+  "4111 1111 1111 1111 12/28", and Guard pauses a prompt that holds one.
+
 ## 0.1.7 (2026-12-27)
 
 After you update, run `clotr-guard setup claude` again. Updating doesn't change a hook you already have, and the first
