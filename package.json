@@ -36,6 +36,6 @@
     "puppeteer-core": "^26.3.0"
   },
   "overrides": {
-    "minimatch": "11.0.10"
+    "minimatch": "11.0.31"
   }
 }
