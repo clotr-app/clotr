@@ -23,16 +23,26 @@ function pages(dir = "") {
 
 const PAGES = [...pages(), "extension/README.md", "extension/engine/README.md"];
 
+// Where a page's relative links and pictures lead: [text](file), src="file", and "[name]: file" on its own line.
+function relativeTargets(text) {
+  return [
+    ...text.matchAll(/\]\(([^)\s]{1,300})\)/g),
+    ...text.matchAll(/\b(?:src|srcset|href)="([^"\s]{1,300})"/g),
+    ...text.matchAll(/^ {0,3}\[[^\]^][^\]]{0,100}\]: (\S{1,300})/gm),
+  ]
+    .map((match) => match[1].split("#")[0])
+    .filter((target) => target && !/^[a-z]+:/i.test(target));
+}
+
+test("a relative link is found in each way Markdown writes one", () => {
+  const text = 'See [a](a.md#part), [b][b] and <img src="c.png">, not [d](https://example.com/d).\n\n[b]: ./b.md\n';
+  assert.deepEqual(relativeTargets(text).sort(), ["./b.md", "a.md", "c.png"]);
+});
+
 test("every relative link and picture in the docs leads to a file", () => {
   const dead = [];
   for (const page of PAGES) {
-    const text = read(page);
-    const targets = [
-      ...text.matchAll(/\]\(([^)\s]{1,300})\)/g),
-      ...text.matchAll(/\b(?:src|srcset|href)="([^"\s]{1,300})"/g),
-    ].map((match) => match[1].split("#")[0]);
-    for (const target of targets) {
-      if (!target || /^[a-z]+:/i.test(target)) continue;
+    for (const target of relativeTargets(read(page))) {
       if (!fs.existsSync(path.join(ROOT, path.dirname(page), target))) dead.push(`${page}: ${target}`);
     }
   }
@@ -59,18 +69,34 @@ test("the README and docs/how-clotr-is-built.md draw the same engine diagram", (
 });
 
 // Every link into this repo on GitHub from a page or a store listing, as the file or folder it names.
-function repoLinks(page) {
-  const found = read(page).matchAll(
-    /https:\/\/github\.com\/clotr-app\/clotr\/(?:blob|tree)\/main\/([^\s)"'<>`#]{1,300})/g,
-  );
-  return [...found].map((match) => match[1]);
+// HEAD is GitHub's other name for the main branch.
+const PAGE_ON_GITHUB = String.raw`github\.com/clotr-app/clotr/(?:blob|tree|raw)`;
+const RAW_FILE = String.raw`raw\.githubusercontent\.com/clotr-app/clotr`;
+const REPO_LINK = new RegExp(
+  String.raw`https://(?:${PAGE_ON_GITHUB}|${RAW_FILE})/(?:main|HEAD)/([^\s)"'<>\x60#?]{1,300})`,
+  "g",
+);
+
+function repoLinks(text) {
+  return [...text.matchAll(REPO_LINK)].map((match) => match[1]);
 }
+
+test("a link to a file in the repo is found in each way GitHub writes one", () => {
+  for (const start of [
+    "https://github.com/clotr-app/clotr/blob/main/",
+    "https://github.com/clotr-app/clotr/tree/HEAD/",
+    "https://github.com/clotr-app/clotr/raw/HEAD/",
+    "https://raw.githubusercontent.com/clotr-app/clotr/main/",
+  ]) {
+    assert.deepEqual(repoLinks(`![a](${start}docs/a.png?raw=true)`), ["docs/a.png"], start);
+  }
+});
 
 const isThere = (file) => fs.existsSync(path.join(ROOT, file));
 
 function deadRepoLinks(exists = isThere) {
   return PAGES.flatMap((page) =>
-    repoLinks(page)
+    repoLinks(read(page))
       .filter((file) => !exists(file))
       .map((file) => `${page}: ${file}`),
   );

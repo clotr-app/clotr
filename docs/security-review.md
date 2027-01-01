@@ -432,10 +432,10 @@ SEC4-swap, SEC6, SEC7 and SEC8, each seen failing before its fix.
   beside the chat. Clotr's warnings never ask you to type anything, so an imitation can't collect details, and the
   site learns nothing beyond the text it already receives. A few narrow exceptions each need you to act. Text the
   site adds to your box while you type, or before you press Enter, is checked with yours, though a page could style
-  it to be hard to see. A reply is checked once per message you send, so the site can test one guess per message
-  against your vault. And in a tab Clotr joined after the page loaded, right after an install or update, a page whose
-  listener came first can still swap its files into a file you pick, until the tab is reloaded. Fixing these would
-  need browser support that extensions don't have.
+  it to be hard to see. When reply checks are on, Clotr checks at most once per message you send. The site controls
+  the reply, but Clotr shows the results only in its own screens. And in a tab Clotr joined after the page loaded,
+  right after an install or update, a page whose listener came first can still swap its files into a file you pick,
+  until the tab is reloaded. Fixing these would need browser support that extensions don't have.
 - Bandage sees only what the page has loaded. Some sites load older messages only as you scroll up, so a label in a
   message that isn't loaded can't be seen, and after a reload or in an older chat a new detail can reuse it, giving
   one label two details in the same chat. Clotr doesn't scroll sites to load more, but scrolling up to the chat's

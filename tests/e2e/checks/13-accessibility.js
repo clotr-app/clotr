@@ -183,8 +183,7 @@ module.exports = async function (env) {
         });
         await resetState(ctx);
       }
-      // The command check's own note is held back with it. CG10 in 23-command-check.js audits it against an
-      // all-on build.
+      // CG10 in 23-command-check.js checks the command note for accessibility.
       await store.set(ctx, { events: [] });
       expect(!problems.length, problems.slice(0, 8).join(" | "));
     },
