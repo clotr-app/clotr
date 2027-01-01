@@ -153,7 +153,7 @@ async function main() {
 
     await check("Z1", "Nothing typed during the run is stored anywhere by Clotr", async () => {
       expect(!stored.problems.length, stored.problems.join(" | "));
-      return `${TYPED_VALUES.size} inputs checked against ${stored.bytes} bytes of storage`;
+      return `${TYPED_VALUES.size} inputs checked against up to ${stored.size} characters of storage`;
     });
 
     await check("Z2", "No Clotr errors or warnings in any console", async () => {

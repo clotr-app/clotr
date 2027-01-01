@@ -523,8 +523,7 @@ module.exports = async function (env) {
     },
   );
 
-  // TQ20 covers each Tourniquet choice on a phone, but it's held back with the rest of Tourniquet. The real test
-  // runs against an all-on build in 21-tourniquet.js.
+  // TQ20 in 21-tourniquet.js checks each Tourniquet choice on a phone.
 
   await check(
     "MOB5C",

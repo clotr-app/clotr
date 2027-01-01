@@ -6,6 +6,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const fc = require("fast-check");
 const { bestOfPair, grewMoreThan } = require("./timing.js");
 const { SECRET_KINDS, EXTRA_KINDS, makeSecrets } = require("./fixtures/secrets.js");
@@ -101,16 +102,16 @@ function expectFindingsCover(fixture, shape) {
   assert.ok(occurrences, `${fixture.kind}:${shape.name}: planted secret is not in its paste`);
 }
 
-test("property: detect() never throws on any string", () => {
-  fc.assert(
+test("property: detect() never throws on any string", async () => {
+  await fc.assert(
     fc.property(arbitraryText, (t) => {
       detect(t);
     }),
   );
 });
 
-test("property: every finding detect() returns is well formed", () => {
-  fc.assert(
+test("property: every finding detect() returns is well formed", async () => {
+  await fc.assert(
     fc.property(arbitraryText, (t) => {
       assert.ok(wellFormed(detect(t), t));
     }),
@@ -123,11 +124,11 @@ const agreesWithItself = fc.property(arbitraryText, (t) => {
   assert.deepEqual(first, resultShape(detect(t)));
 });
 
-test("property: detect() agrees with itself on the same text", () => {
-  fc.assert(agreesWithItself);
+test("property: detect() agrees with itself on the same text", async () => {
+  await fc.assert(agreesWithItself);
 });
 
-test("the agreement property fails a rule that changes its answer on the same text", () => {
+test("the agreement property fails a rule that changes its answer on the same text", async () => {
   let runs = 0;
   const unstable = {
     id: "planted_unstable",
@@ -138,14 +139,14 @@ test("the agreement property fails a rule that changes its answer on the same te
   const { PATTERNS } = globalThis.Clotr;
   PATTERNS.push(unstable);
   try {
-    assert.throws(() => fc.assert(agreesWithItself));
+    await assert.rejects(async () => fc.assert(agreesWithItself));
   } finally {
     PATTERNS.splice(PATTERNS.indexOf(unstable), 1);
   }
 });
 
-test("property: detect() grows with an ordinary paste", () => {
-  fc.assert(
+test("property: detect() grows with an ordinary paste", async () => {
+  await fc.assert(
     fc.property(arbitraryText, (t) => {
       const unit = t || "x";
       const make = (n) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
@@ -168,7 +169,7 @@ test("secret fixtures include the detector kinds that share a finding", () => {
   assert.ok(fixtures.every((fixture) => fixture.shapes.every((shape) => !shape.ratchet)));
 });
 
-test("property: Cover it and generalize leave no 12-character run of each planted secret", () => {
+test("property: Cover it and generalize leave no 12-character run of each planted secret", async () => {
   for (const fixture of makeSecrets(20261019)) {
     for (const shape of fixture.shapes) {
       assert.ok(!shape.ratchet, fixture.kind + ":" + shape.name + " cannot be left on the ratchet");
@@ -182,7 +183,7 @@ test("property: Cover it and generalize leave no 12-character run of each plante
       assert.deepEqual(residues, [], `${key}: a 12-character run remains after Cover it`);
     }
   }
-  fc.assert(
+  await fc.assert(
     fc.property(seededCase, ({ seed, kind, shapeName }) => {
       const { fixture, shape } = caseFrom(seed, kind, shapeName);
       const results = detect(shape.text);
@@ -238,11 +239,11 @@ test("property: structure-aware fuzz leaves no 12-character run after Cover it",
   );
 });
 
-test("property: two different secrets are gone in both paste orders", () => {
+test("property: two different secrets are gone in both paste orders", async () => {
   const pairKinds = fc
     .tuple(fc.constantFrom(...SECRET_KINDS), fc.constantFrom(...SECRET_KINDS))
     .filter(([left, right]) => left !== right);
-  fc.assert(
+  await fc.assert(
     fc.property(
       pairKinds,
       fc.constantFrom(...FIXTURE_SEEDS),
@@ -307,15 +308,23 @@ test("property: two different secrets are gone in both paste orders", () => {
   );
 });
 
-test("property: each finding maps to raw text, covers its planted secret, and stands alone", () => {
+test("property: each finding maps to raw text, covers its planted secret, and stands alone", async () => {
   for (const fixture of makeSecrets(20261019)) {
     for (const shape of fixture.shapes) expectFindingsCover(fixture, shape);
   }
-  fc.assert(
+  await fc.assert(
     fc.property(seededCase, ({ seed, kind, shapeName }) => {
       const { fixture, shape } = caseFrom(seed, kind, shapeName);
       expectFindingsCover(fixture, shape);
     }),
     { numRuns: 180, seed: 20261021 },
   );
+});
+
+// From fast-check 5 on, fc.assert answers later, so a property nobody waits for can fail without failing its test.
+test("every property check in this file is waited for", () => {
+  const source = fs.readFileSync(__filename, "utf8");
+  const calls = source.match(/^.*\bfc\.assert\(.*$/gm).filter((line) => !/^\s*(?:\/\/|const calls)/.test(line));
+  assert.ok(calls.length >= 8, `found ${calls.length}`);
+  for (const line of calls) assert.match(line, /await (?:assert\.rejects\(async \(\) => )?fc\.assert\(/);
 });
