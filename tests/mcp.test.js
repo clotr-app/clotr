@@ -39,10 +39,14 @@ test("MCP never applies repository ignores or accepts undeclared suppression inp
   }
 });
 
+// npm sets npm_execpath only for what it starts itself. Beside the node program is where Windows keeps npm, and
+// ../lib is where Linux and macOS usually do.
 function npmCliPath() {
+  const nodeFolder = path.dirname(process.execPath);
   const candidates = [
     process.env.npm_execpath,
-    path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js"),
+    path.join(nodeFolder, "node_modules", "npm", "bin", "npm-cli.js"),
+    path.join(nodeFolder, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
   ].filter(Boolean);
   const found = candidates.find((file) => fs.existsSync(file));
   assert.ok(found, "npm's CLI is available for the local package install");
