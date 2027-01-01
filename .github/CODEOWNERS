@@ -13,11 +13,15 @@
 /.gitleaks.toml                   @BilliamBaSH
 # Tool settings I rely on, and what decides how a diff shows.
 /.gitattributes                   @BilliamBaSH
-# The sign-off check, what picks the tests that run, and the published copies of the workflows and settings above.
+# The sign-off check, what picks the tests that run and the tests that guard it, and the published copies of the workflows and settings above.
 /tools/dco-check.js               @BilliamBaSH
 /tools/browser-checks.js          @BilliamBaSH
 /tools/unit-tests.js              @BilliamBaSH
 /tests/e2e/shards.js              @BilliamBaSH
+/tests/browser-checks.test.js     @BilliamBaSH
+/tests/unit-tests.test.js         @BilliamBaSH
+/tests/docs-links.test.js         @BilliamBaSH
+/tests/e2e-shards.test.js         @BilliamBaSH
 # How AI workers are told to work.
 /AGENTS.md                        @BilliamBaSH
 /CLAUDE.md                        @BilliamBaSH

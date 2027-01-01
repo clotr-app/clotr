@@ -94,3 +94,13 @@ test("e2e shards: run.js reports the storage check itself, whichever sections it
     assert.ok(!checkIdsOf(section).includes("Z1"), `${section}.js has Z1, so only its shard would run it`);
   }
 });
+
+test("e2e shards: the storage size reported is the most it held, not every look added up", async () => {
+  const looks = ["1234567890", "12", "12345"];
+  const { size } = await runSections(["a", "b", "c"], {
+    runSection: async () => {},
+    readStorage: async () => looks.shift(),
+    typed: new Set(),
+  });
+  assert.equal(size, 10);
+});

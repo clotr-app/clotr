@@ -17,19 +17,19 @@ function typedValuesIn(stored, typed) {
 
 async function runSections(names, { runSection, readStorage, typed }) {
   const problems = [];
-  let bytes = 0;
+  let size = 0; // the most the storage held at one time, in characters
   for (const name of names) {
     await runSection(name);
     try {
       const stored = await readStorage();
-      bytes += stored.length;
+      size = Math.max(size, stored.length);
       const found = [...new Set(typedValuesIn(stored, typed))];
       if (found.length) problems.push(`found in storage after ${name}: ${found.join(", ")}`);
     } catch (err) {
       problems.push(`couldn't read the storage after ${name}: ${err.message}`);
     }
   }
-  return { problems, bytes };
+  return { problems, size };
 }
 
 module.exports = { runSections, typedValuesIn };
