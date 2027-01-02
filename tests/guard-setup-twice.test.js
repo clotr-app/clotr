@@ -149,14 +149,18 @@ for (const setup of SETUPS) {
   });
 }
 
-test("setup claude without --unattended after a setup with it keeps one set of hooks", () => {
+test("setup claude without --unattended after a setup with it keeps one set of hooks and the option", () => {
   const machine = makeMachine(false);
   const file = settingsFile(machine, false);
   runGuard(machine, ["setup", "claude", "--unattended"]);
   runGuard(machine, ["setup", "claude"]);
   const settings = readSettings(file);
   assert.equal(allHooks(settings).length, 4);
-  assert.equal(JSON.stringify(settings).includes("--unattended"), false);
+  // The prompt hook has nobody to ask, so it never carries the option.
+  assert.equal(JSON.stringify(settings).split("--unattended").length > 3, true);
+  runGuard(machine, ["remove", "claude"]);
+  runGuard(machine, ["setup", "claude"]);
+  assert.equal(JSON.stringify(readSettings(file)).includes("--unattended"), false);
 });
 
 // ---------- Every option mix the writer can write ----------

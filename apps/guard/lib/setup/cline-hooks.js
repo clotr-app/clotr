@@ -325,6 +325,7 @@ function updateClineHooks({
   includePersonalDetails = false,
   platform = process.platform,
   bareLine = project,
+  reads = new Map(),
 } = {}) {
   if (!remove && platform === "win32") throw new Error("cline-hooks-unsupported-on-windows");
   // A project's hook files run the clotr-guard on PATH only when this PC has one.
@@ -358,6 +359,7 @@ function updateClineHooks({
     cwd,
     portable,
     project,
+    reads,
   };
   for (const name of Object.keys(definitions)) {
     if (updateClineHook(name, context)) changed.push(name);
@@ -380,13 +382,14 @@ function updateClineHooks({
 // Guard path or options change, and keeps chaining to the backup.
 function updateClineHook(
   name,
-  { directory, root, remove, dryRun, cli, node, minimum, includePersonalDetails, cwd, portable, project },
+  { directory, root, remove, dryRun, cli, node, minimum, includePersonalDetails, cwd, portable, project, reads },
 ) {
   const file = path.join(directory, name);
   const backup = `${file}.clotr-guard.bak`;
   assertNoSymlinkComponents(root, file);
   assertNoSymlinkComponents(root, backup);
-  const current = readConfigIfThere(file);
+  // Setup already read the file for its options, so it's changed as it was then.
+  const current = reads.has(file) ? reads.get(file) : readConfigIfThere(file);
   const previousBackup = readConfigIfThere(backup);
   const own = current && isManagedClineHook(current.content, name, backup, cwd, project);
   if (remove) {

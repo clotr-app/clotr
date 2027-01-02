@@ -1,6 +1,6 @@
 {
   "displayName": "Clotr for VS Code-compatible editors",
-  "description": "Warns when open files contain secrets, API keys, tokens, passwords and credentials an AI coding assistant can read. Clotr Guard checks prompts and stops assistants from reading secret files.",
+  "description": "Warns when open files contain secrets, API keys, tokens, passwords and credentials an AI coding assistant can read. Clotr Guard checks prompts and stops assistants from opening secret files with their file-read tools.",
   "checkClipboard": "Clotr: Check my clipboard",
   "checkSelection": "Clotr: Check selection",
   "setupGuard": "Clotr: Set up Clotr Guard for AI coding assistants",
@@ -56,6 +56,7 @@
   "guardRemoved": "Clotr Guard hooks were removed.",
   "guardMoved": "Clotr Guard moved since the last update. Set it up again?",
   "guardMovedAction": "Set it up again",
+  "moveToEnvLoad": "Your code now reads this from .env, so your app has to load that file. With Node.js 20.6 or later, node --env-file=.env does it. Code that runs in a browser can't read it this way.",
   "ignoreOne": "Ignore this occurrence",
   "addFingerprintToIgnore": "Add fingerprint to .clotrignore",
   "clotrIgnoreWriteError": "Clotr couldn't update .clotrignore safely.",

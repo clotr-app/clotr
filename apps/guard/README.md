@@ -117,6 +117,11 @@ the snippet to use in its place. Most assistants start a server in the project y
 so a project could bring its own program named `clotr-guard` or name its own npm registry, and that program would get the
 text you wanted checked.
 
+If you added Clotr from an MCP registry, your assistant starts it with npx too, so an open project can bring its own
+`clotr-guard` there as well. Install Guard with `npm install -g clotr-guard` and put the snippet from
+`clotr-mcp --print-config claude` in place of the registry's entry, with your assistant's name in place of `claude`.
+Updating Guard doesn't change an entry you already added.
+
 The server runs on this computer over standard input and output. It checks only when the assistant calls it and
 returns finding kinds and masked forms. `include_personal_details` adds personal details to `check_text` and
 `clean_text`; credentials stay checked either way. When the engine runs out of time, both tools return
@@ -195,6 +200,13 @@ On Windows the hook starts the Node it names directly, and doesn't clear `NODE_O
 Some Claude Code hooks from Guard 0.1.6 and earlier had only `/bin/sh` or `cmd.exe` as their command. Another tool that reads Claude
 Code's settings and skips a hook's `args` could start that shell with your prompt as its input. `clotr-guard status`
 points out an old hook, and running `clotr-guard setup claude` again replaces it. Updating Guard doesn't.
+`clotr-guard status` looks at your user settings only. If you set a project up with `--project`, run
+`clotr-guard setup claude --project` from the folder with that project's `.claude` folder in it. From a subfolder, the
+old hook stays.
+
+Running setup again keeps `--personal-details`, `--unattended` and `--min-severity low` when your hooks already have
+them, and says so. `--min-severity high` lets more through, so setup goes back to medium unless you type it again, and
+tells you when it did. To drop an option, add `--no-personal-details`, `--no-unattended` or `--min-severity medium`.
 
 The other tools' hooks on macOS and Linux pass the node and Guard they name to `/bin/sh`. Every hook Guard writes
 there clears `NODE_OPTIONS` first, so a Node preload that prints can't get in the way of Guard's answer. A hook only
@@ -243,12 +255,13 @@ judge paths by name alone. A folder that a reader such as `grep -r` reads in ful
 one too big or slow for that stops the command, as does a check that runs past 10 seconds.
 
 File-read hooks check Claude Code's `Read`, Cursor's Agent file reads, Gemini CLI's `read_file`, Windsurf Cascade's
-`pre_read_code`, Antigravity's `read_file` and its MCP servers' file reads, and Cline's `PreToolUse`. A secret file is denied in every tool, with a reason for the assistant. In
-Claude Code an ordinary file with credentials asks you first by default. With `setup claude --unattended`, it stops
-the read with a reason Claude can report. The other tools stop it, and reading it again won't get it through. Binary
-files and folders pass. Text in UTF-16 or an older code page is checked like any other, and so is a
-UTF-8 line another tool added to a UTF-16 file with a byte order mark. Past 256 KiB only the start is checked, with a
-note saying so.
+`pre_read_code`, Antigravity's `read_file` and its MCP servers' file reads, and Cline's `PreToolUse`. A secret file is
+denied in each of these tools, with a reason for the assistant. The check runs when the assistant uses one of them, so
+it doesn't cover a file that reaches the assistant another way. In Claude Code an ordinary file with credentials asks
+you first by default. With `setup claude --unattended`, it stops the read with a reason Claude can report. The other
+tools stop it, and reading it again won't get it through. Binary files and folders pass. Text in UTF-16 or an older
+code page is checked like any other, and so is a UTF-8 line another tool added to a UTF-16 file with a byte order mark.
+Past 256 KiB only the start is checked, with a note saying so.
 
 Gemini CLI loads `.env` files by default. `setup gemini` prints how to turn that off with `advanced.ignoreLocalEnv` and
 leaves the choice to you.
@@ -271,9 +284,11 @@ over the size limit.
 
 The read hook also checks searches that return matching lines: Claude Code's `Grep` only in `output_mode: "content"`,
 Gemini CLI's `search_file_content` and `grep_search`, Cline's `search_files` and `search_codebase`, and Gemini's
-`read_many_files`. Claude's `files_with_matches` and `count` modes return paths or counts and pass. Guard checks the
-search path and include glob, then walks up to 2,048 entries or 250 ms total, skipping `.git` and `node_modules`. Ripgrep and Git reachability probes
-share that same time limit. If a limit is reached, the search passes with a note in the assistant's window.
+`read_many_files`. Claude's `files_with_matches` and `count` modes return paths or counts and pass. A search Claude
+runs in one file that's only named like a secret one, such as `secrets.ts`, is checked by the file's text, as a read of
+it is. Past 256 KiB the rest of that file isn't checked, and a note says so. Guard checks the search path and include
+glob, then walks up to 2,048 entries or 250 ms total, skipping `.git` and `node_modules`. Ripgrep and Git reachability
+probes share that same time limit. If a limit is reached, the search passes with a note in the assistant's window.
 
 Guard follows the tools' filters when deciding whether a found file can be returned:
 
@@ -354,7 +369,7 @@ again points the hook at the Guard and the node you ran it from. If the hook's G
 a Node upgrade, commits go through with a line asking you to set the check up again, and the same goes for a check
 that fails to run. Setup and remove still know a hook whose node is gone as Clotr's, so either one fixes it. Add
 `--personal-details` to `setup git` and the hook checks personal details too. If you added it by hand to a hook Guard
-0.1.4 wrote, setup keeps it. The Git check stops findings of medium
+0.1.4 wrote, setup keeps it too. The Git check stops findings of medium
 severity and up, so `setup git` refuses `--min-severity`.
 
 For the pre-commit framework, add this to your `.pre-commit-config.yaml`:

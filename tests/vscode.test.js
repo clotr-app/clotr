@@ -199,7 +199,7 @@ test(
   { skip: !fs.existsSync(VSIX) },
   () => {
     const manifest = JSON.parse(readZipEntry(VSIX, "extension/package.json"));
-    assert.equal(manifest.version, "0.3.5");
+    assert.equal(manifest.version, "0.3.6");
     assert.equal(manifest.engines.vscode, "^1.57.0");
     assert.deepEqual(manifest.extensionKind, ["workspace"]);
     assert.equal(manifest.icon, "icon.png");
@@ -239,10 +239,10 @@ test(
 
 // Open VSX shows the version beside the README, and the engine build changes often, so neither number is
 // typed into the README, where it would go stale.
-test("VS Code is 0.3.5 and its README leaves version numbers to the extension listing", () => {
+test("VS Code is 0.3.6 and its README leaves version numbers to the extension listing", () => {
   const editor = JSON.parse(fs.readFileSync(path.join(APP, "package.json"), "utf8"));
   const readme = fs.readFileSync(path.join(APP, "README.md"), "utf8");
-  assert.equal(editor.version, "0.3.5");
+  assert.equal(editor.version, "0.3.6");
   assert.doesNotMatch(readme, /^Version \d/m);
   assert.doesNotMatch(readme, /engine \d+\.\d+\.\d+/i);
 });
@@ -254,7 +254,7 @@ test("the VS Code README opens as a store page and keeps build steps behind a li
     "",
     "Clotr for VS Code is for people who code with AI assistants in VS Code, Cursor, Windsurf and VSCodium. It underlines API keys, tokens and passwords in the files you have open, so you know they're there before they end up in a prompt. It names the kind of credential and never shows the value.",
     "",
-    "Clotr Guard, which you can set up from the extension, goes further: it checks your prompts before they're sent and stops supported assistants from reading secret files such as `.env`.",
+    "Clotr Guard, which you can set up from the extension, goes further: it checks your prompts before they're sent and stops supported assistants from opening secret files such as `.env` with their file-read tools.",
     "",
     "![Clotr warning on an unsaved sample in Cursor](https://github.com/clotr-app/clotr/raw/HEAD/apps/vscode/images/open-file-warning.png)",
   ].join("\n");
@@ -262,7 +262,7 @@ test("the VS Code README opens as a store page and keeps build steps behind a li
   // The packager points a relative link at the repository's root, which this folder isn't,
   // so the listing would get a dead link. Every link here is a full one.
   assert.doesNotMatch(readme, /\]\((?!https?:|#|mailto:)/);
-  assert.match(readme, /no network calls/);
+  assert.match(readme, /File checks run on this computer, and Clotr has no server or account\./);
   assert.match(readme, /without showing its value/);
   assert.match(readme, /\.clotrignore/);
   assert.match(readme, /salted fingerprint/);
@@ -1473,6 +1473,32 @@ test("VS Code keeps each split ID with its own ignore fingerprint and file range
   }
 });
 
+test("Move to .env says once in each window that the app has to load .env itself", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-move-env-load-"));
+  try {
+    fs.writeFileSync(path.join(root, ".gitignore"), ".env\n");
+    const fake = fakeVscode([], {}, {}, root);
+    const doc = fake.mkDocument(path.join(root, "app.js"), `run("${KEY}", "${KEY.slice(0, -1)}P");`);
+    doc.languageId = "javascript";
+    fake.vscode.workspace.textDocuments.push(doc);
+    await activateExtension(fake);
+    for (let move = 0; move < 2; move += 1) {
+      const diagnostic = fake.entries.get(doc.uri.toString())[0];
+      const actions = fake.codeActionProviders[0].provider.provideCodeActions(doc, diagnostic.range, {
+        diagnostics: [diagnostic],
+      });
+      const action = actions.find((item) => item.title === "Move to .env");
+      await fake.commands.get(action.command.command)(...action.command.arguments);
+    }
+    assert.equal(doc.getText(), "run(process.env.CLOTR_AWS_ACCESS_KEY, process.env.CLOTR_AWS_ACCESS_KEY_2);");
+    assert.deepEqual(fake.vscode.window.messages, [
+      "Your code now reads this from .env, so your app has to load that file. With Node.js 20.6 or later, node --env-file=.env does it. Code that runs in a browser can't read it this way.",
+    ]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("VS Code refuses raw value lines and shows one command message", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-raw-ignore-"));
   fs.writeFileSync(path.join(root, ".clotrignore"), `value: ${KEY}\n`);
@@ -2418,6 +2444,30 @@ test("Guard previews its target file and every hook before it can write them", a
   }
 });
 
+test("Guard setup from VS Code turns off what the settings no longer ask for", async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-guard-off-"));
+  const fake = fakeVscode([], {}, { minSeverity: "low", personalDetailsInFiles: true }, workspace);
+  const home = fake.context.clotrGuardHome;
+  const setUp = async () => {
+    fake.setPicks([
+      (items) => items.find((item) => item.remove === false),
+      (items) => [items.find((item) => item.tool === "claude")],
+    ]);
+    await fake.commands.get("clotr.setupGuard")();
+    return guard.managedHooks("claude", { home }).map((hook) => [hook.minimum, hook.includePersonalDetails]);
+  };
+  try {
+    await activateExtension(fake);
+    assert.deepEqual(await setUp(), [["low", true]]);
+    fake.config.minSeverity = "medium";
+    fake.config.personalDetailsInFiles = false;
+    assert.deepEqual(await setUp(), [["medium", false]]);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("the VS Code Guard picker hides Cline on Windows while Guard keeps its implementation", async () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "clotr-vscode-cline-"));
   const fake = fakeVscode([], {}, {}, workspace);
@@ -2835,6 +2885,28 @@ test("hooks rewritten after an update keep their own options, not the settings o
   }
 });
 
+test("Claude Code hooks set up for unattended runs stay that way after an update", async () => {
+  const fixture = guardUpdateFixture("clotr-vscode-update-unattended-");
+  const { home, newScript } = fixture;
+  try {
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    fixture.setUpOld(["setup", "claude", "--unattended"]);
+    const settings = path.join(home, ".claude", "settings.json");
+    const count = () => fs.readFileSync(settings, "utf8").split("--unattended").length;
+    const before = count();
+    const globalValues = { welcomeShown: true, extensionVersion: "0.0.1" };
+    await fixture.start(null, globalValues);
+    await waitFor(() => globalValues.extensionVersion === "0.0.2", "the update marked done");
+    assert.deepEqual(
+      guard.managedHooks("claude", { home }).map((entry) => entry.script),
+      [newScript],
+    );
+    assert.equal(count(), before);
+  } finally {
+    removeScratch(fixture.scratch);
+  }
+});
+
 test("each workspace's Git hook is rewritten in every window, and never in an untrusted one", async () => {
   const fixture = guardUpdateFixture("clotr-vscode-update-git-");
   const { home, oldScript, newScript } = fixture;
@@ -2980,6 +3052,7 @@ test("when Node.js is missing or Guard fails, the question shows and comes back 
       path.join(path.dirname(failingGuard), "..", "package.json"),
       JSON.stringify({ name: "clotr-guard", version: BUNDLED_GUARD_VERSION }),
     );
+    addSetupOptionsFile(path.join(GLOBAL_MODULES, "clotr-guard"));
     const failing = await fixture.start(workspace, globalValues, (window) => {
       window.setInformationChoice("Set it up again");
       window.setPicks([
@@ -3019,6 +3092,7 @@ function installStubGlobalGuard(packageJson) {
   const folder = path.join(GLOBAL_MODULES, "clotr-guard");
   fs.mkdirSync(path.join(folder, "bin"), { recursive: true });
   if (packageJson !== null) fs.writeFileSync(path.join(folder, "package.json"), packageJson);
+  addSetupOptionsFile(folder);
   fs.writeFileSync(
     path.join(folder, "bin", "clotr-guard.js"),
     [
@@ -3035,6 +3109,12 @@ function installStubGlobalGuard(packageJson) {
     ].join("\n"),
   );
   return path.join(folder, "bin", "clotr-guard.js");
+}
+
+// The file a global Guard has once its setup can turn an option off, which 0.1.7 on npm doesn't have.
+function addSetupOptionsFile(folder) {
+  fs.mkdirSync(path.join(folder, "lib", "setup"), { recursive: true });
+  fs.writeFileSync(path.join(folder, "lib", "setup", "setup-options.js"), "");
 }
 
 // A made-up global Guard that is a whole copy of the bundled one, with its package.json saying `version`.
@@ -3207,6 +3287,10 @@ test("a global Guard is used only when its version is the same as or newer than 
       if (used) assert.equal(cli && fs.realpathSync(cli), fs.realpathSync(globalScript), what);
       else assert.equal(cli, null, what);
     }
+    // Guard 0.1.7 from npm refuses --no-personal-details, so the bundled copy runs instead.
+    installStubGlobalGuard(packageJsonFor(BUNDLED_GUARD_VERSION));
+    fs.rmSync(path.join(GLOBAL_MODULES, "clotr-guard", "lib"), { recursive: true });
+    assert.equal(await fake.extensionApi.globalGuardCli(process.execPath, workspace), null, "without the new options");
     removeGlobalGuard();
     assert.equal(await fake.extensionApi.globalGuardCli(process.execPath, workspace), null, "no global Guard at all");
   } finally {
@@ -3934,13 +4018,15 @@ test("Move to .env offers to add .env to .gitignore when Git doesn't ignore it y
       await fake.commands.get(move.command.command)(...move.command.arguments);
       assert.equal(doc.getText(), "const token = process.env.CLOTR_AWS_ACCESS_KEY;");
       const gitignore = fs.readFileSync(path.join(root, ".gitignore"), "utf8");
+      // Apart from the line about loading .env, which comes either way.
+      const notes = fake.vscode.window.messageCalls.filter((call) => !call.message.includes("has to load"));
       if (ignored) {
-        assert.deepEqual(fake.vscode.window.messages, []);
+        assert.deepEqual(notes, []);
         assert.equal(gitignore, "node_modules/\n.env\n");
       } else {
-        assert.equal(fake.vscode.window.messageCalls.length, 1);
-        assert.match(fake.vscode.window.messageCalls[0].message, /\.env.*Git doesn't ignore/);
-        assert.deepEqual(fake.vscode.window.messageCalls[0].choices, ["Add it to .gitignore"]);
+        assert.equal(notes.length, 1);
+        assert.match(notes[0].message, /\.env.*Git doesn't ignore/);
+        assert.deepEqual(notes[0].choices, ["Add it to .gitignore"]);
         assert.equal(gitignore, "node_modules/\n.env\n");
       }
       assert.equal(JSON.stringify(fake.vscode.window.messages).includes(KEY), false);

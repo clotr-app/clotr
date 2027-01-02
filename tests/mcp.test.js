@@ -449,10 +449,10 @@ test("check_text and clean_text show at most a quarter of another kind", () => {
   assert.ok(shown(replaced.masked) <= Math.floor(KEY.length / 4), replaced.masked);
 });
 
-test("the Guard package and MCP command use version 0.1.7", () => {
+test("the Guard package and MCP command use version 0.1.8", () => {
   assert.equal(guardPackage.private, true);
   assert.equal(guardPackage.bin["clotr-mcp"], "bin/clotr-mcp.js");
-  assert.equal(guardPackage.version, "0.1.7");
+  assert.equal(guardPackage.version, "0.1.8");
   assert.ok(guardPackage.files.includes("bin"));
   assert.ok(guardPackage.files.includes("lib/text-checks/engine-loader.js"));
   assert.ok(guardPackage.files.includes("dist"));

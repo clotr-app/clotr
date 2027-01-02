@@ -48,16 +48,17 @@ function runGuardCommand(command, args, options, timeoutMs = GUARD_COMMAND_TIMEO
 }
 
 // Guard's command line for one tool. Git's hook has no options; an assistant's hooks carry the lowest
-// level they stop at and whether they check personal details.
+// level they stop at and whether they check personal details. Setup always names both, since Guard keeps the options
+// of the hooks already there when they're left out.
 function guardArgs(cli, tool, { remove = false, dryRun = false, minimum = "medium", personalDetails = false } = {}) {
+  const options = ["--min-severity", minimum, personalDetails ? "--personal-details" : "--no-personal-details"];
   return [
     cli,
     remove ? "remove" : "setup",
     tool,
     ...(tool === "git" ? ["--project"] : []),
     ...(dryRun ? ["--dry-run"] : []),
-    ...(tool !== "git" && minimum !== "medium" ? ["--min-severity", minimum] : []),
-    ...(tool !== "git" && personalDetails ? ["--personal-details"] : []),
+    ...(tool !== "git" && !remove ? options : []),
   ];
 }
 

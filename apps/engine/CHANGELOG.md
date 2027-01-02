@@ -1,5 +1,24 @@
 # Clotr engine
 
+## 1.6.8 (2027-01-02)
+
+Known issue: some sentences and code about a password still warn, like "the password was rejected" or
+`const token = parts[1];`. 1.6.7 does the same.
+
+Known issue: a number near a code's name still warns when it isn't the code, like `OTP_EXPIRY=4821` or `pin: PB13`.
+1.6.7 does the same.
+
+- Clotr finds more cards that have an expiry date or a security code right after them, as in
+  "4111 1111 1111 1111 12/28". A card written without spaces, or with only a security code after it, needs a word like
+  "card" or "Visa" right before it, since an invoice number and a date look the same. Without such a word, a text about
+  an order or an invoice stays quiet. Some cards next to other numbers can still be missed.
+- Copy a cleaned version hides more copies of a detail. The code in "CVV2123" goes even when the same three digits
+  stand somewhere else. So do a phone in its own WhatsApp or call link, an accented street inside a map link, a CSV
+  password with a quote in it, and many passwords with letters and numbers that you repeat without the exclamation
+  mark. Cover it does the same in plain text boxes. Some links and some copies in rich-text editors can still be
+  missed, so read the cleaned text before you share it. The browser extension gets these changes to its buttons in its
+  own later release.
+
 ## 1.6.7 (2026-12-27)
 
 Known issue: some sentences and code about a password still warn, like "the password was rejected" or

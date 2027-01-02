@@ -155,6 +155,8 @@ async function globalGuardCli(node, excludedWorkspace = null) {
   const folder = path.join(root, "clotr-guard");
   const cli = path.join(folder, "bin", "clotr-guard.js");
   if (!isFile(cli)) return null;
+  // Guard 0.1.7 and earlier refuse the options that turn one off (see guardArgs), and don't have this file.
+  if (!isFile(path.join(folder, "lib", "setup", "setup-options.js"))) return null;
   return atLeast(packageVersion(path.join(folder, "package.json")), BUNDLED_VERSION) ? cli : null;
 }
 

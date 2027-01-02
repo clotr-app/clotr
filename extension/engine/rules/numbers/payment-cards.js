@@ -289,6 +289,42 @@
     return !orderNumberNotCard(text, match);
   }
 
+  // "4111 1111 1111 1111 12/28 123": the pattern reads on into the expiry or the security code after the card. A card
+  // in its printed groups with a month and year after it is enough, unless the text is about an order or an invoice. A
+  // number in one piece, or one with only a code after it, needs a card word right before it, since an invoice with a
+  // date or an amount looks the same.
+  const CARD_THEN_MORE = new RegExp(
+    String.raw`(?<![\d.]|\d[ -])(\d{4}([ -])\d{4}\2\d{4}\2\d{4}|\d{4}([ -])\d{6}\3\d{5}|\d{15,16})[ ]{1,3}` +
+      String.raw`(?:(?<expiry>(?:0?[1-9]|1[0-2])[ ]?[/-][ ]?(?:20)?\d\d(?![\d/-]))|\d{3,4}(?![\d/-]|[ ]\d))`,
+    "g",
+  );
+
+  const CARD_NAME_RIGHT_BEFORE = new RegExp(
+    String.raw`(?<![\p{L}])(?:${CARD_NAMES})(?:\s+(?:number|no\.?|is))*\s*[:#=]?\s*$`,
+    "iu",
+  );
+
+  const ORDER_WORD = new RegExp(
+    `${LABELS_BEFORE}|${LABELS_AFTER}|${cardOrderLabels("whole")}|bestell|rechnung|sendung`,
+    "iu",
+  );
+
+  function cardsBeforeMore(text, ibans) {
+    const cards = [];
+    let aboutOrder = null; // asked once, and only when a card shape turns up
+    for (const match of text.matchAll(CARD_THEN_MORE)) {
+      const card = { 0: match[1], index: match.index };
+      if (!cardNetwork(match[1].replace(/\D/g, ""))) continue;
+      if (!CARD_NAME_RIGHT_BEFORE.test(text.slice(Math.max(0, match.index - 40), match.index))) {
+        if (!match.groups.expiry || !/[ -]/.test(match[1])) continue;
+        if (aboutOrder === null) aboutOrder = ORDER_WORD.test(text);
+        if (aboutOrder) continue;
+      }
+      if (typedCard(text, card, ibans)) cards.push(match[1]);
+    }
+    return cards;
+  }
+
   // One digit a group, or groups of 3+ with a shorter last one and at most one middle group that isn't four.
   // Ones and twos are a lotto line, scores or an IMEI read out.
   function cardGrouping(sizes) {
@@ -325,6 +361,8 @@
   function findCards(text) {
     const ibans = ibanRanges(text);
     const found = [...text.matchAll(CARD_RE)].filter((match) => typedCard(text, match, ibans)).map((match) => match[0]);
+
+    for (const card of cardsBeforeMore(text, ibanRanges(text))) if (!found.includes(card)) found.push(card);
 
     for (const run of numberRuns(text)) {
       if (hasNumberWord(run.groups)) {

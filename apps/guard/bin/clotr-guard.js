@@ -70,6 +70,10 @@ const { managedHooks, previewManagedHooks } = onFirstUse("../lib/setup/installed
   "managedHooks",
   "previewManagedHooks",
 ]);
+const { hookSetupOptions, setupOptionLines } = onFirstUse("../lib/setup/setup-options.js", [
+  "hookSetupOptions",
+  "setupOptionLines",
+]);
 const { mergeHook, updateSettings } = onFirstUse("../lib/setup/assistant-settings.js", ["mergeHook", "updateSettings"]);
 const { clineHookSource, updateClineHooks } = onFirstUse("../lib/setup/cline-hooks.js", [
   "clineHookSource",
@@ -425,19 +429,8 @@ function runSetup(action, rest, { cwd, home, platform, minimum, scriptPath }) {
   const refused = setupToolRefused(tool, rest);
   if (refused !== null) return refused;
   try {
-    const result = updateSettings(tool, {
-      project: rest.includes("--project"),
-      dryRun: rest.includes("--dry-run"),
-      remove: action === "remove",
-      cwd,
-      home,
-      platform,
-      minimum,
-      includePersonalDetails: rest.includes("--personal-details"),
-      unattended: rest.includes("--unattended"),
-      windsurfJetBrains: rest.includes("--windsurf-jetbrains"),
-    });
-    printHookLines(tool, action, rest, result, cwd);
+    const options = hookSetupOptions(action, tool, rest, { cwd, home, platform, minimum });
+    printHookLines(tool, action, options, updateSettings(tool, options), cwd);
     return 0;
   } catch (error) {
     return settingsSetupError(error);
@@ -448,13 +441,14 @@ function runSetup(action, rest, { cwd, home, platform, minimum, scriptPath }) {
 const RESTART_ANTIGRAVITY = "Restart Antigravity so it loads the hook.";
 
 // The lines setup and remove print for an assistant's hooks.
-function printHookLines(tool, action, rest, result, cwd) {
+function printHookLines(tool, action, options, result, cwd) {
   if (tool === "gemini" && action === "setup" && !result.dryRun) {
     console.log("Gemini CLI loads .env files by default. Turn this off with advanced.ignoreLocalEnv in settings.json.");
   }
   printSetupResult(tool, action, result, cwd);
   if (tool === "antigravity" && action === "setup" && !result.dryRun) console.log(RESTART_ANTIGRAVITY);
-  if (tool === "claude" && action === "setup" && !rest.includes("--unattended")) console.log(UNATTENDED_HINT);
+  for (const line of setupOptionLines(options)) console.log(line);
+  if (tool === "claude" && action === "setup" && !options.unattended) console.log(UNATTENDED_HINT);
   if (result.thisPcOnly) console.log(THIS_PC_ONLY);
   if (result.launcher) console.log(launcherWritten(result.launcher));
   if (result.launcherNotWritten) console.log(launcherNotWritten(result.launcherNotWritten));
@@ -476,6 +470,8 @@ function runGitSetup(action, rest, cwd) {
       remove: action === "remove",
       dryRun: rest.includes("--dry-run"),
       includePersonalDetails: rest.includes("--personal-details"),
+      keepOptions: true,
+      noPersonalDetails: rest.includes("--no-personal-details"),
     });
     if (result.kept) {
       console.log(`Clotr left the pre-commit hook at ${result.hook} as it was, since Clotr didn't write it.`);
@@ -484,7 +480,10 @@ function runGitSetup(action, rest, cwd) {
     console.log(
       `${action === "remove" ? "Removed" : "Set up"} Git pre-commit hook at ${result.hook}${result.changed ? "." : " (no change)."}`,
     );
-    if (result.keptPersonalDetails) console.log("It still checks personal details, as you set the hook to.");
+    if (result.keptPersonalDetails)
+      console.log(
+        "It still checks personal details, as you set the hook to. To go without, add --no-personal-details.",
+      );
     return 0;
   } catch (error) {
     console.error(gitSetupError(error));
@@ -510,7 +509,7 @@ function setupToolRefused(tool, rest) {
     console.error("--windsurf-jetbrains is only for Windsurf.");
     return 2;
   }
-  if (rest.includes("--unattended") && tool !== "claude") {
+  if ((rest.includes("--unattended") || rest.includes("--no-unattended")) && tool !== "claude") {
     console.error("--unattended is only for Claude Code.");
     return 2;
   }

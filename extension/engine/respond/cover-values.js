@@ -115,6 +115,8 @@
   // alone when the value also stands on its own somewhere. Only an ASCII digit beside it counts: Vietnamese or
   // Chinese text runs words into numbers ("số078-05-1120"). A long value, or one found nowhere else, always goes.
   const SHORT_VALUE = 16;
+  // The "2" of "CVV2123" ends the label, so the code after it isn't inside a longer number.
+  const LABEL_ENDING_IN_DIGIT = /(?<![\p{L}\d])(?:cvv|cvc|cv)2$/iu;
   const isDigit = (char) => char !== undefined && char >= "0" && char <= "9";
 
   // ---------- Copies written with escapes ----------
@@ -124,11 +126,24 @@
   const ESCAPED = /%[0-9a-f]{2}|\\[u"\\/nrt]/i;
   const JSON_UNIT = /^\\u[0-9a-f]{4}$/i;
   const JSON_ESCAPES = { '"': '"', "\\": "\\", "/": "/", n: "\n", r: "\r", t: "\t" };
+  // A letter outside ASCII is two to four percent escapes in a row ("%C3%A9" for "é").
+  const UTF8_ESCAPES = /(?:%[89a-f][0-9a-f]){2,4}/iy;
+  function percentLetter(text, i) {
+    UTF8_ESCAPES.lastIndex = i;
+    const escapes = UTF8_ESCAPES.exec(text)?.[0].match(/%../g);
+    const letter =
+      escapes &&
+      utf8At(
+        escapes.map((escape) => parseInt(escape.slice(1), 16)),
+        0,
+      );
+    return letter ? { ch: letter.char, length: letter.size * 3 } : null;
+  }
   // The character an escape at `i` stands for, and its length, or null.
   function escapeAt(text, i) {
     if (text[i] === "%") {
       const decoded = percentDecoded(text, i);
-      return decoded === null ? null : { ch: decoded, length: 3 };
+      return decoded === null ? percentLetter(text, i) : { ch: decoded, length: 3 };
     }
     if (text[i] !== "\\") return null;
     const unit = text.slice(i, i + 6);
@@ -145,9 +160,13 @@
     for (let i = 0; i < text.length;) {
       const escape = escapeAt(text, i);
       const next = i + (escape ? escape.length : 1);
-      clean += escape ? escape.ch : text[i];
-      start.push(i);
-      end.push(next);
+      const read = escape ? escape.ch : text[i];
+      clean += read;
+      // One entry per UTF-16 unit, so an emoji written as escapes keeps the places after it right.
+      for (let unit = 0; unit < read.length; unit++) {
+        start.push(i);
+        end.push(next);
+      }
       i = next;
     }
     return { clean, start, end };
@@ -157,11 +176,14 @@
     const start = [];
     const end = [];
     for (let i = 0; i < read.clean.length;) {
-      const decoded = read.clean[i] === "%" ? percentDecoded(read.clean, i) : null;
-      const next = i + (decoded === null ? 1 : 3);
-      clean += decoded ?? read.clean[i];
-      start.push(read.start[i]);
-      end.push(read.end[next - 1]);
+      const escape = read.clean[i] === "%" ? escapeAt(read.clean, i) : null;
+      const next = i + (escape ? escape.length : 1);
+      const decoded = escape ? escape.ch : read.clean[i];
+      clean += decoded;
+      for (let unit = 0; unit < decoded.length; unit++) {
+        start.push(read.start[i]);
+        end.push(read.end[next - 1]);
+      }
       i = next;
     }
     return { clean, start, end };
@@ -283,12 +305,62 @@
     }
     return found;
   }
+  // The other ways a found value is written in the same text. A CSV cell doubles each quote in it, and a password
+  // told with "!" or a Markdown mark right after it is often repeated without the mark.
+  const TRAILING_MARKS = /[!*`~]+$/;
+  const LETTER_AND_DIGIT = /^(?=.*\p{L})(?=.*\d)/u;
+  const SHORTEST_WITHOUT_MARKS = 8;
+  function otherForms(match) {
+    const forms = [];
+    if (match.includes('"')) forms.push(match.replace(/"/g, '""'));
+    const bare = match.replace(TRAILING_MARKS, "");
+    if (bare !== match && bare.length >= SHORTEST_WITHOUT_MARKS && LETTER_AND_DIGIT.test(bare)) forms.push(bare);
+    return forms;
+  }
+  // A link that calls or messages a number holds the whole number, so its country code goes with it.
+  const CALL_LINK = /(?:\bwa\.me\/|\bwhatsapp\.com\/send\/?\?phone=|\btel:)(?:\+|%2B)?(\d{8,15})(?!\d)/gi;
+  const PHONE_SHAPE = /^\+?[\d\s().-]+$/;
+  const PHONE_DIGITS = 7;
+  // The links by their number's last digits, so a long list of phones isn't checked against every link.
+  function callLinks(text) {
+    const links = new Map();
+    for (const link of text.matchAll(CALL_LINK)) {
+      const end = link.index + link[0].length;
+      const ending = link[1].slice(-PHONE_DIGITS);
+      if (!links.has(ending)) links.set(ending, []);
+      links.get(ending).push({ start: end - link[1].length, end, digits: link[1] });
+    }
+    return links;
+  }
+  function linksCalling(links, match) {
+    if (!links.size || !PHONE_SHAPE.test(match)) return [];
+    const digits = match.replace(/\D/g, "").replace(/^0/, "");
+    if (digits.length < PHONE_DIGITS) return [];
+    return (links.get(digits.slice(-PHONE_DIGITS)) ?? []).filter((link) => link.digits.endsWith(digits));
+  }
+  // "Garden123" is the password again in "I typed Garden123.", not in "Garden1234", "garden123_old" or an email address.
+  const JOINED_BEFORE = /[\p{L}\p{N}_@.-]$/u;
+  const JOINED_AFTER = /^(?:[\p{L}\p{N}_@-]|\.[\p{L}\p{N}])/u;
+  function standsAlone(text, start, end) {
+    return (
+      !JOINED_BEFORE.test(text.slice(Math.max(0, start - 2), start)) && !JOINED_AFTER.test(text.slice(end, end + 3))
+    );
+  }
+  function copiesInOtherForms(text, starts, match, forms) {
+    return forms.flatMap((form) => {
+      const copies = starts.get(form).map((start) => ({ start, end: start + form.length }));
+      const shortened = match.startsWith(form);
+      return shortened ? copies.filter(({ start, end }) => standsAlone(text, start, end)) : copies;
+    });
+  }
   function replaceBySpan(text, replacements) {
     const spans = [];
+    const forms = new Map(replacements.map(({ match, whole }) => [match, match && !whole ? otherForms(match) : []]));
     const starts = startsOf(
       text,
-      replacements.map((each) => each.match),
+      [...forms].flatMap(([match, others]) => [match, ...others]),
     );
+    const links = callLinks(text);
     // The text read with its escapes read as characters, and each value as it reads there, plain and as a form
     // body writes it ("+" for a space).
     const plus = text.includes("+");
@@ -370,7 +442,16 @@
       }
       const loose = match.length < SHORT_VALUE && copies.some((copy) => !copy.glued);
       for (const { start, end, glued } of copies) {
-        if (!(loose && glued)) spans.push({ start, end, replacement, clean, label });
+        const labelled =
+          LABEL_ENDING_IN_DIGIT.test(text.slice(Math.max(0, start - 5), start)) && !isDigit(readAfter(text, end));
+        if (!(loose && glued) || labelled) spans.push({ start, end, replacement, clean, label });
+      }
+      // These only add to what's covered above. They don't count when it's decided which copies stand alone.
+      for (const { start, end } of [
+        ...copiesInOtherForms(text, starts, match, forms.get(match)),
+        ...linksCalling(links, match),
+      ]) {
+        spans.push({ start, end, replacement, clean, label });
       }
     }
     for (const copy of gluedCopies(spans, held)) spans.push(copy);

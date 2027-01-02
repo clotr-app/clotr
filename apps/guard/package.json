@@ -1,6 +1,6 @@
 {
   "name": "clotr-guard",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Checks what you send to an AI coding assistant for credentials and personal details, on your device.",
   "keywords": [
     "secrets",
@@ -76,6 +76,7 @@
     "lib/setup/mcp-settings.js",
     "lib/setup/setup-made-file.js",
     "lib/setup/settings-file-reader.js",
+    "lib/setup/setup-options.js",
     "lib/setup/assistant-settings-paths.js",
     "lib/setup/assistant-settings.js",
     "lib/setup/cline-hooks.js",

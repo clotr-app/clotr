@@ -307,19 +307,21 @@ function updateSettings(
     windsurfJetBrains = false,
     env = process.env,
     mcp = null,
+    reads = new Map(),
   } = {},
 ) {
   // A project hook runs Guard by its command name only when this PC can find that command. Otherwise it
   // names this PC's node and Guard, as the person's own hooks do, and works on this PC only.
   const bareLine = project && guardOnPath(env, platform, cwd || process.cwd());
   if (tool === "cline") {
-    const options = { project, cwd, home, dryRun, remove, minimum, includePersonalDetails, platform, bareLine };
+    const options = { project, cwd, home, dryRun, remove, minimum, includePersonalDetails, platform, bareLine, reads };
     return { ...updateClineHooks(options), thisPcOnly: project && !remove && !bareLine };
   }
   const file = toolSettingsPath(tool, { project, cwd, home, windsurfJetBrains });
   const root = path.resolve(project ? cwd : home);
   assertNoSymlinkComponents(root, file);
-  const read = readSettingsFile(file);
+  // Setup already read the file for its options. A second read could find other hooks than the ones it kept them from.
+  const read = reads.get(file) ?? readSettingsFile(file);
   const { settings } = read;
   try {
     validateSettingsShape(settings, tool, cwd || process.cwd());

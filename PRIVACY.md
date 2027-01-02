@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated 2026-12-28, for Clotr 1.6.7, Clotr Guard 0.1.7 and Clotr for Windows 1.6.6.
+Last updated 2027-01-02, for Clotr 1.6.7, Clotr Guard 0.1.8 and Clotr for Windows 1.6.6.
 
 Clotr checks what you type into AI chats on your computer and warns you before a private detail goes out. Clotr does
 not store the text you type or the files it checks. If you choose to send a message, the AI service gets it as usual;

@@ -2,6 +2,27 @@
 
 What changed in each version of Clotr for VS Code, Cursor, Windsurf and VSCodium.
 
+## 0.3.6 (2027-01-02)
+
+Known issue: some sentences and code about a password still get a mark, like "the password was rejected" or
+`const token = parts[1];`. 0.3.5 marks them too.
+
+Known issue: Guard still stops a search that only names a secret file, like `grep -rn ".env" src`, and a wildcard after a
+`cd`, like `cd src && cat *.ts`, as in 0.3.5.
+
+Known issue: the newest Windsurf, now called Devin Desktop, may not load Guard's hooks. Its docs name other hook files
+than the ones setup writes, and I haven't tried it there yet.
+
+- Setting up Guard again from VS Code now turns personal details off in your assistants' hooks, or goes back from low
+  to medium, when your settings say so. The Git hook keeps personal details once it has them. To turn them off there,
+  run `clotr-guard setup git --no-personal-details` in the project. When an update moves Guard, Claude Code hooks set
+  up with `--unattended` keep that option.
+- After **Move to .env**, Clotr tells you that your app has to load `.env` itself, and how to do that with Node.js 20.6 or
+  later. It says so once for each project while the window is open. Code that runs in a browser can't read it this way.
+- Guard is now 0.1.8. When Claude searches inside a file named like `secrets.ts`, Guard checks the file's text first, as it
+  does when Claude reads it.
+- The engine is 1.6.8, up from 1.6.7. It finds more cards that have an expiry date or a security code right after them.
+
 ## 0.3.5 (2026-12-27)
 
 Known issue: some sentences and code about a password still get a mark, like "the password was rejected" or

@@ -1,6 +1,6 @@
 # Engine interface
 
-Engine version: 1.6.7
+Engine version: 1.6.8
 
 This page lists every name Clotr's engine gives other code, in four parts. The package and ClotrHost are for anyone
 building on the engine. The third part is the names Clotr's own apps read from `globalThis.Clotr`, and the fourth is
